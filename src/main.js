@@ -47,13 +47,19 @@ const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerH
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
-controls.maxPolarAngle = Math.PI * 0.495; // stay above floor
+controls.maxPolarAngle = Math.PI * 0.65;
 controls.minPolarAngle = 0.08;
-controls.minDistance = 1.2;
+controls.minDistance = 0.1;
 controls.maxDistance = 24.0;
 
-// Camera presets matching the 6 Iron Man reference angles
+// Camera presets (starting at center of the garage + key film angles)
 const CAMERA_PRESETS = [
+  {
+    name: 'Center',
+    pos: new THREE.Vector3(0.0, 1.55, 0.0),
+    target: new THREE.Vector3(0.0, 1.6, -1.0),
+    fov: 54,
+  },
   {
     name: 'Window Wall',
     pos: new THREE.Vector3(1.2, 1.05, 4.2),
@@ -83,12 +89,6 @@ const CAMERA_PRESETS = [
     pos: new THREE.Vector3(-6.2, 3.65, 3.4),
     target: new THREE.Vector3(3.5, 1.05, -6.2),
     fov: 50,
-  },
-  {
-    name: 'Hero Bay',
-    pos: new THREE.Vector3(-4.2, 1.25, 0.8),
-    target: new THREE.Vector3(0.0, 0.85, -3.2),
-    fov: 40,
   },
 ];
 

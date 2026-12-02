@@ -1,0 +1,281 @@
+"""Builds the Stark-garage shell (no cars, no props) in the current Blender scene.
+
+Run inside Blender:  exec(open(r".../blender/build_garage.py").read())
+
+Blender axes: X = room length, Y = room width (+Y is the window wall), Z = up.
+Objects produced:
+  Shell   - walls, ceiling, beams, steel wall panel + plinth   (lightmapped)
+  Floor   - single quad, UV 0..1                               (lightmapped)
+  Details - window/door frames, fixture trims                  (not baked)
+  Emit    - windows (daylight), shades, troffers, downlights   (emitters)
+"""
+import bpy, bmesh, math
+from mathutils import Vector
+
+L2, W2, H = 16.0, 8.0, 4.8          # half length, half width (at floor), ceiling height
+T = math.tan(math.radians(8.0))     # long walls lean inwards by 8 degrees
+ROOM_C = Vector((0, 0, 2.4))
+
+# ---------------------------------------------------------------- reset scene
+for o in list(bpy.data.objects):
+    bpy.data.objects.remove(o, do_unlink=True)
+for coll in (bpy.data.meshes, bpy.data.lights, bpy.data.cameras, bpy.data.materials):
+    for d in list(coll):
+        coll.remove(d)
+scene = bpy.context.scene
+
+
+# ---------------------------------------------------------------- materials
+def mat(name, color=(0.5, 0.5, 0.5), rough=1.0, emit=None, strength=0.0):
+    m = bpy.data.materials.new(name)
+    try:
+        m.use_nodes = True
+    except Exception:
+        pass
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    if emit is not None:
+        e = nt.nodes.new('ShaderNodeEmission')
+        e.inputs[0].default_value = (*emit, 1.0)
+        e.inputs[1].default_value = strength
+        nt.links.new(e.outputs[0], out.inputs[0])
+    else:
+        p = nt.nodes.new('ShaderNodeBsdfPrincipled')
+        p.inputs['Base Color'].default_value = (*color, 1.0)
+        p.inputs['Roughness'].default_value = rough
+        nt.links.new(p.outputs[0], out.inputs[0])
+    return m
+
+
+M_conc = mat('concrete', (0.36, 0.29, 0.215))
+M_ceil = mat('ceiling', (0.37, 0.31, 0.24))
+M_floor = mat('floor', (0.07, 0.07, 0.075))
+M_beam = mat('beam', (0.03, 0.03, 0.032))
+M_plinth = mat('plinth', (0.05, 0.05, 0.05))
+M_steel = mat('steel', (0.55, 0.57, 0.60))
+M_frame = mat('frame', (0.02, 0.02, 0.022))
+
+M_day = mat('daylight', emit=(0.90, 0.96, 1.0), strength=35.0)
+M_shade = mat('shade', emit=(1.0, 0.90, 0.74), strength=10.0)
+M_trof = mat('troffer', emit=(0.90, 1.0, 0.95), strength=10.0)
+M_dl = mat('downlight', emit=(1.0, 0.74, 0.48), strength=2.0)
+M_up = mat('uplight', emit=(0.85, 0.95, 1.0), strength=2.0)
+M_door = mat('doorglass', emit=(1.0, 0.78, 0.48), strength=2.5)
+
+
+# ---------------------------------------------------------------- mesh builder
+class Builder:
+    def __init__(self, name):
+        self.name, self.verts, self.faces, self.fm, self.mats = name, [], [], [], []
+
+    def poly(self, pts, m, toward=None, away=None):
+        pts = [Vector(p) for p in pts]
+        c = sum(pts, Vector()) / len(pts)
+        n = Vector()
+        for i in range(len(pts)):
+            a, b = pts[i], pts[(i + 1) % len(pts)]
+            n += Vector(((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y)))
+        if toward is not None and n.dot(Vector(toward) - c) < 0:
+            pts.reverse()
+        if away is not None and n.dot(c - Vector(away)) < 0:
+            pts.reverse()
+        i0 = len(self.verts)
+        self.verts += [tuple(p) for p in pts]
+        self.faces.append(list(range(i0, i0 + len(pts))))
+        if m not in self.mats:
+            self.mats.append(m)
+        self.fm.append(self.mats.index(m))
+
+    def build(self):
+        me = bpy.data.meshes.new(self.name)
+        me.from_pydata(self.verts, [], self.faces)
+        for m in self.mats:
+            me.materials.append(m)
+        me.polygons.foreach_set('material_index', self.fm)
+        me.update()
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+        bm.to_mesh(me)
+        bm.free()
+        ob = bpy.data.objects.new(self.name, me)
+        scene.collection.objects.link(ob)
+        return ob
+
+
+# wall-space mappings: (u along wall, z up, d depth into the wall) -> world
+def PI(x, y, z): return (x, y, z)
+def PN(u, z, d): return (u, W2 + d - T * z, z)            # window wall
+def PS(u, z, d): return (u, -W2 - d + T * z, z)           # opposite long wall
+def _yc(u, z): return math.copysign(W2 - T * z, u) if abs(abs(u) - W2) < 1e-6 else u
+def PW(u, z, d): return (-L2 - d, _yc(u, z), z)           # steel-panel end wall
+def PE(u, z, d): return (L2 + d, _yc(u, z), z)            # door end wall
+
+
+def box(b, P, a, c, m, skip=()):
+    def pt(i, j, k):
+        return P(c[0] if i else a[0], c[1] if j else a[1], c[2] if k else a[2])
+    cen = Vector(P((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (a[2] + c[2]) / 2))
+    quads = {
+        (0, 0): [(0, 0, 0), (0, 1, 0), (0, 1, 1), (0, 0, 1)], (0, 1): [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)],
+        (1, 0): [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)], (1, 1): [(0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1)],
+        (2, 0): [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], (2, 1): [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)],
+    }
+    for key, q in quads.items():
+        if key not in skip:
+            b.poly([pt(*t) for t in q], m, away=cen)
+
+
+def grid_wall(b, P, us, zs, holes, m, depth):
+    for i in range(len(us) - 1):
+        for j in range(len(zs) - 1):
+            u0, u1, z0, z1 = us[i], us[i + 1], zs[j], zs[j + 1]
+            if (i, j) not in holes:
+                b.poly([P(u0, z0, 0), P(u1, z0, 0), P(u1, z1, 0), P(u0, z1, 0)], m, toward=ROOM_C)
+            elif depth > 0:
+                c = P((u0 + u1) / 2, (z0 + z1) / 2, depth / 2)
+                edges = (((-1, 0), (u0, z0), (u0, z1)), ((1, 0), (u1, z0), (u1, z1)),
+                         ((0, -1), (u0, z0), (u1, z0)), ((0, 1), (u0, z1), (u1, z1)))
+                for (di, dj), (ua, za), (ub, zb) in edges:
+                    if (i + di, j + dj) in holes:
+                        continue
+                    b.poly([P(ua, za, 0), P(ub, zb, 0), P(ub, zb, depth), P(ua, za, depth)], m, toward=c)
+
+
+shell, floor, details, emit = Builder('Shell'), Builder('Floor'), Builder('Details'), Builder('Emit')
+lights = []
+
+
+def spot(name, loc, dirv, energy, color, size_deg, blend, radius=0.04):
+    ld = bpy.data.lights.new(name, 'SPOT')
+    ld.energy, ld.color = energy, color
+    ld.spot_size, ld.spot_blend, ld.shadow_soft_size = math.radians(size_deg), blend, radius
+    ob = bpy.data.objects.new(name, ld)
+    ob.location = loc
+    ob.rotation_euler = Vector(dirv).to_track_quat('-Z', 'Y').to_euler()
+    lights.append(ob)
+
+
+# ---------------------------------------------------------------- floor / ceiling / beams
+floor.poly([(-L2, -W2, 0), (L2, -W2, 0), (L2, W2, 0), (-L2, W2, 0)], M_floor, toward=ROOM_C)
+yc = W2 - T * H
+shell.poly([(-L2, -yc, H), (L2, -yc, H), (L2, yc, H), (-L2, yc, H)], M_ceil, toward=ROOM_C)
+BEAM_Y = (-3.6, 0.0, 3.6)
+for y in BEAM_Y:
+    box(shell, PI, (-L2, y - 0.15, H - 0.4), (L2, y + 0.15, H), M_beam, skip={(2, 1), (0, 0), (0, 1)})
+
+# ---------------------------------------------------------------- window wall (+Y)
+WIN_W, PIL, NB, SILL, HEAD, REV = 4.6, 0.7, 5, 1.0, 2.3, 0.45
+x0 = -(NB * WIN_W + (NB - 1) * PIL) / 2
+bays = [(x0 + k * (WIN_W + PIL), x0 + k * (WIN_W + PIL) + WIN_W) for k in range(NB)]
+us = [-L2] + [v for bay in bays for v in bay] + [L2]
+grid_wall(shell, PN, us, [0, SILL, HEAD, H], {(1 + 2 * k, 1) for k in range(NB)}, M_conc, REV)
+FR = 0.05
+for k, (u0, u1) in enumerate(bays):
+    um = (u0 + u1) / 2
+    emit.poly([PN(u0, SILL, 0.40), PN(u1, SILL, 0.40), PN(u1, HEAD, 0.40), PN(u0, HEAD, 0.40)], M_day, toward=ROOM_C)
+    box(details, PN, (u0, SILL, 0.32), (u0 + FR, HEAD, 0.38), M_frame)
+    box(details, PN, (u1 - FR, SILL, 0.32), (u1, HEAD, 0.38), M_frame)
+    box(details, PN, (um - 0.035, SILL, 0.32), (um + 0.035, HEAD, 0.38), M_frame)
+    box(details, PN, (u0, SILL, 0.32), (u1, SILL + FR, 0.38), M_frame)
+    box(details, PN, (u0, HEAD - FR, 0.32), (u1, HEAD, 0.38), M_frame)
+    for p, (a, c) in enumerate(((u0 + FR, um - 0.035), (um + 0.035, u1 - FR))):   # roller shades
+        drop = 0.34 + 0.06 * ((k * 2 + p) % 3)
+        emit.poly([PN(a, HEAD - drop, 0.31), PN(c, HEAD - drop, 0.31), PN(c, HEAD, 0.31), PN(a, HEAD, 0.31)], M_shade, toward=ROOM_C)
+        box(details, PN, (a, HEAD - drop - 0.025, 0.295), (c, HEAD - drop, 0.32), M_frame)
+
+# ---------------------------------------------------------------- opposite wall (-Y) with arched niches
+NN, NS, NR, NZ0, ND, SEG = 8, 3.6, 0.6, 3.2, 0.35, 16
+centers = [-(NN - 1) * NS / 2 + k * NS for k in range(NN)]
+us = [-L2] + [v for c in centers for v in (c - NR, c, c + NR)] + [L2]
+holes = {(1 + 3 * k + s, 1) for k in range(NN) for s in (0, 1)}
+grid_wall(shell, PS, us, [0, NZ0, NZ0 + NR, H], holes, M_conc, 0)
+for c in centers:
+    arc = [(c + NR * math.cos(math.pi * i / SEG), NZ0 + NR * math.sin(math.pi * i / SEG)) for i in range(SEG + 1)]
+    arc[0], arc[SEG // 2], arc[SEG] = (c + NR, NZ0), (c, NZ0 + NR), (c - NR, NZ0)
+    right = [(c + NR, NZ0 + NR)] + arc[:SEG // 2 + 1]
+    left = [(c - NR, NZ0 + NR)] + arc[SEG // 2:][::-1]
+    for pl in (right, left):
+        shell.poly([PS(u, z, 0) for u, z in pl], M_conc, toward=ROOM_C)
+    inner = PS(c, NZ0 + 0.2, ND / 2)
+    for i in range(SEG):
+        (ua, za), (ub, zb) = arc[i], arc[i + 1]
+        shell.poly([PS(ua, za, 0), PS(ub, zb, 0), PS(ub, zb, ND), PS(ua, za, ND)], M_conc, toward=inner)
+    shell.poly([PS(c - NR, NZ0, 0), PS(c + NR, NZ0, 0), PS(c + NR, NZ0, ND), PS(c - NR, NZ0, ND)], M_conc, toward=inner)
+    shell.poly([PS(u, z, ND) for u, z in arc], M_conc, toward=ROOM_C)
+
+# ---------------------------------------------------------------- end wall -X: brushed steel panel + uplights
+grid_wall(shell, PW, [-W2, W2], [0, H], set(), M_conc, 0)
+box(shell, PI, (-L2, -4.2, 0), (-L2 + 0.55, 3.2, 0.4), M_plinth, skip={(0, 0), (2, 0)})
+box(shell, PI, (-L2 + 0.08, -4.0, 0.4), (-L2 + 0.12, 3.0, 2.8), M_steel, skip={(2, 0), (0, 0)})
+for k in range(10):
+    y, x = -3.65 + 0.7 * k, -L2 + 0.34
+    emit.poly([(x - 0.04, y - 0.04, 0.405), (x + 0.04, y - 0.04, 0.405), (x + 0.04, y + 0.04, 0.405), (x - 0.04, y + 0.04, 0.405)],
+              M_up, toward=(x, y, 5))
+    spot(f'Up{k}', (x, y, 0.43), (-0.16, 0, 1), 45, (0.85, 0.95, 1.0), 46, 0.5, 0.02)
+
+# ---------------------------------------------------------------- end wall +X: glazed door
+DW, DH = 1.5, 2.7
+grid_wall(shell, PE, [-W2, -DW, DW, W2], [0, DH, H], {(1, 0)}, M_conc, 0.3)
+emit.poly([PE(-DW, 0, 0.26), PE(DW, 0, 0.26), PE(DW, DH, 0.26), PE(-DW, DH, 0.26)], M_door, toward=ROOM_C)
+for u in (-DW, -0.78, -0.05, 0.72, DW - 0.06):
+    box(details, PE, (u, 0, 0.18), (u + (0.10 if u == -0.05 else 0.06), DH, 0.24), M_frame)
+for z in (0, 0.54, 1.08, 1.62, 2.16, DH - 0.06):
+    box(details, PE, (-DW, z, 0.19), (DW, z + 0.06, 0.23), M_frame)
+
+# ---------------------------------------------------------------- ceiling fixtures
+TROF_Y, TROF_X = (-5.2, -1.8, 1.8, 5.2), [-14 + 4 * k for k in range(8)]
+for y in TROF_Y:
+    for x in TROF_X:
+        emit.poly([(x - 0.6, y - 0.3, H - 0.02), (x + 0.6, y - 0.3, H - 0.02), (x + 0.6, y + 0.3, H - 0.02), (x - 0.6, y + 0.3, H - 0.02)],
+                  M_trof, toward=(x, y, 0))
+        details.poly([(x - 0.64, y - 0.34, H - 0.01), (x + 0.64, y - 0.34, H - 0.01), (x + 0.64, y + 0.34, H - 0.01), (x - 0.64, y + 0.34, H - 0.01)],
+                     M_frame, toward=(x, y, 0))
+DL_Y, DL_X = (-6.55, 6.55), [-15 + 1.5 * k for k in range(21)]
+for y in DL_Y:
+    for i, x in enumerate(DL_X):
+        for r, z, b, m in ((0.065, H - 0.02, emit, M_dl), (0.10, H - 0.01, details, M_frame)):
+            b.poly([(x + r * math.cos(2 * math.pi * s / 16), y + r * math.sin(2 * math.pi * s / 16), z) for s in range(16)], m, toward=(x, y, 0))
+        spot(f'DL{"N" if y > 0 else "S"}{i}', (x, y, H - 0.05), (0, 0, -1), 110, (1.0, 0.74, 0.48), 112, 0.55)
+
+# ---------------------------------------------------------------- build objects
+ob_shell, ob_floor, ob_details, ob_emit = shell.build(), floor.build(), details.build(), emit.build()
+lc = bpy.data.collections.get('Lights') or bpy.data.collections.new('Lights')
+if lc.name not in scene.collection.children:
+    scene.collection.children.link(lc)
+for ob in lights:
+    lc.objects.link(ob)
+
+# floor UV: exact 0..1 over the quad
+uv = ob_floor.data.uv_layers.new(name='LM')
+for loop in ob_floor.data.loops:
+    co = ob_floor.data.vertices[loop.vertex_index].co
+    uv.data[loop.index].uv = ((co.x + L2) / (2 * L2), (co.y + W2) / (2 * W2))
+
+# world: black, all light comes from the fixtures and the windows
+w = scene.world or bpy.data.worlds.new('World')
+scene.world = w
+try:
+    w.use_nodes = True
+except Exception:
+    pass
+bg = next((n for n in w.node_tree.nodes if n.type == 'BACKGROUND'), None)
+if bg:
+    bg.inputs[1].default_value = 0.0
+
+# preview cameras (roughly the film angles)
+def cam(name, loc, target, lens=22):
+    cd = bpy.data.cameras.new(name)
+    cd.lens, cd.sensor_width = lens, 36
+    ob = bpy.data.objects.new(name, cd)
+    ob.location = loc
+    ob.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
+    scene.collection.objects.link(ob)
+    return ob
+
+cam('CamWindows', (1, -3.5, 0.9), (0, 8, 2.5))
+cam('CamLength', (-13.5, -0.5, 1.0), (16, 0, 1.9))
+cam('CamSteel', (-4, -4.5, 0.6), (-16, 5.5, 2.6), 24)
+scene.camera = bpy.data.objects['CamWindows']
+print('garage built:', len(ob_shell.data.polygons), 'shell faces,', len(lights), 'lights')

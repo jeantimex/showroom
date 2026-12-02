@@ -1,0 +1,6 @@
+node_modules/
+dist/
+blender/previews/
+*.blend1
+.DS_Store
+Thumbs.db

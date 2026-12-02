@@ -145,6 +145,17 @@ def rebuild_shell_uvs(ob):
 
 rebuild_floor_uvs(ob_floor)
 rebuild_shell_uvs(ob_shell)
+
+# Smooth-shade the curved metallic tunnel wall and curved ramp roadway so there are no facets
+smooth_slots = {
+    i for i, s in enumerate(ob_shell.material_slots)
+    if s.material and s.material.name in ('steel', 'ramp_road')
+}
+if smooth_slots:
+    for poly in ob_shell.data.polygons:
+        if poly.material_index in smooth_slots:
+            poly.use_smooth = True
+
 generate_world_uv(ob_details, scale=2.0, uv_name='UVMap')
 generate_world_uv(ob_emit, scale=2.0, uv_name='UVMap')
 

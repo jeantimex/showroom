@@ -30,7 +30,7 @@ const renderer = new THREE.WebGLRenderer({
   antialias: true,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -43,22 +43,29 @@ scene.background = new THREE.Color(0x050608);
 
 const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 120);
 
-// Controls
+// Standard Three.js OrbitControls orbiting the center of the garage
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.06;
-controls.maxPolarAngle = Math.PI * 0.65;
-controls.minPolarAngle = 0.08;
-controls.minDistance = 0.1;
-controls.maxDistance = 24.0;
+controls.dampingFactor = 0.16;
+controls.enableRotate = true;
+controls.enableZoom = true;
+controls.enablePan = true;
+controls.screenSpacePanning = false; // pan smoothly parallel to the garage floor
+controls.rotateSpeed = 1.15;
+controls.zoomSpeed = 1.45;
+controls.panSpeed = 1.2;
+controls.maxPolarAngle = Math.PI * 0.49; // stay cleanly above the floor
+controls.minPolarAngle = 0.14;
+controls.minDistance = 1.5;
+controls.maxDistance = 14.0;
 
-// Camera presets (starting at center of the garage + key film angles)
+// Camera presets (default orbits smoothly around the center of the garage)
 const CAMERA_PRESETS = [
   {
     name: 'Center',
-    pos: new THREE.Vector3(0.0, 1.55, 0.0),
-    target: new THREE.Vector3(0.0, 1.6, -1.0),
-    fov: 54,
+    pos: new THREE.Vector3(0.0, 1.75, 5.4),
+    target: new THREE.Vector3(0.0, 1.25, 0.0),
+    fov: 50,
   },
   {
     name: 'Window Wall',
@@ -73,9 +80,9 @@ const CAMERA_PRESETS = [
     fov: 50,
   },
   {
-    name: 'Steel Wall',
-    pos: new THREE.Vector3(-3.8, 0.95, 4.8),
-    target: new THREE.Vector3(-15.5, 2.0, -3.5),
+    name: 'Ramp Entrance',
+    pos: new THREE.Vector3(-4.2, 1.35, 1.8),
+    target: new THREE.Vector3(-17.5, 1.35, 0.5),
     fov: 46,
   },
   {
@@ -256,7 +263,7 @@ async function initScene() {
     // Ensure uv1 exists for lightmapped meshes
     const hasUV1 = !!obj.geometry.attributes.uv1;
 
-    if (objName.startsWith('floor') || matName === 'floor') {
+    if (objName.startsWith('floor') && matName === 'floor') {
       const floorMat = new THREE.MeshPhysicalMaterial({
         name: 'floor_pbr',
         color: new THREE.Color(0xffffff),
@@ -275,7 +282,7 @@ async function initScene() {
 
       obj.material = floorMat;
       planarReflector = attachPlanarReflection(obj, floorMat, {
-        resolution: 1024,
+        resolution: 512,
         strength: 0.62,
       });
 
@@ -334,19 +341,36 @@ async function initScene() {
       return;
     }
 
+    if (matName === 'ramp_road') {
+      obj.material = new THREE.MeshStandardMaterial({
+        name: 'ramp_road_pbr',
+        color: new THREE.Color(0xb8bec6),
+        map: floorTex.map,
+        roughnessMap: floorTex.roughnessMap,
+        normalMap: floorTex.normalMap,
+        normalScale: new THREE.Vector2(0.15, 0.15),
+        roughness: 0.92,
+        metalness: 0.05,
+        envMapIntensity: 0.14,
+        lightMap: hasUV1 ? lmShell : null,
+        lightMapIntensity: 1.8,
+      });
+      return;
+    }
+
     if (matName === 'steel') {
       obj.material = new THREE.MeshStandardMaterial({
         name: 'steel_pbr',
-        color: new THREE.Color(0xdbe4ee),
+        color: new THREE.Color(0xcfd8e2),
         map: steelTex.map,
         roughnessMap: steelTex.roughnessMap,
         normalMap: steelTex.normalMap,
-        normalScale: new THREE.Vector2(0.18, 0.18),
-        roughness: 0.85,
-        metalness: 0.32, // balanced so baked Cycles uplight cones pop crisply AND metallic sheen gleams
-        envMapIntensity: 0.25,
+        normalScale: new THREE.Vector2(0.14, 0.14),
+        roughness: 0.78,
+        metalness: 0.28,
+        envMapIntensity: 0.18,
         lightMap: hasUV1 ? lmShell : null,
-        lightMapIntensity: 2.65,
+        lightMapIntensity: 2.85,
       });
       return;
     }
@@ -491,12 +515,34 @@ window.addEventListener('resize', () => {
   bloomPass.resolution.set(w, h);
 });
 
-// Clamp camera inside the garage walls so user never clips outside
-function clampCameraToRoom() {
-  camera.position.x = THREE.MathUtils.clamp(camera.position.x, -15.3, 15.3);
-  camera.position.y = THREE.MathUtils.clamp(camera.position.y, 0.35, 4.45);
-  const maxZ = 7.4 - Math.tan(THREE.MathUtils.degToRad(8)) * camera.position.y;
-  camera.position.z = THREE.MathUtils.clamp(camera.position.z, -maxZ, maxZ);
+// Smoothly constrain OrbitControls inside the garage without fighting its spherical damping
+const _rayDir = new THREE.Vector3();
+function updateOrbitBounds() {
+  controls.target.x = THREE.MathUtils.clamp(controls.target.x, -13.5, 13.5);
+  controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.35, 3.6);
+  controls.target.z = THREE.MathUtils.clamp(controls.target.z, -6.0, 6.0);
+
+  _rayDir.subVectors(camera.position, controls.target);
+  const dist = _rayDir.length();
+  if (dist < 1e-4) return;
+  _rayDir.divideScalar(dist);
+
+  // Inner room bounds (accounting for 8-degree inward wall slant)
+  const maxZ = 7.3 - Math.tan(THREE.MathUtils.degToRad(8)) * Math.max(camera.position.y, controls.target.y);
+  const minB = [-15.2, 0.35, -maxZ];
+  const maxB = [15.2, 4.4, maxZ];
+  const orig = [controls.target.x, controls.target.y, controls.target.z];
+  const dir = [_rayDir.x, _rayDir.y, _rayDir.z];
+
+  let tWall = 14.0;
+  for (let i = 0; i < 3; i++) {
+    if (dir[i] > 1e-5) {
+      tWall = Math.min(tWall, (maxB[i] - orig[i]) / dir[i]);
+    } else if (dir[i] < -1e-5) {
+      tWall = Math.min(tWall, (minB[i] - orig[i]) / dir[i]);
+    }
+  }
+  controls.maxDistance = Math.max(controls.minDistance, tWall);
 }
 
 const clock = new THREE.Clock();
@@ -513,10 +559,11 @@ function animate() {
     camera.fov = THREE.MathUtils.lerp(camLerp.startFov, camLerp.endFov, ease);
     camera.updateProjectionMatrix();
     if (camLerp.t >= 1) camLerp.active = false;
+  } else {
+    updateOrbitBounds();
   }
 
   controls.update();
-  clampCameraToRoom();
 
   if (planarReflector) {
     planarReflector.update(renderer, scene, camera);

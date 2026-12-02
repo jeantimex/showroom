@@ -53,6 +53,7 @@ M_ceil = mat('ceiling', (0.37, 0.31, 0.24))
 M_floor = mat('floor', (0.07, 0.07, 0.075))
 M_beam = mat('beam', (0.03, 0.03, 0.032))
 M_plinth = mat('plinth', (0.05, 0.05, 0.05))
+M_ramp = mat('ramp_road', (0.06, 0.065, 0.07))
 M_steel = mat('steel', (0.55, 0.57, 0.60))
 M_frame = mat('frame', (0.02, 0.02, 0.022))
 
@@ -205,15 +206,124 @@ for c in centers:
     shell.poly([PS(c - NR, NZ0, 0), PS(c + NR, NZ0, 0), PS(c + NR, NZ0, ND), PS(c - NR, NZ0, ND)], M_conc, toward=inner)
     shell.poly([PS(u, z, ND) for u, z in arc], M_conc, toward=ROOM_C)
 
-# ---------------------------------------------------------------- end wall -X: brushed steel panel + uplights
-grid_wall(shell, PW, [-W2, W2], [0, H], set(), M_conc, 0)
-box(shell, PI, (-L2, -4.2, 0), (-L2 + 0.55, 3.2, 0.4), M_plinth, skip={(0, 0), (2, 0)})
-box(shell, PI, (-L2 + 0.08, -4.0, 0.4), (-L2 + 0.12, 3.0, 2.8), M_steel, skip={(2, 0), (0, 0)})
-for k in range(10):
-    y, x = -3.65 + 0.7 * k, -L2 + 0.34
-    emit.poly([(x - 0.04, y - 0.04, 0.405), (x + 0.04, y - 0.04, 0.405), (x + 0.04, y + 0.04, 0.405), (x - 0.04, y + 0.04, 0.405)],
-              M_up, toward=(x, y, 5))
-    spot(f'Up{k}', (x, y, 0.43), (-0.16, 0, 1), 45, (0.85, 0.95, 1.0), 46, 0.5, 0.02)
+# ---------------------------------------------------------------- end wall -X: curved garage entrance ramp tunnel + uplights
+RY0, RY1, RH, R_REV = -4.2, 3.2, 2.65, 0.55
+grid_wall(shell, PW, [-W2, RY0, RY1, W2], [0, RH, H], {(1, 0)}, M_conc, R_REV)
+
+# Smooth curved subterranean driveway ramp descending from left (-Y, high) to right (+Y, floor level)
+R_SEG = 28
+R_CEIL = RH + 0.12
+
+
+def ramp_outer(s):
+    y = (RY1 + 0.35) - (RY1 - RY0 + 2.8) * s
+    x = -L2 - R_REV - 0.25 - 4.4 * math.sin(s * math.pi * 0.56)
+    z = 1.48 * (s ** 1.35)
+    return x, y, z
+
+
+def ramp_curb_in(s):
+    x, y, z = ramp_outer(s)
+    return x + 0.34, y, z
+
+
+def ramp_mid(s):
+    x, y, z = ramp_outer(s)
+    xc = x + 0.34
+    xi = -L2 - R_REV
+    # Smooth ease-in transition from flat garage floor (z=0) up to the curved ramp
+    return (xc + xi) * 0.5, y, z * 0.36
+
+
+def ramp_inner(s):
+    _, y, _ = ramp_outer(s)
+    # Flush with the garage floor (z = 0) across the entire portal — zero black step
+    return -L2 - R_REV, y, 0.0
+
+
+outer_pts = [ramp_outer(i / R_SEG) for i in range(R_SEG + 1)]
+curb_pts = [ramp_curb_in(i / R_SEG) for i in range(R_SEG + 1)]
+mid_pts = [ramp_mid(i / R_SEG) for i in range(R_SEG + 1)]
+inner_pts = [ramp_inner(i / R_SEG) for i in range(R_SEG + 1)]
+
+for i in range(R_SEG):
+    xo0, yo0, zo0 = outer_pts[i]
+    xo1, yo1, zo1 = outer_pts[i + 1]
+    xc0, yc0, zc0 = curb_pts[i]
+    xc1, yc1, zc1 = curb_pts[i + 1]
+    xm0, ym0, zm0 = mid_pts[i]
+    xm1, ym1, zm1 = mid_pts[i + 1]
+    xi0, yi0, zi0 = inner_pts[i]
+    xi1, yi1, zi1 = inner_pts[i + 1]
+
+    ztop0 = max(R_CEIL, zo0 + 2.2)
+    ztop1 = max(R_CEIL, zo1 + 2.2)
+    mid_tunnel = ((xo0 + xi0) * 0.5, (yo0 + yo1) * 0.5, (zo0 + ztop0) * 0.5)
+
+    # Curved metallic/architectural back wall of the ramp tunnel (catches the dramatic vertical uplight cones)
+    shell.poly(
+        [(xo0, yo0, zo0), (xo1, yo1, zo1), (xo1, yo1, ztop1), (xo0, yo0, ztop0)],
+        M_steel,
+        toward=mid_tunnel,
+    )
+    # Sloping curb ledge along the base of the curved wall (houses the uplights)
+    shell.poly(
+        [(xo0, yo0, zo0 + 0.08), (xo1, yo1, zo1 + 0.08), (xc1, yc1, zc1 + 0.08), (xc0, yc0, zc0 + 0.08)],
+        M_plinth,
+        toward=(xc0, yc0, zc0 + 5.0),
+    )
+    shell.poly(
+        [(xc0, yc0, zc0), (xc1, yc1, zc1), (xc1, yc1, zc1 + 0.08), (xc0, yc0, zc0 + 0.08)],
+        M_plinth,
+        toward=(xi0 + 2.0, yc0, zc0),
+    )
+    # Seamless sloping driveway roadway surface (2 smooth strips connecting flush to z=0 garage floor)
+    shell.poly(
+        [(xc0, yc0, zc0), (xc1, yc1, zc1), (xm1, ym1, zm1), (xm0, ym0, zm0)],
+        M_ramp,
+        toward=(xm0, ym0, zm0 + 5.0),
+    )
+    shell.poly(
+        [(xm0, ym0, zm0), (xm1, ym1, zm1), (xi1, yi1, zi1), (xi0, yi0, zi0)],
+        M_ramp,
+        toward=(xi0, yi0, 5.0),
+    )
+    # Tunnel ceiling enclosing the ramp
+    shell.poly(
+        [(xo0, yo0, ztop0), (xo1, yo1, ztop1), (xi1, yi1, R_CEIL), (xi0, yi0, R_CEIL)],
+        M_plinth,
+        toward=(xi0, yi0, 0.0),
+    )
+
+# Portal threshold floor strip (connects main floor x=-L2 to ramp front x=-L2-R_REV)
+shell.poly(
+    [(-L2, RY0, 0.0), (-L2, RY1, 0.0), (-L2 - R_REV, RY1, 0.0), (-L2 - R_REV, RY0, 0.0)],
+    M_ramp,
+    toward=ROOM_C,
+)
+
+# Close far tunnel ends (s=0 right pocket and s=1 left upper tunnel) so no light leaks
+for idx in (0, R_SEG):
+    xo, yo, zo = outer_pts[idx]
+    xi, yi, zi = inner_pts[idx]
+    ztop = max(R_CEIL, zo + 2.2)
+    toward_pt = (-L2 - 2.0, (RY0 + RY1) * 0.5, 1.5)
+    shell.poly([(xo, yo, zo), (xi, yi, 0.0), (xi, yi, R_CEIL), (xo, yo, ztop)], M_plinth, toward=toward_pt)
+
+# 14 bright cool-white/cyan uplights marching up the sloping curved ramp curb
+N_UP = 14
+for k in range(N_UP):
+    s = 0.04 + 0.86 * (k / (N_UP - 1))
+    xo, yo, zo = ramp_outer(s)
+    lx, ly, lz = xo + 0.19, yo, zo + 0.085
+    emit.poly(
+        [(lx - 0.045, ly - 0.045, lz), (lx + 0.045, ly - 0.045, lz),
+         (lx + 0.045, ly + 0.045, lz), (lx - 0.045, ly + 0.045, lz)],
+        M_up,
+        toward=(lx, ly, lz + 5.0),
+    )
+    # Aim straight up and slightly back toward the curved tunnel wall
+    spot(f'Up{k}', (lx, ly, lz + 0.03), (-0.22, 0.0, 1.0), 115, (0.80, 0.95, 1.0), 42, 0.55, 0.025)
 
 # ---------------------------------------------------------------- end wall +X: glazed door
 DW, DH = 1.5, 2.7

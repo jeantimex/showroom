@@ -13,6 +13,7 @@ const status = document.querySelector('#loading');
 const view = document.querySelector('#view');
 const reset = document.querySelector('#reset');
 const full = document.querySelector('#full');
+const cinema = document.querySelector('#cinema');
 const asset = name => import.meta.env.BASE_URL + 'assets/' + name;
 const vec = a => new T.Vector3(...a);
 const shots = {
@@ -45,6 +46,7 @@ async function start() {
   controls.minDistance=4.25;
   controls.maxDistance=24;
   let lens=70,dirty=true,settingView=false;
+  let cinematic=false;
   let inCabin=false;
   const windowOpacities=new Map();
   let display;
@@ -189,10 +191,16 @@ async function start() {
     renderer.info.reset();
     updateMirrors(renderer,scene,renderCamera,mirrorFloor);
     wet?.update(renderer,scene,renderCamera);
-    display.draw(scene,renderCamera,inCabin ? 1.8 : 1);
+    display.draw(scene,renderCamera,inCabin ? 1.8 : 1,cinematic);
   }
   view.onchange=()=>{if(cabinShots[view.value] || shots[view.value]) setShot(view.value);};
   reset.onclick=()=>setShot('hero');
+  cinema.onclick=()=>{
+    cinematic=!cinematic;
+    cinema.setAttribute('aria-checked',String(cinematic));
+    dirty=true;
+  };
+  cinema.disabled=false;
   view.disabled=reset.disabled=false;
   renderer.setAnimationLoop(draw);
   draw();

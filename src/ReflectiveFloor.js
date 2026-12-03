@@ -71,8 +71,8 @@ export function attachPlanarReflection(floorMesh, material, { resolution = 1024,
         vec2 normalJitter = normal.xz * (0.012 + roughnessFactor * 0.018);
         reflUv = clamp(reflUv + normalJitter, vec2(0.002), vec2(0.998));
 
-        // 5-tap roughness-scaled blur for realistic polished concrete sheen
-        float blurR = roughnessFactor * 0.010;
+        // 5-tap roughness-scaled blur for soft satin-matte weathered concrete sheen
+        float blurR = roughnessFactor * 0.022;
         vec3 reflCol = texture2D(uReflectMap, reflUv).rgb * 0.36;
         reflCol += texture2D(uReflectMap, clamp(reflUv + vec2( blurR,  blurR * 0.7), 0.002, 0.998)).rgb * 0.16;
         reflCol += texture2D(uReflectMap, clamp(reflUv + vec2(-blurR,  blurR * 0.7), 0.002, 0.998)).rgb * 0.16;
@@ -81,13 +81,13 @@ export function attachPlanarReflection(floorMesh, material, { resolution = 1024,
 
         vec3 viewDirW = normalize(cameraPosition - vWorldPosReflect);
         float ndotv = clamp(dot(vec3(0.0, 1.0, 0.0), viewDirW), 0.0, 1.0);
-        float fresnel = 0.08 + 0.92 * pow(1.0 - ndotv, 3.6);
-        float glossMask = clamp(1.0 - roughnessFactor * 1.15, 0.0, 1.0);
+        float fresnel = 0.05 + 0.95 * pow(1.0 - ndotv, 4.0);
+        float glossMask = clamp(1.0 - roughnessFactor * 0.85, 0.0, 1.0);
         float reflWeight = fresnel * glossMask * uReflectStrength;
 
-        // Physically inspired reflection addition over dark polished concrete
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, max(gl_FragColor.rgb, reflCol * 0.85), reflWeight * 0.55)
-                         + reflCol * reflWeight * 0.42;
+        // Subtle diffused reflection sheen over weathered workshop concrete
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, max(gl_FragColor.rgb, reflCol * 0.65), reflWeight * 0.40)
+                         + reflCol * reflWeight * 0.25;
 
         #include <dithering_fragment>`
       );

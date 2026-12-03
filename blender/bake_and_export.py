@@ -26,57 +26,7 @@ ob_floor = bpy.data.objects['Floor']
 ob_details = bpy.data.objects['Details']
 ob_emit = bpy.data.objects['Emit']
 
-# Add subtle cyan floor accent LEDs near the +X glazed door (as seen in reference image 0)
-L2, W2, H = 16.0, 8.0, 4.8
-
-
-def add_door_floor_leds():
-    m_led = bpy.data.materials.new('floor_led')
-    try:
-        m_led.use_nodes = True
-    except Exception:
-        pass
-    nt = m_led.node_tree
-    nt.nodes.clear()
-    out = nt.nodes.new('ShaderNodeOutputMaterial')
-    em = nt.nodes.new('ShaderNodeEmission')
-    em.inputs[0].default_value = (0.18, 0.78, 1.0, 1.0)
-    em.inputs[1].default_value = 18.0
-    nt.links.new(em.outputs[0], out.inputs[0])
-
-    me = ob_emit.data
-    me.materials.append(m_led)
-    mat_idx = len(me.materials) - 1
-
-    import bmesh
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    # Two rows of recessed cyan LEDs along the +X door threshold / approach
-    positions = []
-    for k in range(5):
-        y = -1.2 + 0.6 * k
-        positions.append((L2 - 0.55, y))
-    for k in range(4):
-        x = L2 - 1.3 - 0.75 * k
-        positions.append((x, -1.55))
-        positions.append((x, 1.55))
-    r = 0.032
-    segs = 12
-    for cx, cy in positions:
-        verts = [
-            bm.verts.new((cx + r * math.cos(2 * math.pi * s / segs),
-                          cy + r * math.sin(2 * math.pi * s / segs),
-                          0.004))
-            for s in range(segs)
-        ]
-        f = bm.faces.new(verts)
-        f.material_index = mat_idx
-    bm.to_mesh(me)
-    bm.free()
-    me.update()
-
-
-add_door_floor_leds()
+L2, W2, H = 16.0, 7.0, 5.8
 
 
 # 2. Generate clean dual UV maps:

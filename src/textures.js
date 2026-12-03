@@ -161,18 +161,23 @@ export function createConcreteTextures({
       const fine = fbmTileable(u, v, 32, 3, seed + 141);
       const micro = hash2(x, y, seed + 211);
 
-      // Optional architectural concrete panel seam lines
+      // Architectural precast concrete slab seams + subtle edge darkening (AO) + per-slab tonal variation
       let panelVar = 0;
       let seamMask = 0;
+      let edgeAO = 0;
       if (panelSeams) {
         const px = Math.floor(u * panelsPerTile);
         const py = Math.floor(v * panelsPerTile);
-        panelVar = (hash2(px, py, seed + 503) - 0.5) * 0.09;
+        panelVar = (hash2(px, py, seed + 503) - 0.5) * 0.13;
         const pu = (u * panelsPerTile) % 1;
         const pv = (v * panelsPerTile) % 1;
         const seamDist = Math.min(Math.min(pu, 1 - pu), Math.min(pv, 1 - pv));
-        if (seamDist < 0.0085) {
-          seamMask = 1.0 - seamDist / 0.0085;
+        if (seamDist < 0.0026) {
+          seamMask = 1.0 - seamDist / 0.0026;
+        }
+        if (seamDist < 0.012) {
+          const tEdge = 1.0 - seamDist / 0.012;
+          edgeAO = tEdge * tEdge * 0.07;
         }
       }
 
@@ -189,8 +194,8 @@ export function createConcreteTextures({
         }
       }
 
-      const shade = 0.84 + macro * 0.24 + (streak - 0.5) * 0.07 + (fine - 0.5) * 0.08 + (micro - 0.5) * 0.03 + panelVar;
-      const seamDark = 1.0 - seamMask * 0.42 - holeMask * 0.48;
+      const shade = 0.80 + macro * 0.30 + (streak - 0.5) * 0.08 + (fine - 0.5) * 0.09 + (micro - 0.5) * 0.03 + panelVar;
+      const seamDark = 1.0 - seamMask * 0.34 - edgeAO - holeMask * 0.48;
 
       const idx = (y * size + x) * 4;
       dA[idx]     = Math.max(0, Math.min(255, Math.round(baseRGB[0] * shade * seamDark)));
@@ -198,13 +203,13 @@ export function createConcreteTextures({
       dA[idx + 2] = Math.max(0, Math.min(255, Math.round(baseRGB[2] * shade * seamDark)));
       dA[idx + 3] = 255;
 
-      const rough = Math.max(0.45, Math.min(0.98, roughBase + (0.5 - macro) * 0.16 + (fine - 0.5) * 0.08 + seamMask * 0.15));
+      const rough = Math.max(0.45, Math.min(0.98, roughBase + (0.5 - macro) * 0.16 + (fine - 0.5) * 0.08 + seamMask * 0.12));
       const rByte = Math.round(rough * 255);
       dR[idx] = dR[idx + 1] = dR[idx + 2] = rByte;
       dR[idx + 3] = 255;
 
       heightField[y * size + x] =
-        macro * 0.35 + fine * 0.35 + micro * 0.12 - seamMask * 0.85 - holeMask * 0.75;
+        macro * 0.35 + fine * 0.35 + micro * 0.12 - seamMask * 0.45 - holeMask * 0.75;
     }
   }
 
@@ -220,7 +225,7 @@ export function createConcreteTextures({
 }
 
 /**
- * Polished dark concrete / epoxy showroom floor (1 UV tile = 4m x 4m, 2x2 expansion slabs).
+ * Weathered industrial troweled gray concrete workshop floor (matching Iron Man 1 — matte/satin, aged patina).
  */
 export function createFloorTextures({ size = 1024, seed = 42 } = {}) {
   const cAlbedo = document.createElement('canvas');
@@ -235,53 +240,65 @@ export function createFloorTextures({ size = 1024, seed = 42 } = {}) {
 
   const dA = imgA.data;
   const dR = imgR.data;
-  const slabs = 2; // 2m x 2m floor expansion grid
+  const slabs = 2; // 2m x 2m subtle floor expansion grid
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
 
-      const swirl = fbmTileable(u, v, 3, 4, seed);
-      const aggregate = fbmTileable(u, v, 24, 3, seed + 61);
+      // Multi-scale aged concrete mottling, worn trowel clouds, darker scuff/oil patches, and fine aggregate
+      const macro = fbmTileable(u, v, 2, 4, seed);
+      const swirl = fbmTileable(u, v, 5, 4, seed + 17);
+      const scuff = fbmTileable(u * 1.0, v * 0.5, 6, 3, seed + 89);
+      const aggregate = fbmTileable(u, v, 28, 3, seed + 61);
       const micro = hash2(x, y, seed + 131);
 
-      // Expansion joint grid lines (subtle dark architectural saw-cut joints)
+      // Subtle dark worn scuff patches (aged workshop concrete patina)
+      const stain = scuff < 0.36 ? (0.36 - scuff) * 0.65 : 0.0;
+
+      // Very subtle architectural saw-cut expansion joints
       const pu = (u * slabs) % 1;
       const pv = (v * slabs) % 1;
       const seamDist = Math.min(Math.min(pu, 1 - pu), Math.min(pv, 1 - pv));
       let seamMask = 0;
-      if (seamDist < 0.004) {
-        const t = seamDist / 0.004;
+      if (seamDist < 0.0028) {
+        const t = seamDist / 0.0028;
         seamMask = (1.0 - t) * (1.0 - t);
       }
 
-      // Dark charcoal-slate polished concrete
-      const tone = 0.82 + swirl * 0.24 + (aggregate - 0.5) * 0.10 + (micro - 0.5) * 0.03;
-      const seamDark = 1.0 - seamMask * 0.65;
+      // Cool-neutral weathered industrial gray concrete (matching Iron Man 1 still)
+      const tone =
+        0.74 +
+        macro * 0.28 +
+        (swirl - 0.5) * 0.20 +
+        (aggregate - 0.5) * 0.14 +
+        (micro - 0.5) * 0.05 -
+        stain;
+      const seamDark = 1.0 - seamMask * 0.38;
 
       const idx = (y * size + x) * 4;
-      dA[idx]     = Math.max(0, Math.min(255, Math.round(34 * tone * seamDark)));
-      dA[idx + 1] = Math.max(0, Math.min(255, Math.round(36 * tone * seamDark)));
-      dA[idx + 2] = Math.max(0, Math.min(255, Math.round(40 * tone * seamDark)));
+      dA[idx]     = Math.max(0, Math.min(255, Math.round(74 * tone * seamDark)));
+      dA[idx + 1] = Math.max(0, Math.min(255, Math.round(77 * tone * seamDark)));
+      dA[idx + 2] = Math.max(0, Math.min(255, Math.round(75 * tone * seamDark)));
       dA[idx + 3] = 255;
 
-      // Glossy polished concrete with realistic sheen variation (0.09..0.30, matte in joints)
+      // Satin-matte weathered concrete roughness (0.44..0.82 — soft diffused sheen, NOT mirror-glossy!)
       const rough = Math.max(
-        0.08,
-        Math.min(0.92, 0.17 + (swirl - 0.5) * 0.15 + (aggregate - 0.5) * 0.06 + seamMask * 0.72)
+        0.42,
+        Math.min(0.92, 0.58 + (0.5 - macro) * 0.22 + (swirl - 0.5) * 0.16 + (aggregate - 0.5) * 0.10 + stain * 0.25 + seamMask * 0.32)
       );
       const rByte = Math.round(rough * 255);
       dR[idx] = dR[idx + 1] = dR[idx + 2] = rByte;
       dR[idx + 3] = 255;
 
-      heightField[y * size + x] = swirl * 0.06 + aggregate * 0.04 - seamMask * 0.22;
+      heightField[y * size + x] = macro * 0.14 + swirl * 0.12 + aggregate * 0.12 + micro * 0.05 - seamMask * 0.25;
     }
   }
 
   ctxA.putImageData(imgA, 0, 0);
   ctxR.putImageData(imgR, 0, 0);
-  const cNorm = buildNormalCanvas(heightField, size, 1.0);
+  const cNorm = buildNormalCanvas(heightField, size, 1.35);
 
   return {
     map: makeCanvasTexture(cAlbedo, THREE.SRGBColorSpace, true),
@@ -351,41 +368,49 @@ export function createBrushedSteelTextures({ size = 512, seed = 88 } = {}) {
 }
 
 /**
- * Subtle painted yellow parking bay stripes along the window wall (matching reference image 5).
- * Mapped to Floor's 0..1 LM UV (X in [-16..16], Y_blender in [-8..8], window wall at +Y -> v=1).
+ * Painted 45-degree angled yellow parking bay stripes along the window wall (10 bays: 2 per double-pane window).
+ * Mapped to Floor's 0..1 LM UV (X in [-16..16], Y_blender in [-7.0..+7.0], window wall at +Y -> v_gltf=0 -> canvas y=0).
  */
 export function createParkingLinesTexture() {
-  const w = 1024;
-  const h = 512;
+  const w = 2048;
+  const h = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, w, h);
 
-  // Parking bays aligned with the 5 window bays along +Y (Blender Y from +3.4 to +7.6)
-  // In glTF with flipY=false, Blender v=1 is canvas y=0 (top) or y=h (bottom)?
-  // Wait: in glTF, v_gltf = 1 - v_blender. With flipY = false, v_gltf = 0 is canvas top (y = 0).
-  // Window wall is at Blender Y = +8 -> v_blender = 1 -> v_gltf = 0 -> canvas y = 0!
-  const bayWidth = 4.6;
-  const pilaster = 0.7;
-  const nb = 5;
-  const x0 = -(nb * bayWidth + (nb - 1) * pilaster) / 2;
+  const halfL = 16.0;
+  const halfW = 7.0;
+  const toCanvas = (xW, yW) => [
+    ((xW + halfL) / (2 * halfL)) * w,
+    ((halfW - yW) / (2 * halfW)) * h,
+  ];
 
-  ctx.strokeStyle = 'rgba(210, 168, 56, 0.42)';
-  ctx.lineWidth = 4;
+  // 6 spacious 45-degree supercar parking bays (1.5x wider: pitch = 3.95m along wall -> ~2.80m perpendicular width)
+  // First stripe starts well clear of the -X ramp garage entrance (-16m -> tip at -13.15m)
+  const nCars = 6;
+  const pitch = 3.95;
+  const xStart = -10.4;
 
-  // Draw divider stripes between bays perpendicular to the window wall
-  for (let k = 0; k <= nb; k++) {
-    const xWorld = x0 + k * (bayWidth + pilaster) - (k > 0 ? pilaster * 0.5 : 0);
-    const u = (xWorld + 16) / 32;
-    const cx = u * w;
-    const yStart = 0.04 * h; // near window wall (Y = +7.36)
-    const yEnd = 0.30 * h;   // out into garage (Y = +3.2)
+  ctx.strokeStyle = 'rgba(218, 174, 58, 0.52)';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
 
+  const yWall = halfW - 0.45; // 6.55m (0.45m off the slanted window wall)
+  const diag = 2.75;          // 45-deg diagonal projection (stripe length ~3.89m, slanting toward -X ramp entrance)
+
+  for (let k = 0; k <= nCars; k++) {
+    const x0 = xStart + k * pitch;
+    const y0 = yWall;
+    const x1 = x0 - diag;
+    const y1 = y0 - diag;
+
+    const [cx0, cy0] = toCanvas(x0, y0);
+    const [cx1, cy1] = toCanvas(x1, y1);
     ctx.beginPath();
-    ctx.moveTo(cx, yStart);
-    ctx.lineTo(cx, yEnd);
+    ctx.moveTo(cx0, cy0);
+    ctx.lineTo(cx1, cy1);
     ctx.stroke();
   }
 

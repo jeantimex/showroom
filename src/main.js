@@ -54,7 +54,7 @@ controls.screenSpacePanning = false; // pan smoothly parallel to the garage floo
 controls.rotateSpeed = 1.15;
 controls.zoomSpeed = 1.45;
 controls.panSpeed = 1.2;
-controls.maxPolarAngle = Math.PI * 0.49; // stay cleanly above the floor
+controls.maxPolarAngle = Math.PI * 0.96; // allow tilting all the way up to inspect the ceiling overhead
 controls.minPolarAngle = 0.14;
 controls.minDistance = 1.5;
 controls.maxDistance = 14.0;
@@ -63,14 +63,14 @@ controls.maxDistance = 14.0;
 const CAMERA_PRESETS = [
   {
     name: 'Center',
-    pos: new THREE.Vector3(0.0, 1.75, 5.4),
-    target: new THREE.Vector3(0.0, 1.25, 0.0),
+    pos: new THREE.Vector3(0.0, 1.75, 4.5),
+    target: new THREE.Vector3(0.0, 1.35, 0.0),
     fov: 50,
   },
   {
     name: 'Window Wall',
-    pos: new THREE.Vector3(1.2, 1.05, 4.2),
-    target: new THREE.Vector3(0.0, 2.05, -7.8),
+    pos: new THREE.Vector3(1.2, 1.05, 3.2),
+    target: new THREE.Vector3(0.0, 2.05, -6.2),
     fov: 48,
   },
   {
@@ -93,8 +93,8 @@ const CAMERA_PRESETS = [
   },
   {
     name: 'High Bay',
-    pos: new THREE.Vector3(-6.2, 3.65, 3.4),
-    target: new THREE.Vector3(3.5, 1.05, -6.2),
+    pos: new THREE.Vector3(-6.2, 4.1, 2.6),
+    target: new THREE.Vector3(3.5, 1.15, -4.8),
     fov: 50,
   },
 ];
@@ -172,11 +172,11 @@ const carsGroup = new THREE.Group();
 carsGroup.name = 'Cars';
 scene.add(carsGroup);
 
-// 5 window-aligned parking bays along the slanted window wall (Z ~ -4.8)
-const CAR_BAYS = [-10.6, -5.3, 0.0, 5.3, 10.6].map((x, idx) => ({
+// 6 spacious 45-degree parking bays along the slanted window wall (pitch 3.95m, well clear of -X ramp door)
+const CAR_BAYS = Array.from({ length: 6 }, (_, idx) => ({
   index: idx,
-  position: new THREE.Vector3(x, 0, -4.6),
-  rotationY: Math.PI * 0.14,
+  position: new THREE.Vector3(-10.4 + (idx + 0.5) * 3.95 - 1.38, 0, -5.15),
+  rotationY: -Math.PI * 0.25,
 }));
 
 // Expose clean API for adding car models later
@@ -190,8 +190,27 @@ window.showroom = {
   requestRender: () => requestRender(),
 };
 
-// Procedural architectural PBR textures (smooth monolithic cast concrete, no grid seams or tie holes)
+// Procedural architectural PBR textures (monumental ~3.2m x 2.9m precast concrete slabs with reveal seams, matching Iron Man 1)
 const concreteTex = createConcreteTextures({
+  size: 1024,
+  baseRGB: [148, 124, 98],
+  panelsPerTile: 2,
+  panelSeams: true,
+  tieHoles: false,
+  seed: 11,
+  roughBase: 0.84,
+  normalStrength: 1.5,
+});
+// Scale 2x2 slab tile (4m UV) to monumental 5.3m wide x 3.6m tall slabs:
+//   - Vertical seams align dead-center with each window bay's center mullion (Slab 1 | Slab 2 above, Slab 3 | Slab 4 below)
+//   - Single horizontal seam sits cleanly at z = 2.28m (window head height, so zero cut line above the windows!)
+for (const t of [concreteTex.map, concreteTex.roughnessMap, concreteTex.normalMap]) {
+  t.repeat.set(4.0 / 10.6, 4.0 / 7.2);
+  t.offset.set(0.0, 0.5 - (1.0 - 2.28 / 4.0) * (4.0 / 7.2));
+}
+
+// Clean seamless monolithic concrete for window pilasters (zero vertical/horizontal cut lines on columns)
+const pilasterTex = createConcreteTextures({
   size: 1024,
   baseRGB: [148, 124, 98],
   panelSeams: false,
@@ -204,12 +223,20 @@ const concreteTex = createConcreteTextures({
 const ceilingTex = createConcreteTextures({
   size: 1024,
   baseRGB: [158, 140, 118],
-  panelSeams: false,
+  panelsPerTile: 2,
+  panelSeams: true,
   tieHoles: false,
   seed: 29,
   roughBase: 0.88,
-  normalStrength: 0.85,
+  normalStrength: 1.1,
 });
+// Align ceiling slabs (3.2m along X x 3.7m along Y) so every troffer sits dead-center in its own slab
+// and every Y-seam hides cleanly underneath the 4 dark ceiling beams!
+const ceilYShift = Math.tan(THREE.MathUtils.degToRad(15)) * 5.8;
+for (const t of [ceilingTex.map, ceilingTex.roughnessMap, ceilingTex.normalMap]) {
+  t.repeat.set(4.0 / 6.4, 4.0 / 7.4);
+  t.offset.set(0.25, 0.5 - (1.0 - (1.85 + ceilYShift) / 4.0) * (4.0 / 7.4));
+}
 
 const floorTex = createFloorTextures({ size: 1024, seed: 42 });
 const steelTex = createBrushedSteelTextures({ size: 512, seed: 88 });
@@ -250,15 +277,15 @@ function applyLightingParams() {
   const r = lightingParams.rampStrength;
   const s = lightingParams.stairStrength;
 
-  // 1. Ceiling wall-washer lights + upper fascia semicircular niche lights
+  // 1. Ceiling wall-washer lights + upper fascia semicircular niche lights (all 15 cones are baked identically in Cycles)
   if (lightRefs.downlightMat) {
     lightRefs.downlightMat.color.setRGB(2.6 * c, 1.75 * c, 0.98 * c);
   }
   if (lightRefs.nicheLightMat) {
     lightRefs.nicheLightMat.color.setRGB(2.6 * c, 2.45 * c, 2.15 * c);
   }
-  for (const wl of lightRefs.wallWasherLights) {
-    wl.intensity = wl.userData.baseIntensity * c;
+  if (lightRefs.concreteMat) {
+    lightRefs.concreteMat.lightMapIntensity = 1.70 * (0.65 + 0.35 * c);
   }
 
   // 2. Ramp entrance corner uplights (28 cool uplights + curved tunnel wall cones)
@@ -267,9 +294,6 @@ function applyLightingParams() {
   }
   if (lightRefs.steelMat) {
     lightRefs.steelMat.lightMapIntensity = 2.85 * r;
-  }
-  if (lightRefs.rampRoadMat) {
-    lightRefs.rampRoadMat.lightMapIntensity = 1.8 * (0.25 + 0.75 * r);
   }
 
   // 3. Staircase & alcove lights (warm stairwell lights + glass-door/stairwell glow)
@@ -342,21 +366,21 @@ async function initScene() {
         map: floorTex.map,
         roughnessMap: floorTex.roughnessMap,
         normalMap: floorTex.normalMap,
-        normalScale: new THREE.Vector2(0.16, 0.16),
+        normalScale: new THREE.Vector2(0.26, 0.26),
         roughness: 1.0,
-        metalness: 0.06,
-        clearcoat: 0.40,
-        clearcoatRoughness: 0.18,
-        envMapIntensity: 0.25,
+        metalness: 0.03,
+        clearcoat: 0.06,
+        clearcoatRoughness: 0.55,
+        envMapIntensity: 0.14,
         lightMap: hasUV1 ? lmFloor : null,
-        lightMapIntensity: 2.0,
+        lightMapIntensity: 1.35,
       });
 
       obj.material = floorMat;
       lightRefs.floorMat = floorMat;
       planarReflector = attachPlanarReflection(obj, floorMat, {
         resolution: 384,
-        strength: 0.62,
+        strength: 0.22,
       });
 
       // Add subtle painted yellow parking bay stripes overlay (matching reference image 5)
@@ -380,21 +404,22 @@ async function initScene() {
       return;
     }
 
-    if (matName === 'concrete') {
+    if (matName === 'concrete' || matName === 'pilaster') {
+      const texSet = matName === 'pilaster' ? pilasterTex : concreteTex;
       obj.material = new THREE.MeshStandardMaterial({
-        name: 'concrete_pbr',
+        name: `${matName}_pbr`,
         color: new THREE.Color(0xffffff),
-        map: concreteTex.map,
-        roughnessMap: concreteTex.roughnessMap,
-        normalMap: concreteTex.normalMap,
+        map: texSet.map,
+        roughnessMap: texSet.roughnessMap,
+        normalMap: texSet.normalMap,
         normalScale: new THREE.Vector2(0.38, 0.38),
         roughness: 1.0,
         metalness: 0.0,
         envMapIntensity: 0.04,
         lightMap: hasUV1 ? lmShell : null,
-        lightMapIntensity: 2.15,
+        lightMapIntensity: 1.70,
       });
-      lightRefs.concreteMat = obj.material;
+      if (matName === 'concrete') lightRefs.concreteMat = obj.material;
       return;
     }
 
@@ -419,16 +444,16 @@ async function initScene() {
     if (matName === 'ramp_road') {
       obj.material = new THREE.MeshStandardMaterial({
         name: 'ramp_road_pbr',
-        color: new THREE.Color(0xb8bec6),
+        color: new THREE.Color(0xffffff),
         map: floorTex.map,
         roughnessMap: floorTex.roughnessMap,
         normalMap: floorTex.normalMap,
-        normalScale: new THREE.Vector2(0.15, 0.15),
-        roughness: 0.92,
-        metalness: 0.05,
+        normalScale: new THREE.Vector2(0.26, 0.26),
+        roughness: 1.0,
+        metalness: 0.03,
         envMapIntensity: 0.14,
         lightMap: hasUV1 ? lmShell : null,
-        lightMapIntensity: 1.8,
+        lightMapIntensity: 1.35,
       });
       lightRefs.rampRoadMat = obj.material;
       return;
@@ -573,34 +598,15 @@ async function initScene() {
     }
 
     if (matName === 'floor_led') {
-      obj.material = new THREE.MeshBasicMaterial({
-        name: 'floor_led_emit',
-        color: new THREE.Color(0.35, 2.1, 3.2),
-        toneMapped: true,
-      });
+      obj.visible = false;
     }
   });
 
   scene.add(gltf.scene);
 
-  // 5 bay-centered warm wall-washer PointLights (1 per window bay instead of 15 to cut per-pixel GPU shader cost)
-  const wallTopZ = -(8.0 + Math.tan(THREE.MathUtils.degToRad(9)) * 4.55) + 0.42;
-  const winW = 4.6, pilW = 0.7, nb = 5;
-  const bayX0 = -(nb * winW + (nb - 1) * pilW) / 2;
-  for (let k = 0; k < nb; k++) {
-    const wx = bayX0 + k * (winW + pilW) + winW * 0.5;
-    const wl = new THREE.PointLight(0xffbe76, 3.2, 5.2, 2.0);
-    wl.position.set(wx, 4.5, wallTopZ);
-    wl.userData.baseIntensity = 3.2;
-    scene.add(wl);
-    lightRefs.wallWasherLights.push(wl);
-  }
-
-  // Real-time warm stairwell, alcove & kitchenette lights (Blender Y -> Three.js -Z)
+  // Real-time warm stairwell shaft light only (alcove ceiling is lit cleanly by baked fluorescent tubes, zero extra ceiling glare dots)
   const stairLightConfigs = [
-    { pos: [7.1, 3.7, 14.8], color: 0xffce88, intensity: 24, distance: 12 },
-    { pos: [6.6, 2.35, 11.4], color: 0xeaf6ff, intensity: 12, distance: 11 },
-    { pos: [11.4, 2.35, 12.2], color: 0xffd49e, intensity: 14, distance: 12 },
+    { pos: [7.1, 3.7, 13.8], color: 0xffce88, intensity: 22, distance: 12 },
   ];
   for (const cfg of stairLightConfigs) {
     const pl = new THREE.PointLight(cfg.color, cfg.intensity, cfg.distance, 1.8);
@@ -653,21 +659,21 @@ document.addEventListener('visibilitychange', () => {
 const _rayDir = new THREE.Vector3();
 function updateOrbitBounds() {
   controls.target.x = THREE.MathUtils.clamp(controls.target.x, -13.5, 13.5);
-  controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.35, 3.6);
-  controls.target.z = THREE.MathUtils.clamp(controls.target.z, -6.0, 6.0);
+  controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.35, 4.4);
+  controls.target.z = THREE.MathUtils.clamp(controls.target.z, -5.4, 5.4);
 
   _rayDir.subVectors(camera.position, controls.target);
   const dist = _rayDir.length();
   if (dist < 1e-4) return;
   _rayDir.divideScalar(dist);
 
-  // Inner room bounds (parallel \ \ walls: window wall leans outward to -Z, right wall has lower alcove)
-  const maxZNeg = 7.35;
+  // Inner room bounds (parallel \ \ 15-deg walls: window wall leans outward to -Z, right wall has lower alcove)
+  const maxZNeg = 6.4;
   const maxZPos = camera.position.y < 2.4
-    ? (camera.position.x > 4.2 ? 12.4 : 13.8)
-    : 7.3 - Math.tan(THREE.MathUtils.degToRad(9)) * Math.max(camera.position.y, controls.target.y);
-  const minB = [-15.2, 0.35, -maxZNeg];
-  const maxB = [15.2, 4.4, maxZPos];
+    ? (camera.position.x > 4.2 ? 11.4 : 12.8)
+    : 6.35 - Math.tan(THREE.MathUtils.degToRad(15)) * Math.max(camera.position.y, controls.target.y);
+  const minB = [-15.2, 0.25, -maxZNeg];
+  const maxB = [15.2, 5.4, maxZPos];
   const orig = [controls.target.x, controls.target.y, controls.target.z];
   const dir = [_rayDir.x, _rayDir.y, _rayDir.z];
 

@@ -12,9 +12,9 @@ Objects produced:
 import bpy, bmesh, math
 from mathutils import Vector
 
-L2, W2, H = 16.0, 8.0, 4.8          # half length, half width (at floor), ceiling height
-T = math.tan(math.radians(9.0))     # parallel \ \ cross-section: both walls shift +T*z as z rises
-ROOM_C = Vector((0, T * 2.4, 2.4))
+L2, W2, H = 16.0, 7.0, 5.8          # half length, half width (at floor), ceiling height
+T = math.tan(math.radians(15.0))    # parallel \ \ cross-section at 15 deg: both walls shift +T*z as z rises
+ROOM_C = Vector((0, T * (H * 0.5), H * 0.5))
 
 # ---------------------------------------------------------------- reset scene
 for o in list(bpy.data.objects):
@@ -49,6 +49,7 @@ def mat(name, color=(0.5, 0.5, 0.5), rough=1.0, emit=None, strength=0.0):
 
 
 M_conc = mat('concrete', (0.36, 0.29, 0.215))
+M_pil = mat('pilaster', (0.36, 0.29, 0.215))
 M_ceil = mat('ceiling', (0.37, 0.31, 0.24))
 M_floor = mat('floor', (0.07, 0.07, 0.075))
 M_beam = mat('beam', (0.03, 0.03, 0.032))
@@ -73,7 +74,7 @@ _nt_sg.links.new(_tr_sg.outputs[0], _out_sg.inputs[0])
 
 M_day = mat('daylight', emit=(0.90, 0.96, 1.0), strength=35.0)
 M_shade = mat('shade', emit=(1.0, 0.90, 0.74), strength=10.0)
-M_trof = mat('troffer', emit=(0.92, 0.98, 1.0), strength=14.0)
+M_trof = mat('troffer', emit=(0.92, 0.98, 1.0), strength=18.0)
 M_niche = mat('niche_light', emit=(1.0, 0.95, 0.86), strength=22.0)
 M_dl = mat('downlight', emit=(1.0, 0.74, 0.48), strength=2.0)
 M_up = mat('uplight', emit=(0.85, 0.95, 1.0), strength=2.0)
@@ -121,7 +122,7 @@ class Builder:
 
 
 # wall-space mappings: (u along wall, z up, d depth into the wall) -> world
-# Parallel \ \ cross-section: both +Y (window) and -Y (alcove/niches) walls lean toward +Y as z rises
+# Parallel \ \ cross-section at 15 deg: both +Y (window) and -Y (alcove/niches) walls lean toward +Y as z rises
 def PI(x, y, z): return (x, y, z)
 def PN(u, z, d): return (u, W2 + d + T * z, z)            # window wall (\ leaning outward to +Y)
 def PS(u, z, d): return (u, -W2 - d + T * z, z)           # opposite long wall (\ parallel, leaning inward to +Y)
@@ -193,9 +194,10 @@ floor.poly([(-L2, -W2, 0), (L2, -W2, 0), (L2, W2, 0), (-L2, W2, 0)], M_floor, to
 y_shift = T * H
 yc_s, yc_n = -W2 + y_shift, W2 + y_shift
 shell.poly([(-L2, yc_s, H), (L2, yc_s, H), (L2, yc_n, H), (-L2, yc_n, H)], M_ceil, toward=ROOM_C)
-BEAM_Y = (-3.6 + y_shift, 0.0 + y_shift, 3.6 + y_shift)
+# 4 dark ceiling beams (2 outer beams leaving 1.45m clear strip for visible wall-washers + 2 inner beams forming 3 bays)
+BEAM_Y = (-5.55 + y_shift, -1.85 + y_shift, 1.85 + y_shift, 5.55 + y_shift)
 for y in BEAM_Y:
-    box(shell, PI, (-L2, y - 0.15, H - 0.4), (L2, y + 0.15, H), M_beam, skip={(2, 1), (0, 0), (0, 1)})
+    box(shell, PI, (-L2, y - 0.14, H - 0.28), (L2, y + 0.14, H), M_beam, skip={(2, 1), (0, 0), (0, 1)})
 
 # ---------------------------------------------------------------- window wall (+Y)
 WIN_W, PIL, NB, SILL, HEAD, REV = 4.6, 0.7, 5, 1.0, 2.3, 0.45
@@ -212,30 +214,31 @@ for k, (u0, u1) in enumerate(bays):
     box(details, PN, (um - 0.035, SILL, 0.32), (um + 0.035, HEAD, 0.38), M_frame)
     box(details, PN, (u0, SILL, 0.32), (u1, SILL + FR, 0.38), M_frame)
     box(details, PN, (u0, HEAD - FR, 0.32), (u1, HEAD, 0.38), M_frame)
-    for p, (a, c) in enumerate(((u0 + FR, um - 0.035), (um + 0.035, u1 - FR))):   # roller shades
-        drop = 0.34 + 0.06 * ((k * 2 + p) % 3)
+    for p, (a, c) in enumerate(((u0 + FR, um - 0.035), (um + 0.035, u1 - FR))):   # uniform level roller shades
+        drop = 0.38
         emit.poly([PN(a, HEAD - drop, 0.31), PN(c, HEAD - drop, 0.31), PN(c, HEAD, 0.31), PN(a, HEAD, 0.31)], M_shade, toward=ROOM_C)
         box(details, PN, (a, HEAD - drop - 0.025, 0.295), (c, HEAD - drop, 0.32), M_frame)
 
-# Subtle protruding slanted concrete pilasters separating each double-pane window bay (10cm relief)
+# Subtle protruding slanted concrete pilasters separating each double-pane window bay (10cm relief, clean seamless concrete)
 for k in range(NB + 1):
     px_c = x0 + k * (WIN_W + PIL) - PIL * 0.5
-    box(shell, PN, (px_c - 0.28, 0.0, -0.10), (px_c + 0.28, H, 0.0), M_conc, skip={(1, 0), (1, 1), (2, 1)})
+    box(shell, PN, (px_c - 0.28, 0.0, -0.10), (px_c + 0.28, H, 0.0), M_pil, skip={(1, 0), (1, 1), (2, 1)})
 
-# ---------------------------------------------------------------- opposite wall (-Y) with arched niche lights + recessed alcove, staircase & kitchenette
-NN, NS, NR, NZ0, ND, SEG = 8, 3.6, 0.52, 3.92, 0.32, 16
+# ---------------------------------------------------------------- opposite wall (-Y) with shallow low-arch niche lights + recessed alcove, staircase & kitchenette
+# 6 shallow low-arch niche lights spaced at 5.3m so every light sits dead-center in its own 5.3m concrete slab!
+NN, NS, NR, NR_Z, NZ0, ND, SEG = 6, 5.3, 0.58, 0.36, 4.92, 0.14, 16
 ALCOVE_H = 2.65
 ALCOVE_X0, ALCOVE_X1 = -11.5, 13.8
-Y_STAIR_FRONT = -13.2   # Flush plane for the left solid Wall + glass staircase front
-Y_WORKSHOP = -14.8      # Deeper workshop back wall (stepped inward behind the right glass side return)
+Y_STAIR_FRONT = -12.2   # Flush plane for the left solid Wall + glass staircase front (5.2m behind -W2)
+Y_WORKSHOP = -13.8      # Deeper workshop back wall (stepped inward 1.6m behind the right glass side return)
 ST_X0, ST_X1 = 4.2, 9.0
-ST_Y0, ST_Y1 = -16.4, Y_STAIR_FRONT
+ST_Y0, ST_Y1 = -15.4, Y_STAIR_FRONT
 
 centers = [-(NN - 1) * NS / 2 + k * NS for k in range(NN)]
 us = sorted(set([-L2, ALCOVE_X0, ALCOVE_X1, L2] + [v for c in centers for v in (c - NR, c, c + NR)]))
-zs_s = [0, ALCOVE_H, NZ0, NZ0 + NR, H]
+zs_s = [0, ALCOVE_H, NZ0, NZ0 + NR_Z, H]
 
-# Holes: (1) semicircular recessed lights in row j=2, (2) open recessed workshop/kitchenette alcove in row j=0
+# Holes: (1) low-arch recessed lights in row j=2, (2) open recessed workshop/kitchenette alcove in row j=0
 holes = set()
 for i in range(len(us) - 1):
     um = (us[i] + us[i + 1]) * 0.5
@@ -247,24 +250,24 @@ for i in range(len(us) - 1):
 
 grid_wall(shell, PS, us, zs_s, holes, M_conc, 0)
 
-# Semicircular recessed wall lights high up on the upper slanted concrete fascia
+# Shallow low-arch recessed wall lights high up on the upper slanted concrete fascia
 for idx_n, c in enumerate(centers):
-    arc = [(c + NR * math.cos(math.pi * i / SEG), NZ0 + NR * math.sin(math.pi * i / SEG)) for i in range(SEG + 1)]
-    arc[0], arc[SEG // 2], arc[SEG] = (c + NR, NZ0), (c, NZ0 + NR), (c - NR, NZ0)
-    right = [(c + NR, NZ0 + NR)] + arc[:SEG // 2 + 1]
-    left = [(c - NR, NZ0 + NR)] + arc[SEG // 2:][::-1]
+    arc = [(c + NR * math.cos(math.pi * i / SEG), NZ0 + NR_Z * math.sin(math.pi * i / SEG)) for i in range(SEG + 1)]
+    arc[0], arc[SEG // 2], arc[SEG] = (c + NR, NZ0), (c, NZ0 + NR_Z), (c - NR, NZ0)
+    right = [(c + NR, NZ0 + NR_Z)] + arc[:SEG // 2 + 1]
+    left = [(c - NR, NZ0 + NR_Z)] + arc[SEG // 2:][::-1]
     for pl in (right, left):
         shell.poly([PS(u, z, 0) for u, z in pl], M_conc, toward=ROOM_C)
-    inner = PS(c, NZ0 + 0.18, ND / 2)
+    inner = PS(c, NZ0 + 0.12, ND / 2)
     for i in range(SEG):
         (ua, za), (ub, zb) = arc[i], arc[i + 1]
         shell.poly([PS(ua, za, 0), PS(ub, zb, 0), PS(ub, zb, ND), PS(ua, za, ND)], M_conc, toward=inner)
     shell.poly([PS(c - NR, NZ0, 0), PS(c + NR, NZ0, 0), PS(c + NR, NZ0, ND), PS(c - NR, NZ0, ND)], M_conc, toward=inner)
-    # Recessed glowing semicircular light diffuser at the back of the niche
-    emit.poly([PS(u, z, ND - 0.02) for u, z in arc], M_niche, toward=ROOM_C)
-    # Soft directional light casting out of each semicircular niche onto the ceiling & fascia
-    nloc = PS(c, NZ0 + NR * 0.48, ND * 0.35)
-    spot(f'NicheLight{idx_n}', nloc, (0.0, 1.0, 0.15), 95, (1.0, 0.94, 0.84), 125, 0.75, 0.18)
+    # Recessed glowing low-arch light diffuser close to the wall face (shallow ND = 0.14m)
+    emit.poly([PS(u, z, ND - 0.015) for u, z in arc], M_niche, toward=ROOM_C)
+    # Soft directional light casting out of each niche onto the ceiling & fascia
+    nloc = PS(c, NZ0 + NR_Z * 0.48, ND * 0.35)
+    spot(f'NicheLight{idx_n}', nloc, (0.0, 1.0, 0.15), 95, (1.0, 0.94, 0.84), 125, 0.75, 0.16)
 
 # Recessed lower alcove:
 #   - Left solid Wall (x = 9.0..13.8) + Glass staircase front (x = 4.2..9.0) flush at y = Y_STAIR_FRONT (-13.2)
@@ -355,12 +358,12 @@ shell.poly([(ST_X0, ST_Y0, ALCOVE_H), (ST_X0, ST_Y1, ALCOVE_H), (ST_X0, ST_Y1, S
 shell.poly([(ST_X1, ST_Y0, ALCOVE_H), (ST_X1, ST_Y1, ALCOVE_H), (ST_X1, ST_Y1, ST_TOP), (ST_X1, ST_Y0, ST_TOP)], M_conc, toward=st_c)
 shell.poly([(ST_X0, ST_Y0, ST_TOP), (ST_X1, ST_Y0, ST_TOP), (ST_X1, ST_Y1, ST_TOP), (ST_X0, ST_Y1, ST_TOP)], M_ceil, toward=st_c)
 
-# 2 slanted dark structural steel columns in the workshop area only (removed the column near the stairs!)
+# 2 slanted dark structural steel columns in the workshop area, front face flush with the slanted concrete fascia!
 for cx in (-7.2, 1.0):
-    cw, cd = 0.16, 0.22
-    pts_bot = [(cx - cw, -W2 - cd, 0.0), (cx + cw, -W2 - cd, 0.0), (cx + cw, -W2 + cd, 0.0), (cx - cw, -W2 + cd, 0.0)]
-    pts_top = [(cx - cw, y_fascia - cd, ALCOVE_H), (cx + cw, y_fascia - cd, ALCOVE_H), (cx + cw, y_fascia + cd, ALCOVE_H), (cx - cw, y_fascia + cd, ALCOVE_H)]
-    col_c = Vector((cx, (-W2 + y_fascia) * 0.5, ALCOVE_H * 0.5))
+    cw, cd = 0.16, 0.36
+    pts_bot = [(cx - cw, -W2 - cd, 0.0), (cx + cw, -W2 - cd, 0.0), (cx + cw, -W2, 0.0), (cx - cw, -W2, 0.0)]
+    pts_top = [(cx - cw, y_fascia - cd, ALCOVE_H), (cx + cw, y_fascia - cd, ALCOVE_H), (cx + cw, y_fascia, ALCOVE_H), (cx - cw, y_fascia, ALCOVE_H)]
+    col_c = Vector((cx, (-W2 + y_fascia - cd) * 0.5, ALCOVE_H * 0.5))
     for k in range(4):
         kn = (k + 1) % 4
         shell.poly([pts_bot[k], pts_bot[kn], pts_top[kn], pts_top[k]], M_beam, away=col_c)
@@ -418,43 +421,82 @@ spot('StairLight1', (6.2, st_mid_y, 3.6), (0.0, 0.0, -1.0), 230, (1.0, 0.82, 0.5
 spot('StairLight2', (8.1, st_mid_y, 4.3), (0.0, 0.0, -1.0), 260, (1.0, 0.82, 0.56), 115, 0.6, 0.16)
 emit.poly([(4.8, st_mid_y - 0.3, ST_TOP - 0.04), (8.6, st_mid_y - 0.3, ST_TOP - 0.04), (8.6, st_mid_y + 0.3, ST_TOP - 0.04), (4.8, st_mid_y + 0.3, ST_TOP - 0.04)], M_door, toward=(6.7, st_mid_y, 0.0))
 
-# Industrial fluorescent tube fixtures across the alcove ceiling, rotated 90 deg (running front-to-back along Y)
-FL_Y_ROWS = (-9.2, -11.6)
+# Suspended industrial indirect/direct linear fluorescent trough fixtures (matching Iron Man 1 close-up!)
+# Mounted end-to-end in pairs along Y, with brushed-aluminum gull-wing reflector tray underneath,
+# 360-deg cylindrical glowing T8 tubes above, vertical suspension rods, and upward ceiling bounce light.
+def add_suspended_fl(fx, fy, length=2.15, z_tray=ALCOVE_H - 0.19):
+    hy = length * 0.5
+    # 1. Vertical suspension rods & ceiling canopies
+    for sy in (fy - hy * 0.82, fy + hy * 0.82):
+        box(details, PI, (fx - 0.012, sy - 0.012, z_tray), (fx + 0.012, sy + 0.012, ALCOVE_H), M_alum)
+        box(details, PI, (fx - 0.035, sy - 0.035, ALCOVE_H - 0.018), (fx + 0.035, sy + 0.035, ALCOVE_H), M_alum)
+
+    # 2. Brushed-aluminum gull-wing side reflectors with a glowing frosted bottom diffuser slot
+    # Bottom glowing linear diffuser strip (visible when looking from underneath!)
+    emit.poly(
+        [(fx - 0.048, fy - hy + 0.02, z_tray - 0.015), (fx + 0.048, fy - hy + 0.02, z_tray - 0.015),
+         (fx + 0.048, fy + hy - 0.02, z_tray - 0.015), (fx - 0.048, fy + hy - 0.02, z_tray - 0.015)],
+        M_trof, toward=(fx, fy, z_tray - 2.0),
+    )
+    box(details, PI, (fx - 0.055, fy - hy, z_tray - 0.012), (fx + 0.055, fy + hy, z_tray), M_alum)
+    for side in (-1.0, 1.0):
+        x_in = fx + side * 0.055
+        x_out = fx + side * 0.135
+        z_in = z_tray - 0.008
+        z_out = z_tray + 0.036
+        # Top & bottom faces of the angled reflector wing
+        details.poly([(x_in, fy - hy, z_in), (x_out, fy - hy, z_out), (x_out, fy + hy, z_out), (x_in, fy + hy, z_in)], M_alum, toward=(fx, fy, z_tray + 2.0))
+        details.poly([(x_in, fy - hy, z_in - 0.008), (x_out, fy - hy, z_out - 0.008), (x_out, fy + hy, z_out - 0.008), (x_in, fy + hy, z_in - 0.008)], M_alum, toward=(fx, fy, z_tray - 2.0))
+        # Subtle glowing perforated light strip along each angled wing edge
+        emit.poly(
+            [(x_out - side * 0.022, fy - hy + 0.03, z_out - 0.012), (x_out - side * 0.004, fy - hy + 0.03, z_out - 0.006),
+             (x_out - side * 0.004, fy + hy - 0.03, z_out - 0.006), (x_out - side * 0.022, fy + hy - 0.03, z_out - 0.012)],
+            M_trof, toward=(fx + side * 2.0, fy, z_tray - 1.0),
+        )
+        # Outer thin metallic lip strip along the wing edge
+        box(details, PI, (x_out - 0.006, fy - hy, z_out - 0.008), (x_out + 0.006, fy + hy, z_out + 0.006), M_frame)
+
+    # End caps sealing both ends of the reflector trough
+    for ey in (fy - hy, fy + hy):
+        box(details, PI, (fx - 0.135, ey - 0.010, z_tray - 0.012), (fx + 0.135, ey + 0.010, z_tray + 0.044), M_alum)
+
+    # 3. Dual cylindrical glowing T8 fluorescent tubes sitting cleanly above & proud of the reflector trough
+    r_tube = 0.022
+    t_segs = 8
+    z_tube = z_tray + 0.056
+    ty0, ty1 = fy - hy + 0.03, fy + hy - 0.03
+    for tx in (fx - 0.068, fx + 0.068):
+        ring0 = [(tx + r_tube * math.cos(2 * math.pi * s / t_segs), ty0, z_tube + r_tube * math.sin(2 * math.pi * s / t_segs)) for s in range(t_segs)]
+        ring1 = [(tx + r_tube * math.cos(2 * math.pi * s / t_segs), ty1, z_tube + r_tube * math.sin(2 * math.pi * s / t_segs)) for s in range(t_segs)]
+        for s in range(t_segs):
+            sn = (s + 1) % t_segs
+            emit.poly([ring0[s], ring1[s], ring1[sn], ring0[sn]], M_trof, away=(tx, fy, z_tube))
+
+    # 4. Indirect upward bounce onto the concrete ceiling + direct downward workshop illumination
+    area_light(f'FL_up_{fx:.1f}_{fy:.1f}', (fx, fy, z_tube + 0.035), (0.0, 0.0, 1.0), 55, (0.94, 0.98, 1.0), 0.16, length - 0.12)
+    area_light(f'FL_dn_{fx:.1f}_{fy:.1f}', (fx, fy, z_tray - 0.03), (0.0, 0.0, -1.0), 60, (0.94, 0.98, 1.0), 0.22, length - 0.12)
+
+
+FL_Y_ROWS = (-8.25, -10.55)
 FL_X_COLS = (-9.8, -7.2, -4.6, -2.0, 0.6, 3.2, 5.8, 8.4, 11.0)
 for fy in FL_Y_ROWS:
     for fx in FL_X_COLS:
-        # Dual-tube fluorescent fixture oriented along Y (0.18m wide in X x 2.0m long in Y)
-        box(details, PI, (fx - 0.10, fy - 1.02, ALCOVE_H - 0.09), (fx + 0.10, fy + 1.02, ALCOVE_H - 0.04), M_alum)
-        for tx in (fx - 0.045, fx + 0.045):
-            emit.poly(
-                [(tx - 0.022, fy - 0.98, ALCOVE_H - 0.105), (tx + 0.022, fy - 0.98, ALCOVE_H - 0.105),
-                 (tx + 0.022, fy + 0.98, ALCOVE_H - 0.105), (tx - 0.022, fy + 0.98, ALCOVE_H - 0.105)],
-                M_trof,
-                toward=(tx, fy, 0.0),
-            )
-        area_light(f'FL_{fx:.1f}_{fy:.1f}', (fx, fy, ALCOVE_H - 0.13), (0.0, 0.0, -1.0), 85, (0.94, 0.98, 1.0), 0.18, 1.95)
+        add_suspended_fl(fx, fy)
 
-# Subtle warm recessed downlights washing the left kitchenette/lounge wall (x = 9.0..13.8, y = -12.6)
-for kx in (10.4, 12.6):
-    ky = Y_STAIR_FRONT + 0.55
-    for r, z, b, m in ((0.06, ALCOVE_H - 0.02, emit, M_dl), (0.095, ALCOVE_H - 0.01, details, M_frame)):
-        b.poly([(kx + r * math.cos(2 * math.pi * s / 16), ky + r * math.sin(2 * math.pi * s / 16), z) for s in range(16)], m, toward=(kx, ky, 0))
-    spot(f'KitchDL_{kx}_{ky:.1f}', (kx, ky, ALCOVE_H - 0.05), (0, 0, -1), 115, (1.0, 0.82, 0.58), 115, 0.65)
+# Overhead metallic electrical conduit rail running along X near the front edge of the alcove ceiling
+box(details, PI, (ALCOVE_X0 + 0.4, y_fascia - 0.42, ALCOVE_H - 0.09), (ALCOVE_X1 - 0.4, y_fascia - 0.36, ALCOVE_H - 0.03), M_alum)
 
 # ---------------------------------------------------------------- end wall -X: curved garage entrance ramp tunnel + uplights
-RY0, RY1, RH, R_REV = -4.2, 3.2, 2.65, 0.55
+RY0, RY1, RH, R_REV = -4.2, 3.6, 2.28, 0.55
 grid_wall(shell, PW, [-W2, RY0, RY1, W2], [0, RH, H], {(1, 0)}, M_conc, R_REV)
 
 # Wide, spacious 155-degree circular-arc subterranean driveway ramp (easily fits wide supercars).
-# Even at the right portal jamb (y=+3.2), the curved wall is already ~3.2m behind the doorway so cars
-# have a full lane to enter, and the 10.5m-radius curve sweeps deeply around behind the left wall
-# so no sightline from anywhere inside the garage can ever see the far end cap.
 R_SEG = 56
 R_CEIL = H + 0.8
-ARC_CX, ARC_CY = -L2 - R_REV - 2.6, -6.8   # (-19.15, -6.8) -> spacious curved entry
+ARC_CX, ARC_CY = -L2 - R_REV - 3.1, -6.15  # (-19.65, -6.15) -> both outer steel wall & curb start cleanly behind right jamb (x<-16.55, y>+3.60)
 ARC_R_OUT = 10.55
 ARC_R_IN = 2.6
-A0 = math.radians(-16.0)   # outer steel wall tucks cleanly behind right jamb (x=-16.24, y=+3.34)
+A0 = math.radians(-16.0)   # outer steel wall & curb tuck cleanly behind right jamb
 A1 = math.radians(158.0)   # sweeps 174 degrees around behind left wall
 I_PORTAL = 25              # exact integer segment index so inner wall welds watertight to left jamb!
 S_PORTAL = I_PORTAL / R_SEG
@@ -480,9 +522,9 @@ def ramp_curb_in(s):
 def ramp_inner(s):
     _, _, z = ramp_outer(s)
     if s <= S_PORTAL + 1e-9:
-        # Flush with the garage floor (z=0) across the entire portal opening from y=+3.34 to y=-4.2
+        # Flush with the garage floor (z=0) across the entire portal opening from y=+2.85 to y=-3.4
         t = min(1.0, s / S_PORTAL)
-        y = (RY1 + 0.14) * (1.0 - t) + RY0 * t
+        y = (RY1 + 0.05) * (1.0 - t) + RY0 * t
         return -L2 - R_REV, y, 0.0
     # Past the left portal jamb, curve smoothly around the inner arc (wide ~7.9m roadway!)
     t = (s - S_PORTAL) / (1.0 - S_PORTAL)
@@ -579,7 +621,7 @@ for idx, cap_mat in ((0, M_steel), (R_SEG, M_plinth)):
 # 28 bright cool-white/cyan uplights starting right at the right jamb and marching around the 174-deg curve
 N_UP = 28
 for k in range(N_UP):
-    s = 0.01 + 0.91 * (k / (N_UP - 1))
+    s = 0.025 + 0.895 * (k / (N_UP - 1))
     a = A0 + (A1 - A0) * s
     xo, yo, zo = ramp_outer(s)
     # Place light 0.20m inward from outer circular wall along radial direction
@@ -594,35 +636,114 @@ for k in range(N_UP):
     # Aim straight up and slightly outward toward the curved metallic wall
     spot(f'Up{k}', (lx, ly, lz + 0.03), (-0.22 * rad_x, -0.22 * rad_y, 1.0), 130, (0.80, 0.95, 1.0), 42, 0.55, 0.025)
 
-# ---------------------------------------------------------------- end wall +X: glazed door
-DW, DH = 1.5, 2.7
-grid_wall(shell, PE, [-W2, -DW, DW, W2], [0, DH, H], {(1, 0)}, M_conc, 0.3)
-emit.poly([PE(-DW, 0, 0.26), PE(DW, 0, 0.26), PE(DW, DH, 0.26), PE(-DW, DH, 0.26)], M_door, toward=ROOM_C)
-for u in (-DW, -0.78, -0.05, 0.72, DW - 0.06):
-    box(details, PE, (u, 0, 0.18), (u + (0.10 if u == -0.05 else 0.06), DH, 0.24), M_frame)
-for z in (0, 0.54, 1.08, 1.62, 2.16, DH - 0.06):
-    box(details, PE, (-DW, z, 0.19), (DW, z + 0.06, 0.23), M_frame)
+# ---------------------------------------------------------------- end wall +X: wide recessed 4-leaf door alcove + floor-to-ceiling 4x3 gridded window
+DH = 2.28
+GW0, GW1 = -5.2, -2.5     # Right-side (-Y) floor-to-ceiling 4-row x 3-col gridded glass window (2.7m wide, inside slanted wall top -5.45)
+N0, N1, N_DEP = -1.2, 4.9, 1.05  # Wide recessed doorway alcove (6.1m wide x 1.05m deep) with space beside the 4-leaf door
+D0, D1 = -0.5, 3.5        # 4-leaf door (4.0m wide) inside the recess, leaving 1.4m on +Y (left) & 0.7m on -Y (right)
+grid_wall(shell, PE, [-W2, GW0, GW1, N0, N1, W2], [0, DH, H], {(1, 0), (3, 0)}, M_conc, 0.0)
+
+# 1. Floor-to-ceiling 4-row x 3-col gridded glass window (GW0 .. GW1, z = 0 .. DH, reveal depth 0.32m)
+gw_c = Vector((L2 + 0.16, (GW0 + GW1) * 0.5, DH * 0.5))
+shell.poly([PE(GW0, 0, 0), PE(GW0, DH, 0), PE(GW0, DH, 0.32), PE(GW0, 0, 0.32)], M_conc, toward=gw_c)
+shell.poly([PE(GW1, 0, 0), PE(GW1, DH, 0), PE(GW1, DH, 0.32), PE(GW1, 0, 0.32)], M_conc, toward=gw_c)
+shell.poly([PE(GW0, DH, 0), PE(GW1, DH, 0), PE(GW1, DH, 0.32), PE(GW0, DH, 0.32)], M_conc, toward=gw_c)
+emit.poly([PE(GW0, 0, 0.28), PE(GW1, 0, 0.28), PE(GW1, DH, 0.28), PE(GW0, DH, 0.28)], M_door, toward=ROOM_C)
+for col in range(4):
+    u = GW0 + (GW1 - GW0) * (col / 3.0)
+    w_m = 0.055 if col in (0, 3) else 0.045
+    u0 = u if col == 0 else (u - w_m if col == 3 else u - w_m * 0.5)
+    box(details, PE, (u0, 0.0, 0.20), (u0 + w_m, DH, 0.26), M_frame)
+for row in range(5):
+    z = DH * (row / 4.0)
+    h_m = 0.055 if row in (0, 4) else 0.045
+    z0 = z if row == 0 else (z - h_m if row == 4 else z - h_m * 0.5)
+    box(details, PE, (GW0, z0, 0.21), (GW1, z0 + h_m, 0.25), M_frame)
+
+# 2. Wide recessed doorway alcove (N0..N1, depth N_DEP) enclosing the 4-leaf door + side wall pockets
+n_c = Vector((L2 + N_DEP * 0.5, (N0 + N1) * 0.5, DH * 0.5))
+# Recess floor, ceiling, left/right side walls, and back wall flanking the 4-leaf door
+shell.poly([PE(N0, 0, 0), PE(N1, 0, 0), PE(N1, 0, N_DEP), PE(N0, 0, N_DEP)], M_ramp, toward=n_c)
+shell.poly([PE(N0, DH, 0), PE(N1, DH, 0), PE(N1, DH, N_DEP), PE(N0, DH, N_DEP)], M_ceil, toward=n_c)
+shell.poly([PE(N0, 0, 0), PE(N0, DH, 0), PE(N0, DH, N_DEP), PE(N0, 0, N_DEP)], M_conc, toward=n_c)
+shell.poly([PE(N1, 0, 0), PE(N1, DH, 0), PE(N1, DH, N_DEP), PE(N1, 0, N_DEP)], M_conc, toward=n_c)
+shell.poly([PE(N0, 0, N_DEP), PE(D0, 0, N_DEP), PE(D0, DH, N_DEP), PE(N0, DH, N_DEP)], M_conc, toward=n_c)
+shell.poly([PE(D1, 0, N_DEP), PE(N1, 0, N_DEP), PE(N1, DH, N_DEP), PE(D1, DH, N_DEP)], M_conc, toward=n_c)
+
+# 4-leaf door with wider solid wood/panel stiles & top rail + 4 crisp upper frosted glass panels (matching movie still!)
+LEAF_W = (D1 - D0) / 4.0
+STILE_W = 0.18            # Generous solid panel border on left & right of each glass pane
+GLASS_Z0, GLASS_Z1 = 1.06, 1.96
+box(details, PE, (D0, 0.0, N_DEP - 0.08), (D1, GLASS_Z0, N_DEP), M_plinth)
+box(details, PE, (D0, GLASS_Z1, N_DEP - 0.08), (D1, DH, N_DEP), M_plinth)
+for leaf in range(4):
+    lx0 = D0 + leaf * LEAF_W
+    lx1 = lx0 + LEAF_W
+    # Wider solid vertical stiles framing each door leaf's glass pane (no z-fighting with lower/upper rails)
+    box(details, PE, (lx0, GLASS_Z0, N_DEP - 0.08), (lx0 + STILE_W, GLASS_Z1, N_DEP), M_plinth)
+    box(details, PE, (lx1 - STILE_W, GLASS_Z0, N_DEP - 0.08), (lx1, GLASS_Z1, N_DEP), M_plinth)
+    # Thin dark door-leaf reveal seam between adjacent leaves
+    if leaf > 0:
+        box(details, PE, (lx0 - 0.012, 0.0, N_DEP - 0.095), (lx0 + 0.012, DH, N_DEP - 0.075), M_frame)
+    # Glowing upper frosted glass panel inside each of the 4 door leaves
+    emit.poly(
+        [PE(lx0 + STILE_W, GLASS_Z0, N_DEP - 0.04), PE(lx1 - STILE_W, GLASS_Z0, N_DEP - 0.04),
+         PE(lx1 - STILE_W, GLASS_Z1, N_DEP - 0.04), PE(lx0 + STILE_W, GLASS_Z1, N_DEP - 0.04)],
+        M_door, toward=ROOM_C,
+    )
+
+# 5 small warm recessed downlights in the doorway recess ceiling (matching Mark II close-up!)
+for k_dl in range(5):
+    du = N0 + 0.75 + (N1 - N0 - 1.5) * (k_dl / 4.0)
+    dx = L2 + N_DEP * 0.52
+    for r, z, b, m in ((0.045, DH - 0.015, emit, M_dl), (0.07, DH - 0.008, details, M_frame)):
+        b.poly([(dx + r * math.cos(2 * math.pi * s / 14), du + r * math.sin(2 * math.pi * s / 14), z) for s in range(14)], m, toward=(dx, du, 0))
+    spot(f'DoorRecessDL{k_dl}', (dx, du, DH - 0.04), (0.0, 0.0, -1.0), 48, (1.0, 0.80, 0.52), 95, 0.65, 0.03)
 
 # ---------------------------------------------------------------- ceiling fixtures
-TROF_Y = (-5.2 + y_shift, -1.8 + y_shift, 1.8 + y_shift, 5.2 + y_shift)
-TROF_X = [-14 + 4 * k for k in range(8)]
-for y in TROF_Y:
-    for x in TROF_X:
-        emit.poly([(x - 0.6, y - 0.3, H - 0.02), (x + 0.6, y - 0.3, H - 0.02), (x + 0.6, y + 0.3, H - 0.02), (x - 0.6, y + 0.3, H - 0.02)],
-                  M_trof, toward=(x, y, 0))
-        details.poly([(x - 0.64, y - 0.34, H - 0.01), (x + 0.64, y - 0.34, H - 0.01), (x + 0.64, y + 0.34, H - 0.01), (x - 0.64, y + 0.34, H - 0.01)],
-                     M_frame, toward=(x, y, 0))
-# Small rectangular recessed wall-washer downlights tucked close to both slanted walls (0.42m from edge)
+# Exactly 3 staggered checkerboard rows of recessed 2x4 fluorescent troffers between the 4 dark ceiling beams
+TROF_Y = (-3.7 + y_shift, 0.0 + y_shift, 3.7 + y_shift)
+TROF_X_EVEN = (-12.8, -6.4, 0.0, 6.4, 12.8)
+TROF_X_ODD = (-9.6, -3.2, 3.2, 9.6)
+for row_idx, y in enumerate(TROF_Y):
+    xs = TROF_X_EVEN if (row_idx % 2 == 0) else TROF_X_ODD
+    for x in xs:
+        # Outer dark trim bezel flush with ceiling
+        details.poly(
+            [(x - 0.72, y - 0.32, H - 0.01), (x + 0.72, y - 0.32, H - 0.01),
+             (x + 0.72, y + 0.32, H - 0.01), (x - 0.72, y + 0.32, H - 0.01)],
+            M_frame, toward=(x, y, 0),
+        )
+        # Dual lengthwise glowing fluorescent bays separated by a central metallic reflector spine
+        for dy0, dy1 in ((-0.26, -0.035), (0.035, 0.26)):
+            emit.poly(
+                [(x - 0.66, y + dy0, H - 0.022), (x + 0.66, y + dy0, H - 0.022),
+                 (x + 0.66, y + dy1, H - 0.022), (x - 0.66, y + dy1, H - 0.022)],
+                M_trof, toward=(x, y, 0),
+            )
+        # Central aluminum spine + 3 subtle cross louver ribs
+        details.poly(
+            [(x - 0.66, y - 0.035, H - 0.026), (x + 0.66, y - 0.035, H - 0.026),
+             (x + 0.66, y + 0.035, H - 0.026), (x - 0.66, y + 0.035, H - 0.026)],
+            M_alum, toward=(x, y, 0),
+        )
+        for lx in (-0.33, 0.0, 0.33):
+            details.poly(
+                [(x + lx - 0.014, y - 0.26, H - 0.028), (x + lx + 0.014, y - 0.26, H - 0.028),
+                 (x + lx + 0.014, y + 0.26, H - 0.028), (x + lx - 0.014, y + 0.26, H - 0.028)],
+                M_alum, toward=(x, y, 0),
+            )
+# Small rectangular recessed wall-washer downlights clearly visible in the 1.45m strip between outer beams and slanted walls
 # Exactly 3 evenly spaced lights between every two pilasters (per window bay) — zero lights colliding with pilasters
-DL_Y = (yc_s + 0.42, yc_n - 0.42)
+DL_Y = (yc_s + 0.58, yc_n - 0.58)
 DL_X = [u0 + (u1 - u0) * (j + 0.5) / 3.0 for (u0, u1) in bays for j in range(3)]
 for y in DL_Y:
     is_north = y > y_shift
-    aim_y = 0.32 if is_north else -0.32
+    aim_y = 0.36 if is_north else -0.36
     for i, x in enumerate(DL_X):
-        for rx, ry, z, b, m in ((0.095, 0.055, H - 0.02, emit, M_dl), (0.125, 0.08, H - 0.01, details, M_frame)):
+        for rx, ry, z, b, m in ((0.12, 0.065, H - 0.02, emit, M_dl), (0.15, 0.09, H - 0.01, details, M_frame)):
             b.poly([(x - rx, y - ry, z), (x + rx, y - ry, z), (x + rx, y + ry, z), (x - rx, y + ry, z)], m, toward=(x, y, 0))
-        spot(f'DL{"N" if is_north else "S"}{i}', (x, y, H - 0.05), (0.0, aim_y, -1.0), 155, (1.0, 0.74, 0.46), 78, 0.60, 0.04)
+        spot(f'DL{"N" if is_north else "S"}{i}', (x, y, H - 0.05), (0.0, aim_y, -1.0), 175, (1.0, 0.74, 0.46), 78, 0.60, 0.04)
 
 # ---------------------------------------------------------------- build objects
 ob_shell, ob_floor, ob_details, ob_emit = shell.build(), floor.build(), details.build(), emit.build()
@@ -659,9 +780,9 @@ def cam(name, loc, target, lens=22):
     scene.collection.objects.link(ob)
     return ob
 
-cam('CamWindows', (1, -3.5, 0.9), (0, 8, 2.5))
-cam('CamLength', (-13.5, -0.5, 1.0), (16, 0, 1.9))
-cam('CamSteel', (-4, -4.5, 0.6), (-16, 5.5, 2.6), 24)
-cam('CamStairs', (11.5, -1.5, 1.5), (5.5, -12.0, 1.8), 24)
+cam('CamWindows', (1, -2.8, 1.0), (0, 6.4, 2.5))
+cam('CamLength', (-13.5, -0.4, 1.1), (16, 0, 2.2))
+cam('CamSteel', (-3.5, -3.5, 0.7), (-16, 4.2, 2.8), 24)
+cam('CamStairs', (11.0, -0.5, 1.5), (5.5, -10.5, 1.8), 24)
 scene.camera = bpy.data.objects['CamWindows']
 print('garage built:', len(ob_shell.data.polygons), 'shell faces,', len(lights), 'lights')

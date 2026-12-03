@@ -22,8 +22,23 @@ const parallaxFunctions = `
 `;
 
 const projectedEnvironment = ShaderChunk.envmap_physical_pars_fragment.replace(
-  'envMapRotation * reflectVec, roughness',
-  'envMapRotation * garageProbeDirection(reflectVec, roughness), roughness',
+  'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );',
+  `vec3 ray = envMapRotation * garageProbeDirection(reflectVec, roughness);
+   vec3 dx = dFdx(ray), dy = dFdy(ray);
+   vec4 envMapColor;
+   // Integrate sharp reflections across the pixel using a fixed rotated grid.
+   // Keep the source roughness, and never accumulate samples across frames.
+   if (roughness < 0.24 && max(dot(dx,dx),dot(dy,dy)) > 0.000004) {
+     vec3 a = 0.375 * dx + 0.125 * dy;
+     vec3 b = 0.125 * dx - 0.375 * dy;
+     envMapColor = 0.25 * (
+       textureCubeUV(envMap, normalize(ray+a), roughness) +
+       textureCubeUV(envMap, normalize(ray-a), roughness) +
+       textureCubeUV(envMap, normalize(ray+b), roughness) +
+       textureCubeUV(envMap, normalize(ray-b), roughness));
+   } else {
+     envMapColor = textureCubeUV(envMap, ray, roughness);
+   }`,
 );
 const patched = new WeakSet();
 

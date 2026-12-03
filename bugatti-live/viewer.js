@@ -4,6 +4,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { createWetFloor } from './floor.js';
+import { createCarMirrors } from './mirrors.js';
 import { createDisplay } from './display.js';
 import { finishMaterials } from './materials.js';
 
@@ -37,8 +38,7 @@ async function start() {
   scene.background = new T.Color(0x090c10);
   const camera = new T.PerspectiveCamera(25,1,.045,140);
   const controls = new OrbitControls(camera,stage);
-  controls.enableDamping=true;
-  controls.dampingFactor=.12;
+  controls.enableDamping=false;
   controls.enablePan=false;
   controls.rotateSpeed=.65;
   controls.zoomSpeed=.8;
@@ -66,25 +66,21 @@ async function start() {
   function setShot(name){
     settingView=true;
     const [eye,focus,mm]=cabinShots[name] ?? shots[name];
-    // Flush inertial deltas before restoring an exact saved composition.
-    controls.enableDamping=false; controls.update(); controls.enableDamping=true;
     inCabin=Object.hasOwn(cabinShots,name);
     lens=mm; controls.minPolarAngle=0; controls.maxPolarAngle=Math.PI;
-    controls.minDistance=inCabin ? .001 : 4.25;
-    controls.maxDistance=inCabin ? .001 : 24;
-    controls.enableZoom=!inCabin;
+    controls.minDistance=inCabin ? .25 : 4.25;
+    controls.maxDistance=inCabin ? 1.5 : 24;
     controls.rotateSpeed=inCabin ? .34 : .65;
     camera.near=inCabin ? .015 : .045;
     for(const [material,opacity] of windowOpacities) material.opacity=inCabin ? .12 : opacity;
     if(inCabin) {
-      // Rotate around the occupant's eye. A millimetre orbit keeps OrbitControls
-      // responsive without moving the camera through the upholstery.
+      // The virtual orbit radius drives optical zoom; its center is the seat.
       controls.target.copy(vec(eye));
-      camera.position.subVectors(vec(eye),vec(focus)).setLength(.001).add(controls.target);
+      camera.position.subVectors(vec(eye),vec(focus)).normalize().add(controls.target);
     } else {
       camera.position.copy(vec(eye)); controls.target.copy(vec(focus));
     }
-    const hint=inCabin?'拖动环视车内':'拖动环绕 · 滚动缩放';
+    const hint=inCabin?'拖动环视车内 · 滚动变焦':'拖动环绕 · 滚动缩放';
     document.querySelector('.gesture').textContent=hint;
     stage.setAttribute('aria-label','Bugatti Chiron 实时三维展厅，'+hint);
     controls.update(); resize(); view.value=name;
@@ -155,7 +151,9 @@ async function start() {
   gltf.scene.traverse(object=>{
     if(object.material?.name==='Window') windowOpacities.set(object.material,object.material.opacity);
   });
+  const mirrorFloor=floor ? {mesh:floor,base:floor.material} : null;
   const wet=floor?createWetFloor(floor):null;
+  const updateMirrors=createCarMirrors(gltf.scene);
   resize();
   status.textContent='正在准备实时材质…';
   await renderer.compileAsync(scene,camera);
@@ -173,16 +171,23 @@ async function start() {
     // Keep the eye inside the garage on the far side of a wide orbit.
     // Preserve the user's zoom radius so it returns as the wall recedes.
     renderCamera.copy(camera,false);
-    ray.subVectors(camera.position,controls.target).normalize();
-    let distance=camera.position.distanceTo(controls.target);
-    for(const axis of ['x','y','z']) {
-      if(Math.abs(ray[axis])<1e-6)continue;
-      const wall=ray[axis]>0?roomMax[axis]:roomMin[axis];
-      distance=Math.min(distance,(wall-controls.target[axis])/ray[axis]);
+    if(inCabin) {
+      renderCamera.position.copy(controls.target);
+      renderCamera.zoom=1/controls.getDistance();
+      renderCamera.updateProjectionMatrix();
+    } else {
+      ray.subVectors(camera.position,controls.target).normalize();
+      let distance=controls.getDistance();
+      for(const axis of ['x','y','z']) {
+        if(Math.abs(ray[axis])<1e-6)continue;
+        const wall=ray[axis]>0?roomMax[axis]:roomMin[axis];
+        distance=Math.min(distance,(wall-controls.target[axis])/ray[axis]);
+      }
+      renderCamera.position.copy(controls.target).addScaledVector(ray,distance);
     }
-    renderCamera.position.copy(controls.target).addScaledVector(ray,distance);
     renderCamera.updateMatrixWorld();
     renderer.info.reset();
+    updateMirrors(renderer,scene,renderCamera,mirrorFloor);
     wet?.update(renderer,scene,renderCamera);
     display.draw(scene,renderCamera,inCabin ? 1.8 : 1);
   }

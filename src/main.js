@@ -1,5 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
+import GUI from 'lil-gui';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
@@ -23,7 +24,6 @@ import { attachPlanarReflection } from './ReflectiveFloor.js';
 const container = document.getElementById('app');
 const loaderEl = document.getElementById('loader');
 const loaderFill = document.getElementById('loader-fill');
-const hudEl = document.getElementById('hud');
 
 // Renderer
 const renderer = new THREE.WebGLRenderer({
@@ -131,17 +131,11 @@ function transitionToPreset(idx) {
   camLerp.endPos.copy(p.pos);
   camLerp.endTarget.copy(p.target);
   camLerp.endFov = p.fov;
-
-  document.querySelectorAll('.cam-btn').forEach((btn, i) => {
-    btn.classList.toggle('active', i === idx);
-  });
 }
 
 const urlParams = new URLSearchParams(window.location.search);
 const initCam = Math.max(0, Math.min(CAMERA_PRESETS.length - 1, Number(urlParams.get('cam') ?? 0) || 0));
 applyPresetImmediate(initCam);
-document.querySelectorAll('.cam-btn').forEach((btn, i) => btn.classList.toggle('active', i === initCam));
-if (urlParams.get('hud') === '0') hudEl?.classList.add('hidden');
 
 // Cancel transition when user interacts manually
 controls.addEventListener('start', () => {
@@ -190,25 +184,25 @@ window.showroom = {
   transitionToPreset,
 };
 
-// Procedural architectural PBR textures
+// Procedural architectural PBR textures (smooth monolithic cast concrete, no grid seams or tie holes)
 const concreteTex = createConcreteTextures({
   size: 1024,
   baseRGB: [148, 124, 98],
-  panelsPerTile: 2,
-  tieHoles: true,
+  panelSeams: false,
+  tieHoles: false,
   seed: 11,
   roughBase: 0.84,
-  normalStrength: 1.35,
+  normalStrength: 1.0,
 });
 
 const ceilingTex = createConcreteTextures({
   size: 1024,
   baseRGB: [158, 140, 118],
-  panelsPerTile: 2,
+  panelSeams: false,
   tieHoles: false,
   seed: 29,
   roughBase: 0.88,
-  normalStrength: 1.0,
+  normalStrength: 0.85,
 });
 
 const floorTex = createFloorTextures({ size: 1024, seed: 42 });
@@ -222,6 +216,72 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 pmrem.compileEquirectangularShader();
 
 let planarReflector = null;
+
+// Material & dynamic light references for lil-gui Lighting controls
+const lightRefs = {
+  concreteMat: null,
+  ceilingMat: null,
+  floorMat: null,
+  steelMat: null,
+  rampRoadMat: null,
+  trofferMat: null,
+  downlightMat: null,
+  uplightMat: null,
+  doorGlassMat: null,
+  stairLights: [],
+  wallWasherLights: [],
+};
+
+const lightingParams = {
+  ceilingStrength: 1.0,
+  rampStrength: 1.0,
+  stairStrength: 1.0,
+};
+
+function applyLightingParams() {
+  const c = lightingParams.ceilingStrength;
+  const r = lightingParams.rampStrength;
+  const s = lightingParams.stairStrength;
+
+  // 1. Ceiling wall-washer lights (tucked close to the walls — washes the concrete walls, NOT the whole room!)
+  if (lightRefs.downlightMat) {
+    lightRefs.downlightMat.color.setRGB(2.6 * c, 1.75 * c, 0.98 * c);
+  }
+  for (const wl of lightRefs.wallWasherLights) {
+    wl.intensity = wl.userData.baseIntensity * c;
+  }
+
+  // 2. Ramp entrance corner uplights (28 cool uplights + curved tunnel wall cones)
+  if (lightRefs.uplightMat) {
+    lightRefs.uplightMat.color.setRGB(1.8 * r, 2.2 * r, 2.5 * r);
+  }
+  if (lightRefs.steelMat) {
+    lightRefs.steelMat.lightMapIntensity = 2.85 * r;
+  }
+  if (lightRefs.rampRoadMat) {
+    lightRefs.rampRoadMat.lightMapIntensity = 1.8 * (0.25 + 0.75 * r);
+  }
+
+  // 3. Staircase & alcove lights (warm stairwell lights + glass-door/stairwell glow)
+  if (lightRefs.doorGlassMat) {
+    lightRefs.doorGlassMat.color.setRGB(1.55 * (0.4 + 0.6 * s), 1.24 * (0.4 + 0.6 * s), 0.84 * (0.4 + 0.6 * s));
+  }
+  for (const pl of lightRefs.stairLights) {
+    pl.intensity = pl.userData.baseIntensity * s;
+  }
+}
+
+// Setup lil-gui with Lighting folder
+const gui = new GUI({ title: 'Showroom Controls', width: 250 });
+const lightingFolder = gui.addFolder('Lighting');
+lightingFolder.add(lightingParams, 'ceilingStrength', 0, 2.5, 0.05).name('Ceiling Lights').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'rampStrength', 0, 2.5, 0.05).name('Ramp Uplights').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'stairStrength', 0, 2.5, 0.05).name('Staircase Lights').onChange(applyLightingParams);
+lightingFolder.open();
+
+if (urlParams.get('hud') === '0') {
+  gui.hide();
+}
 
 function setProgress(pct) {
   if (loaderFill) loaderFill.style.width = `${Math.min(100, Math.round(pct))}%`;
@@ -281,6 +341,7 @@ async function initScene() {
       });
 
       obj.material = floorMat;
+      lightRefs.floorMat = floorMat;
       planarReflector = attachPlanarReflection(obj, floorMat, {
         resolution: 512,
         strength: 0.62,
@@ -321,6 +382,7 @@ async function initScene() {
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 2.15,
       });
+      lightRefs.concreteMat = obj.material;
       return;
     }
 
@@ -338,6 +400,7 @@ async function initScene() {
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 2.0,
       });
+      lightRefs.ceilingMat = obj.material;
       return;
     }
 
@@ -355,6 +418,7 @@ async function initScene() {
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 1.8,
       });
+      lightRefs.rampRoadMat = obj.material;
       return;
     }
 
@@ -372,6 +436,7 @@ async function initScene() {
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 2.85,
       });
+      lightRefs.steelMat = obj.material;
       return;
     }
 
@@ -424,6 +489,7 @@ async function initScene() {
         color: new THREE.Color(2.05, 2.25, 2.15),
         toneMapped: true,
       });
+      lightRefs.trofferMat = obj.material;
       return;
     }
 
@@ -433,6 +499,7 @@ async function initScene() {
         color: new THREE.Color(2.6, 1.75, 0.98),
         toneMapped: true,
       });
+      lightRefs.downlightMat = obj.material;
       return;
     }
 
@@ -442,6 +509,7 @@ async function initScene() {
         color: new THREE.Color(1.8, 2.2, 2.5),
         toneMapped: true,
       });
+      lightRefs.uplightMat = obj.material;
       return;
     }
 
@@ -451,6 +519,7 @@ async function initScene() {
         color: new THREE.Color(1.55, 1.24, 0.84),
         toneMapped: true,
       });
+      lightRefs.doorGlassMat = obj.material;
       return;
     }
 
@@ -465,6 +534,39 @@ async function initScene() {
 
   scene.add(gltf.scene);
 
+  // Identical warm wall-washer PointLight at EVERY ONE of the 15 ceiling wall-washer fixtures
+  // (3 evenly spaced lights per bay x 5 bays) so every single light has identical color & intensity
+  const wallTopZ = -(8.0 + Math.tan(THREE.MathUtils.degToRad(9)) * 4.55) + 0.42;
+  const winW = 4.6, pilW = 0.7, nb = 5;
+  const bayX0 = -(nb * winW + (nb - 1) * pilW) / 2;
+  for (let k = 0; k < nb; k++) {
+    const u0 = bayX0 + k * (winW + pilW);
+    for (let j = 0; j < 3; j++) {
+      const wx = u0 + winW * (j + 0.5) / 3.0;
+      const wl = new THREE.PointLight(0xffbe76, 1.8, 2.8, 2.2);
+      wl.position.set(wx, 4.55, wallTopZ);
+      wl.userData.baseIntensity = 1.8;
+      scene.add(wl);
+      lightRefs.wallWasherLights.push(wl);
+    }
+  }
+
+  // Real-time warm stairwell & alcove lights (Blender Y=-12.1 -> Three.js Z=+12.1)
+  const stairLightConfigs = [
+    { pos: [7.8, 3.3, 12.1], color: 0xffd08c, intensity: 16, distance: 12 },
+    { pos: [10.6, 4.1, 12.1], color: 0xffc97a, intensity: 18, distance: 12 },
+    { pos: [8.5, 2.35, 9.6], color: 0xeaf6ff, intensity: 10, distance: 10 },
+  ];
+  for (const cfg of stairLightConfigs) {
+    const pl = new THREE.PointLight(cfg.color, cfg.intensity, cfg.distance, 1.8);
+    pl.position.set(...cfg.pos);
+    pl.userData.baseIntensity = cfg.intensity;
+    scene.add(pl);
+    lightRefs.stairLights.push(pl);
+  }
+
+  applyLightingParams();
+
   setProgress(100);
   if (urlParams.get('instant') === '1') {
     if (loaderEl) loaderEl.style.display = 'none';
@@ -473,34 +575,13 @@ async function initScene() {
   }
 }
 
-// UI wiring
-document.querySelectorAll('.cam-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const idx = Number(btn.dataset.cam);
-    if (!Number.isNaN(idx)) transitionToPreset(idx);
-  });
-});
-
-document.getElementById('exposure-slider')?.addEventListener('input', (e) => {
-  renderer.toneMappingExposure = parseFloat(e.target.value);
-});
-
-document.getElementById('reflect-slider')?.addEventListener('input', (e) => {
-  if (planarReflector) {
-    planarReflector.uniforms.uReflectStrength.value = parseFloat(e.target.value);
-  }
-});
-
-document.getElementById('bloom-slider')?.addEventListener('input', (e) => {
-  bloomPass.strength = parseFloat(e.target.value);
-});
-
-// Keyboard shortcuts: 1-6 camera presets, H toggle HUD
+// Keyboard shortcuts: 1-6 camera presets, H toggle lil-gui
 window.addEventListener('keydown', (e) => {
   if (e.key >= '1' && e.key <= '6') {
     transitionToPreset(Number(e.key) - 1);
   } else if (e.key === 'h' || e.key === 'H') {
-    hudEl?.classList.toggle('hidden');
+    if (gui._hidden) gui.show();
+    else gui.hide();
   }
 });
 
@@ -527,10 +608,13 @@ function updateOrbitBounds() {
   if (dist < 1e-4) return;
   _rayDir.divideScalar(dist);
 
-  // Inner room bounds (accounting for 8-degree inward wall slant)
-  const maxZ = 7.3 - Math.tan(THREE.MathUtils.degToRad(8)) * Math.max(camera.position.y, controls.target.y);
-  const minB = [-15.2, 0.35, -maxZ];
-  const maxB = [15.2, 4.4, maxZ];
+  // Inner room bounds (parallel \ \ walls: window wall leans outward to -Z, right wall has lower alcove)
+  const maxZNeg = 7.35;
+  const maxZPos = camera.position.y < 2.4
+    ? 12.6
+    : 7.3 - Math.tan(THREE.MathUtils.degToRad(9)) * Math.max(camera.position.y, controls.target.y);
+  const minB = [-15.2, 0.35, -maxZNeg];
+  const maxB = [15.2, 4.4, maxZPos];
   const orig = [controls.target.x, controls.target.y, controls.target.z];
   const dir = [_rayDir.x, _rayDir.y, _rayDir.z];
 

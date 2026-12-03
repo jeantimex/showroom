@@ -13,8 +13,8 @@ import bpy, bmesh, math
 from mathutils import Vector
 
 L2, W2, H = 16.0, 8.0, 4.8          # half length, half width (at floor), ceiling height
-T = math.tan(math.radians(8.0))     # long walls lean inwards by 8 degrees
-ROOM_C = Vector((0, 0, 2.4))
+T = math.tan(math.radians(9.0))     # parallel \ \ cross-section: both walls shift +T*z as z rises
+ROOM_C = Vector((0, T * 2.4, 2.4))
 
 # ---------------------------------------------------------------- reset scene
 for o in list(bpy.data.objects):
@@ -106,11 +106,12 @@ class Builder:
 
 
 # wall-space mappings: (u along wall, z up, d depth into the wall) -> world
+# Parallel \ \ cross-section: both +Y (window) and -Y (alcove/niches) walls lean toward +Y as z rises
 def PI(x, y, z): return (x, y, z)
-def PN(u, z, d): return (u, W2 + d - T * z, z)            # window wall
-def PS(u, z, d): return (u, -W2 - d + T * z, z)           # opposite long wall
-def _yc(u, z): return math.copysign(W2 - T * z, u) if abs(abs(u) - W2) < 1e-6 else u
-def PW(u, z, d): return (-L2 - d, _yc(u, z), z)           # steel-panel end wall
+def PN(u, z, d): return (u, W2 + d + T * z, z)            # window wall (\ leaning outward to +Y)
+def PS(u, z, d): return (u, -W2 - d + T * z, z)           # opposite long wall (\ parallel, leaning inward to +Y)
+def _yc(u, z): return (u + T * z) if abs(abs(u) - W2) < 1e-6 else u
+def PW(u, z, d): return (-L2 - d, _yc(u, z), z)           # ramp end wall
 def PE(u, z, d): return (L2 + d, _yc(u, z), z)            # door end wall
 
 
@@ -141,6 +142,9 @@ def grid_wall(b, P, us, zs, holes, m, depth):
                 for (di, dj), (ua, za), (ub, zb) in edges:
                     if (i + di, j + dj) in holes:
                         continue
+                    # Skip floor-level bottom sill reveal so doorways/ramps stay flush with the floor
+                    if za == 0 and zb == 0:
+                        continue
                     b.poly([P(ua, za, 0), P(ub, zb, 0), P(ub, zb, depth), P(ua, za, depth)], m, toward=c)
 
 
@@ -160,9 +164,10 @@ def spot(name, loc, dirv, energy, color, size_deg, blend, radius=0.04):
 
 # ---------------------------------------------------------------- floor / ceiling / beams
 floor.poly([(-L2, -W2, 0), (L2, -W2, 0), (L2, W2, 0), (-L2, W2, 0)], M_floor, toward=ROOM_C)
-yc = W2 - T * H
-shell.poly([(-L2, -yc, H), (L2, -yc, H), (L2, yc, H), (-L2, yc, H)], M_ceil, toward=ROOM_C)
-BEAM_Y = (-3.6, 0.0, 3.6)
+y_shift = T * H
+yc_s, yc_n = -W2 + y_shift, W2 + y_shift
+shell.poly([(-L2, yc_s, H), (L2, yc_s, H), (L2, yc_n, H), (-L2, yc_n, H)], M_ceil, toward=ROOM_C)
+BEAM_Y = (-3.6 + y_shift, 0.0 + y_shift, 3.6 + y_shift)
 for y in BEAM_Y:
     box(shell, PI, (-L2, y - 0.15, H - 0.4), (L2, y + 0.15, H), M_beam, skip={(2, 1), (0, 0), (0, 1)})
 
@@ -186,12 +191,34 @@ for k, (u0, u1) in enumerate(bays):
         emit.poly([PN(a, HEAD - drop, 0.31), PN(c, HEAD - drop, 0.31), PN(c, HEAD, 0.31), PN(a, HEAD, 0.31)], M_shade, toward=ROOM_C)
         box(details, PN, (a, HEAD - drop - 0.025, 0.295), (c, HEAD - drop, 0.32), M_frame)
 
-# ---------------------------------------------------------------- opposite wall (-Y) with arched niches
+# Subtle protruding slanted concrete pilasters separating each double-pane window bay (10cm relief)
+for k in range(NB + 1):
+    px_c = x0 + k * (WIN_W + PIL) - PIL * 0.5
+    box(shell, PN, (px_c - 0.28, 0.0, -0.10), (px_c + 0.28, H, 0.0), M_conc, skip={(1, 0), (1, 1), (2, 1)})
+
+# ---------------------------------------------------------------- opposite wall (-Y) with arched niches + recessed lower alcove & staircase
 NN, NS, NR, NZ0, ND, SEG = 8, 3.6, 0.6, 3.2, 0.35, 16
+ALCOVE_H = 2.65
+ALCOVE_X0, ALCOVE_X1 = -11.5, 13.5
+ALCOVE_Y = -13.5
+
 centers = [-(NN - 1) * NS / 2 + k * NS for k in range(NN)]
-us = [-L2] + [v for c in centers for v in (c - NR, c, c + NR)] + [L2]
-holes = {(1 + 3 * k + s, 1) for k in range(NN) for s in (0, 1)}
-grid_wall(shell, PS, us, [0, NZ0, NZ0 + NR, H], holes, M_conc, 0)
+us = sorted(set([-L2, ALCOVE_X0, ALCOVE_X1, L2] + [v for c in centers for v in (c - NR, c, c + NR)]))
+zs_s = [0, ALCOVE_H, NZ0, NZ0 + NR, H]
+
+# Holes: (1) arched niches in row j=2, (2) open recessed workshop alcove under the fascia in row j=0
+holes = set()
+for i in range(len(us) - 1):
+    um = (us[i] + us[i + 1]) * 0.5
+    if ALCOVE_X0 < um < ALCOVE_X1:
+        holes.add((i, 0))
+    for c in centers:
+        if c - NR < um < c + NR:
+            holes.add((i, 2))
+
+grid_wall(shell, PS, us, zs_s, holes, M_conc, 0)
+
+# Arched niches along the upper slanted concrete fascia
 for c in centers:
     arc = [(c + NR * math.cos(math.pi * i / SEG), NZ0 + NR * math.sin(math.pi * i / SEG)) for i in range(SEG + 1)]
     arc[0], arc[SEG // 2], arc[SEG] = (c + NR, NZ0), (c, NZ0 + NR), (c - NR, NZ0)
@@ -206,39 +233,169 @@ for c in centers:
     shell.poly([PS(c - NR, NZ0, 0), PS(c + NR, NZ0, 0), PS(c + NR, NZ0, ND), PS(c - NR, NZ0, ND)], M_conc, toward=inner)
     shell.poly([PS(u, z, ND) for u, z in arc], M_conc, toward=ROOM_C)
 
+# Recessed lower-right workshop / lounge alcove (under the slanted fascia)
+y_fascia = -W2 + T * ALCOVE_H
+alcove_c = Vector(((ALCOVE_X0 + ALCOVE_X1) * 0.5, (y_fascia + ALCOVE_Y) * 0.5, ALCOVE_H * 0.5))
+
+# Alcove floor (flush dark concrete extending seamlessly from main floor y=-W2 to y=ALCOVE_Y)
+shell.poly(
+    [(ALCOVE_X0, -W2, 0.0), (ALCOVE_X1, -W2, 0.0), (ALCOVE_X1, ALCOVE_Y, 0.0), (ALCOVE_X0, ALCOVE_Y, 0.0)],
+    M_ramp,
+    toward=alcove_c,
+)
+# Alcove back wall (y = ALCOVE_Y)
+shell.poly(
+    [(ALCOVE_X0, ALCOVE_Y, 0.0), (ALCOVE_X1, ALCOVE_Y, 0.0), (ALCOVE_X1, ALCOVE_Y, ALCOVE_H), (ALCOVE_X0, ALCOVE_Y, ALCOVE_H)],
+    M_conc,
+    toward=alcove_c,
+)
+# Alcove left & right enclosing side walls (connecting slanted wall front to back wall)
+for x_side in (ALCOVE_X0, ALCOVE_X1):
+    shell.poly(
+        [(x_side, -W2, 0.0), (x_side, ALCOVE_Y, 0.0), (x_side, ALCOVE_Y, ALCOVE_H), (x_side, y_fascia, ALCOVE_H)],
+        M_conc,
+        toward=alcove_c,
+    )
+
+# Alcove ceiling (with stairwell cutout on the +X glazed-door side: x in [6.0, 12.0], y in [ALCOVE_Y, -10.8])
+ST_X0, ST_X1, ST_Y1 = 6.0, 12.0, -10.8
+# Front strip of alcove ceiling (y from y_fascia to ST_Y1)
+shell.poly(
+    [(ALCOVE_X0, y_fascia, ALCOVE_H), (ALCOVE_X1, y_fascia, ALCOVE_H), (ALCOVE_X1, ST_Y1, ALCOVE_H), (ALCOVE_X0, ST_Y1, ALCOVE_H)],
+    M_ceil,
+    toward=alcove_c,
+)
+# Back-left and back-right strips of alcove ceiling (around the stairwell opening)
+shell.poly(
+    [(ALCOVE_X0, ST_Y1, ALCOVE_H), (ST_X0, ST_Y1, ALCOVE_H), (ST_X0, ALCOVE_Y, ALCOVE_H), (ALCOVE_X0, ALCOVE_Y, ALCOVE_H)],
+    M_ceil,
+    toward=alcove_c,
+)
+shell.poly(
+    [(ST_X1, ST_Y1, ALCOVE_H), (ALCOVE_X1, ST_Y1, ALCOVE_H), (ALCOVE_X1, ALCOVE_Y, ALCOVE_H), (ST_X1, ALCOVE_Y, ALCOVE_H)],
+    M_ceil,
+    toward=alcove_c,
+)
+
+# Upper stairwell shaft above the cutout (z = ALCOVE_H .. H) so the staircase visibly ascends to the upper floor
+ST_TOP = H
+st_c = Vector(((ST_X0 + ST_X1) * 0.5, (ALCOVE_Y + ST_Y1) * 0.5, (ALCOVE_H + ST_TOP) * 0.5))
+shell.poly([(ST_X0, ALCOVE_Y, ALCOVE_H), (ST_X1, ALCOVE_Y, ALCOVE_H), (ST_X1, ALCOVE_Y, ST_TOP), (ST_X0, ALCOVE_Y, ST_TOP)], M_conc, toward=st_c)
+shell.poly([(ST_X0, ST_Y1, ALCOVE_H), (ST_X1, ST_Y1, ALCOVE_H), (ST_X1, ST_Y1, ST_TOP), (ST_X0, ST_Y1, ST_TOP)], M_conc, toward=st_c)
+shell.poly([(ST_X0, ALCOVE_Y, ALCOVE_H), (ST_X0, ST_Y1, ALCOVE_H), (ST_X0, ST_Y1, ST_TOP), (ST_X0, ALCOVE_Y, ST_TOP)], M_conc, toward=st_c)
+shell.poly([(ST_X1, ALCOVE_Y, ALCOVE_H), (ST_X1, ST_Y1, ALCOVE_H), (ST_X1, ST_Y1, ST_TOP), (ST_X1, ALCOVE_Y, ST_TOP)], M_conc, toward=st_c)
+shell.poly([(ST_X0, ALCOVE_Y, ST_TOP), (ST_X1, ALCOVE_Y, ST_TOP), (ST_X1, ST_Y1, ST_TOP), (ST_X0, ST_Y1, ST_TOP)], M_ceil, toward=st_c)
+
+# 3 slanted dark structural steel columns supporting the concrete fascia along the alcove opening
+for cx in (-7.2, 1.0, 9.2):
+    # Sloped column matching wall tilt T from z=0 to z=ALCOVE_H
+    cw, cd = 0.16, 0.22
+    pts_bot = [(cx - cw, -W2 - cd, 0.0), (cx + cw, -W2 - cd, 0.0), (cx + cw, -W2 + cd, 0.0), (cx - cw, -W2 + cd, 0.0)]
+    pts_top = [(cx - cw, y_fascia - cd, ALCOVE_H), (cx + cw, y_fascia - cd, ALCOVE_H), (cx + cw, y_fascia + cd, ALCOVE_H), (cx - cw, y_fascia + cd, ALCOVE_H)]
+    col_c = Vector((cx, (-W2 + y_fascia) * 0.5, ALCOVE_H * 0.5))
+    for k in range(4):
+        kn = (k + 1) % 4
+        shell.poly([pts_bot[k], pts_bot[kn], pts_top[kn], pts_top[k]], M_beam, away=col_c)
+
+# Modern open-riser staircase ascending from x = ST_X0 (+6.0, ground) up to x = ST_X1 (+12.0, upper floor)
+N_STEPS = 16
+for step in range(N_STEPS):
+    t0 = step / N_STEPS
+    sx0 = ST_X0 + 0.35 + (ST_X1 - ST_X0 - 0.7) * t0
+    sx1 = sx0 + 0.34
+    sz = 0.18 + 3.15 * t0
+    box(shell, PI, (sx0, ALCOVE_Y + 0.15, sz - 0.06), (sx1, ST_Y1 - 0.18, sz), M_conc)
+
+# Dark steel side stringer beams for the staircase
+for sy in (ALCOVE_Y + 0.22, ST_Y1 - 0.28):
+    p0 = (ST_X0 + 0.2, sy, 0.0)
+    p1 = (ST_X1 - 0.2, sy, 3.25)
+    box(details, PI, (p0[0], sy - 0.04, 0.0), (p0[0] + 0.08, sy + 0.04, 0.05), M_frame)
+    s_c = Vector(((p0[0] + p1[0]) * 0.5, sy, 1.5))
+    details.poly([(p0[0], sy - 0.04, p0[2]), (p1[0], sy - 0.04, p1[2]), (p1[0], sy - 0.04, p1[2] + 0.22), (p0[0], sy - 0.04, p0[2] + 0.22)], M_frame, toward=(s_c.x, sy - 2.0, s_c.z))
+    details.poly([(p0[0], sy + 0.04, p0[2]), (p1[0], sy + 0.04, p1[2]), (p1[0], sy + 0.04, p1[2] + 0.22), (p0[0], sy + 0.04, p0[2] + 0.22)], M_frame, toward=(s_c.x, sy + 2.0, s_c.z))
+
+# Glass partition mullions in front of the staircase (y = ST_Y1 = -10.8)
+for mx in (ST_X0, ST_X0 + 1.5, ST_X0 + 3.0, ST_X0 + 4.5, ST_X1):
+    box(details, PI, (mx - 0.035, ST_Y1 - 0.04, 0.0), (mx + 0.035, ST_Y1 + 0.04, ALCOVE_H), M_frame)
+box(details, PI, (ST_X0, ST_Y1 - 0.04, ALCOVE_H - 0.07), (ST_X1, ST_Y1 + 0.04, ALCOVE_H), M_frame)
+box(details, PI, (ST_X0, ST_Y1 - 0.04, 0.0), (ST_X1, ST_Y1 + 0.04, 0.06), M_frame)
+
+# Warm stairwell lighting (glows through the glass partition and lights the ascending steps!)
+spot('StairLight1', (7.8, -12.1, 3.6), (0.0, 0.0, -1.0), 220, (1.0, 0.80, 0.52), 115, 0.6, 0.15)
+spot('StairLight2', (10.6, -12.1, 4.3), (0.0, 0.0, -1.0), 260, (1.0, 0.80, 0.52), 115, 0.6, 0.15)
+emit.poly([(6.6, -12.4, ST_TOP - 0.04), (11.4, -12.4, ST_TOP - 0.04), (11.4, -11.8, ST_TOP - 0.04), (6.6, -11.8, ST_TOP - 0.04)], M_door, toward=(9.0, -12.1, 0.0))
+
+# Suspended cool-white fluorescent tube fixtures in the alcove near the staircase
+for fx in (4.5, 8.0, 11.2):
+    for fy in (-8.75, -9.45):
+        emit.poly([(fx - 1.2, fy - 0.04, ALCOVE_H - 0.18), (fx + 1.2, fy - 0.04, ALCOVE_H - 0.18),
+                   (fx + 1.2, fy + 0.04, ALCOVE_H - 0.18), (fx - 1.2, fy + 0.04, ALCOVE_H - 0.18)], M_trof, toward=(fx, fy, 0.0))
+        box(details, PI, (fx - 1.25, fy - 0.06, ALCOVE_H - 0.16), (fx + 1.25, fy + 0.06, ALCOVE_H - 0.12), M_frame)
+
+# Warm recessed downlights across the rest of the alcove ceiling (workshop/lounge area)
+for ax in (-9.5, -6.5, -3.5, -0.5, 2.5):
+    for ay in (-9.2, -11.8):
+        for r, z, b, m in ((0.06, ALCOVE_H - 0.02, emit, M_dl), (0.095, ALCOVE_H - 0.01, details, M_frame)):
+            b.poly([(ax + r * math.cos(2 * math.pi * s / 16), ay + r * math.sin(2 * math.pi * s / 16), z) for s in range(16)], m, toward=(ax, ay, 0))
+        spot(f'AlcDL_{ax}_{ay}', (ax, ay, ALCOVE_H - 0.05), (0, 0, -1), 130, (1.0, 0.78, 0.50), 115, 0.6)
+
 # ---------------------------------------------------------------- end wall -X: curved garage entrance ramp tunnel + uplights
 RY0, RY1, RH, R_REV = -4.2, 3.2, 2.65, 0.55
 grid_wall(shell, PW, [-W2, RY0, RY1, W2], [0, RH, H], {(1, 0)}, M_conc, R_REV)
 
-# Smooth curved subterranean driveway ramp descending from left (-Y, high) to right (+Y, floor level)
-R_SEG = 28
-R_CEIL = RH + 0.12
+# Wide, spacious 155-degree circular-arc subterranean driveway ramp (easily fits wide supercars).
+# Even at the right portal jamb (y=+3.2), the curved wall is already ~3.2m behind the doorway so cars
+# have a full lane to enter, and the 10.5m-radius curve sweeps deeply around behind the left wall
+# so no sightline from anywhere inside the garage can ever see the far end cap.
+R_SEG = 56
+R_CEIL = H + 0.8
+ARC_CX, ARC_CY = -L2 - R_REV - 2.6, -6.8   # (-19.15, -6.8) -> spacious curved entry
+ARC_R_OUT = 10.55
+ARC_R_IN = 2.6
+A0 = math.radians(-16.0)   # outer steel wall tucks cleanly behind right jamb (x=-16.24, y=+3.34)
+A1 = math.radians(158.0)   # sweeps 174 degrees around behind left wall
+I_PORTAL = 25              # exact integer segment index so inner wall welds watertight to left jamb!
+S_PORTAL = I_PORTAL / R_SEG
 
 
 def ramp_outer(s):
-    y = (RY1 + 0.35) - (RY1 - RY0 + 2.8) * s
-    x = -L2 - R_REV - 0.25 - 4.4 * math.sin(s * math.pi * 0.56)
-    z = 1.48 * (s ** 1.35)
+    a = A0 + (A1 - A0) * s
+    x = ARC_CX - ARC_R_OUT * math.sin(a)
+    y = ARC_CY + ARC_R_OUT * math.cos(a)
+    # Smooth curved ascent (gentle near garage floor, steeper as it curves up into the hillside)
+    z = 3.2 * (s ** 1.45)
     return x, y, z
 
 
 def ramp_curb_in(s):
-    x, y, z = ramp_outer(s)
-    return x + 0.34, y, z
-
-
-def ramp_mid(s):
-    x, y, z = ramp_outer(s)
-    xc = x + 0.34
-    xi = -L2 - R_REV
-    # Smooth ease-in transition from flat garage floor (z=0) up to the curved ramp
-    return (xc + xi) * 0.5, y, z * 0.36
+    a = A0 + (A1 - A0) * s
+    x = ARC_CX - (ARC_R_OUT - 0.36) * math.sin(a)
+    y = ARC_CY + (ARC_R_OUT - 0.36) * math.cos(a)
+    z = 3.2 * (s ** 1.45)
+    return x, y, z
 
 
 def ramp_inner(s):
-    _, y, _ = ramp_outer(s)
-    # Flush with the garage floor (z = 0) across the entire portal — zero black step
-    return -L2 - R_REV, y, 0.0
+    _, _, z = ramp_outer(s)
+    if s <= S_PORTAL + 1e-9:
+        # Flush with the garage floor (z=0) across the entire portal opening from y=+3.34 to y=-4.2
+        t = min(1.0, s / S_PORTAL)
+        y = (RY1 + 0.14) * (1.0 - t) + RY0 * t
+        return -L2 - R_REV, y, 0.0
+    # Past the left portal jamb, curve smoothly around the inner arc (wide ~7.9m roadway!)
+    t = (s - S_PORTAL) / (1.0 - S_PORTAL)
+    a_in = math.radians(158.0) * t
+    blend = min(1.0, t * 2.5)
+    x = (-L2 - R_REV) * (1.0 - blend) + (ARC_CX - ARC_R_IN * math.sin(a_in)) * blend
+    y = RY0 * (1.0 - blend) + (ARC_CY + ARC_R_IN * math.cos(a_in)) * blend
+    return x, y, z * 0.80 * t
+
+
+def ramp_mid(s):
+    xc, yc, zc = ramp_curb_in(s)
+    xi, yi, zi = ramp_inner(s)
+    return (xc + xi) * 0.5, (yc + yi) * 0.5, zi + (zc - zi) * 0.38
 
 
 outer_pts = [ramp_outer(i / R_SEG) for i in range(R_SEG + 1)]
@@ -247,6 +404,7 @@ mid_pts = [ramp_mid(i / R_SEG) for i in range(R_SEG + 1)]
 inner_pts = [ramp_inner(i / R_SEG) for i in range(R_SEG + 1)]
 
 for i in range(R_SEG):
+    s0 = i / R_SEG
     xo0, yo0, zo0 = outer_pts[i]
     xo1, yo1, zo1 = outer_pts[i + 1]
     xc0, yc0, zc0 = curb_pts[i]
@@ -256,11 +414,11 @@ for i in range(R_SEG):
     xi0, yi0, zi0 = inner_pts[i]
     xi1, yi1, zi1 = inner_pts[i + 1]
 
-    ztop0 = max(R_CEIL, zo0 + 2.2)
-    ztop1 = max(R_CEIL, zo1 + 2.2)
-    mid_tunnel = ((xo0 + xi0) * 0.5, (yo0 + yo1) * 0.5, (zo0 + ztop0) * 0.5)
+    ztop0 = max(R_CEIL, zo0 + 3.4)
+    ztop1 = max(R_CEIL, zo1 + 3.4)
+    mid_tunnel = ((xo0 + xi0) * 0.5, (yo0 + yi0) * 0.5, (zo0 + ztop0) * 0.5)
 
-    # Curved metallic/architectural back wall of the ramp tunnel (catches the dramatic vertical uplight cones)
+    # Tall curved metallic outer wall of the helical ramp tunnel
     shell.poly(
         [(xo0, yo0, zo0), (xo1, yo1, zo1), (xo1, yo1, ztop1), (xo0, yo0, ztop0)],
         M_steel,
@@ -275,7 +433,7 @@ for i in range(R_SEG):
     shell.poly(
         [(xc0, yc0, zc0), (xc1, yc1, zc1), (xc1, yc1, zc1 + 0.08), (xc0, yc0, zc0 + 0.08)],
         M_plinth,
-        toward=(xi0 + 2.0, yc0, zc0),
+        toward=(xi0, yi0, zc0),
     )
     # Seamless sloping driveway roadway surface (2 smooth strips connecting flush to z=0 garage floor)
     shell.poly(
@@ -286,44 +444,54 @@ for i in range(R_SEG):
     shell.poly(
         [(xm0, ym0, zm0), (xm1, ym1, zm1), (xi1, yi1, zi1), (xi0, yi0, zi0)],
         M_ramp,
-        toward=(xi0, yi0, 5.0),
+        toward=(xi0, yi0, zi0 + 5.0),
     )
-    # Tunnel ceiling enclosing the ramp
+    # Inner curved concrete wall past the left portal jamb (exact integer index = watertight weld!)
+    if i >= I_PORTAL:
+        shell.poly(
+            [(xi0, yi0, zi0), (xi1, yi1, zi1), (xi1, yi1, ztop1), (xi0, yi0, ztop0)],
+            M_conc,
+            toward=mid_tunnel,
+        )
+    # High tunnel ceiling enclosing the ramp (far above portal height RH)
     shell.poly(
-        [(xo0, yo0, ztop0), (xo1, yo1, ztop1), (xi1, yi1, R_CEIL), (xi0, yi0, R_CEIL)],
+        [(xo0, yo0, ztop0), (xo1, yo1, ztop1), (xi1, yi1, ztop1), (xi0, yi0, ztop0)],
         M_plinth,
-        toward=(xi0, yi0, 0.0),
+        toward=(xm0, ym0, 0.0),
     )
 
-# Portal threshold floor strip (connects main floor x=-L2 to ramp front x=-L2-R_REV)
+# Portal threshold floor strip (flush dark ramp floor from x=-L2 to x=-L2-R_REV, no concrete sill)
 shell.poly(
     [(-L2, RY0, 0.0), (-L2, RY1, 0.0), (-L2 - R_REV, RY1, 0.0), (-L2 - R_REV, RY0, 0.0)],
     M_ramp,
     toward=ROOM_C,
 )
 
-# Close far tunnel ends (s=0 right pocket and s=1 left upper tunnel) so no light leaks
-for idx in (0, R_SEG):
+# Close far tunnel ends (s=0 hidden behind right jamb with steel mat, s=1 hidden at 158 deg)
+for idx, cap_mat in ((0, M_steel), (R_SEG, M_plinth)):
     xo, yo, zo = outer_pts[idx]
     xi, yi, zi = inner_pts[idx]
-    ztop = max(R_CEIL, zo + 2.2)
-    toward_pt = (-L2 - 2.0, (RY0 + RY1) * 0.5, 1.5)
-    shell.poly([(xo, yo, zo), (xi, yi, 0.0), (xi, yi, R_CEIL), (xo, yo, ztop)], M_plinth, toward=toward_pt)
+    ztop = max(R_CEIL, zo + 3.4)
+    toward_pt = mid_pts[R_SEG // 2]
+    shell.poly([(xo, yo, zo), (xi, yi, zi), (xi, yi, ztop), (xo, yo, ztop)], cap_mat, toward=toward_pt)
 
-# 14 bright cool-white/cyan uplights marching up the sloping curved ramp curb
-N_UP = 14
+# 28 bright cool-white/cyan uplights starting right at the right jamb and marching around the 174-deg curve
+N_UP = 28
 for k in range(N_UP):
-    s = 0.04 + 0.86 * (k / (N_UP - 1))
+    s = 0.01 + 0.91 * (k / (N_UP - 1))
+    a = A0 + (A1 - A0) * s
     xo, yo, zo = ramp_outer(s)
-    lx, ly, lz = xo + 0.19, yo, zo + 0.085
+    # Place light 0.20m inward from outer circular wall along radial direction
+    rad_x, rad_y = math.sin(a), -math.cos(a)
+    lx, ly, lz = xo + 0.20 * rad_x, yo + 0.20 * rad_y, zo + 0.085
     emit.poly(
         [(lx - 0.045, ly - 0.045, lz), (lx + 0.045, ly - 0.045, lz),
          (lx + 0.045, ly + 0.045, lz), (lx - 0.045, ly + 0.045, lz)],
         M_up,
         toward=(lx, ly, lz + 5.0),
     )
-    # Aim straight up and slightly back toward the curved tunnel wall
-    spot(f'Up{k}', (lx, ly, lz + 0.03), (-0.22, 0.0, 1.0), 115, (0.80, 0.95, 1.0), 42, 0.55, 0.025)
+    # Aim straight up and slightly outward toward the curved metallic wall
+    spot(f'Up{k}', (lx, ly, lz + 0.03), (-0.22 * rad_x, -0.22 * rad_y, 1.0), 130, (0.80, 0.95, 1.0), 42, 0.55, 0.025)
 
 # ---------------------------------------------------------------- end wall +X: glazed door
 DW, DH = 1.5, 2.7
@@ -335,19 +503,25 @@ for z in (0, 0.54, 1.08, 1.62, 2.16, DH - 0.06):
     box(details, PE, (-DW, z, 0.19), (DW, z + 0.06, 0.23), M_frame)
 
 # ---------------------------------------------------------------- ceiling fixtures
-TROF_Y, TROF_X = (-5.2, -1.8, 1.8, 5.2), [-14 + 4 * k for k in range(8)]
+TROF_Y = (-5.2 + y_shift, -1.8 + y_shift, 1.8 + y_shift, 5.2 + y_shift)
+TROF_X = [-14 + 4 * k for k in range(8)]
 for y in TROF_Y:
     for x in TROF_X:
         emit.poly([(x - 0.6, y - 0.3, H - 0.02), (x + 0.6, y - 0.3, H - 0.02), (x + 0.6, y + 0.3, H - 0.02), (x - 0.6, y + 0.3, H - 0.02)],
                   M_trof, toward=(x, y, 0))
         details.poly([(x - 0.64, y - 0.34, H - 0.01), (x + 0.64, y - 0.34, H - 0.01), (x + 0.64, y + 0.34, H - 0.01), (x - 0.64, y + 0.34, H - 0.01)],
                      M_frame, toward=(x, y, 0))
-DL_Y, DL_X = (-6.55, 6.55), [-15 + 1.5 * k for k in range(21)]
+# Small rectangular recessed wall-washer downlights tucked close to both slanted walls (0.42m from edge)
+# Exactly 3 evenly spaced lights between every two pilasters (per window bay) — zero lights colliding with pilasters
+DL_Y = (yc_s + 0.42, yc_n - 0.42)
+DL_X = [u0 + (u1 - u0) * (j + 0.5) / 3.0 for (u0, u1) in bays for j in range(3)]
 for y in DL_Y:
+    is_north = y > y_shift
+    aim_y = 0.32 if is_north else -0.32
     for i, x in enumerate(DL_X):
-        for r, z, b, m in ((0.065, H - 0.02, emit, M_dl), (0.10, H - 0.01, details, M_frame)):
-            b.poly([(x + r * math.cos(2 * math.pi * s / 16), y + r * math.sin(2 * math.pi * s / 16), z) for s in range(16)], m, toward=(x, y, 0))
-        spot(f'DL{"N" if y > 0 else "S"}{i}', (x, y, H - 0.05), (0, 0, -1), 110, (1.0, 0.74, 0.48), 112, 0.55)
+        for rx, ry, z, b, m in ((0.095, 0.055, H - 0.02, emit, M_dl), (0.125, 0.08, H - 0.01, details, M_frame)):
+            b.poly([(x - rx, y - ry, z), (x + rx, y - ry, z), (x + rx, y + ry, z), (x - rx, y + ry, z)], m, toward=(x, y, 0))
+        spot(f'DL{"N" if is_north else "S"}{i}', (x, y, H - 0.05), (0.0, aim_y, -1.0), 155, (1.0, 0.74, 0.46), 78, 0.60, 0.04)
 
 # ---------------------------------------------------------------- build objects
 ob_shell, ob_floor, ob_details, ob_emit = shell.build(), floor.build(), details.build(), emit.build()

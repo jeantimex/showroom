@@ -116,7 +116,8 @@ export function createConcreteTextures({
   size = 1024,
   baseRGB = [166, 146, 122],
   panelsPerTile = 2,
-  tieHoles = true,
+  panelSeams = false,
+  tieHoles = false,
   seed = 11,
   roughBase = 0.80,
   normalStrength = 2.6,
@@ -160,20 +161,19 @@ export function createConcreteTextures({
       const fine = fbmTileable(u, v, 32, 3, seed + 141);
       const micro = hash2(x, y, seed + 211);
 
-      // Subtle per-panel tone variation
-      const px = Math.floor(u * panelsPerTile);
-      const py = Math.floor(v * panelsPerTile);
-      const panelVar = (hash2(px, py, seed + 503) - 0.5) * 0.09;
-
-      // Architectural concrete panel seam lines
-      const pu = (u * panelsPerTile) % 1;
-      const pv = (v * panelsPerTile) % 1;
-      const du = Math.min(pu, 1 - pu);
-      const dv = Math.min(pv, 1 - pv);
-      const seamDist = Math.min(du, dv);
+      // Optional architectural concrete panel seam lines
+      let panelVar = 0;
       let seamMask = 0;
-      if (seamDist < 0.0085) {
-        seamMask = 1.0 - seamDist / 0.0085;
+      if (panelSeams) {
+        const px = Math.floor(u * panelsPerTile);
+        const py = Math.floor(v * panelsPerTile);
+        panelVar = (hash2(px, py, seed + 503) - 0.5) * 0.09;
+        const pu = (u * panelsPerTile) % 1;
+        const pv = (v * panelsPerTile) % 1;
+        const seamDist = Math.min(Math.min(pu, 1 - pu), Math.min(pv, 1 - pv));
+        if (seamDist < 0.0085) {
+          seamMask = 1.0 - seamDist / 0.0085;
+        }
       }
 
       // Tie-rod dimples

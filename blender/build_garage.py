@@ -628,9 +628,9 @@ for i in range(R_SEG):
         toward=(xm0, ym0, 0.0),
     )
 
-# Portal threshold floor strip (flush dark ramp floor from x=-L2 to x=-L2-R_REV, no concrete sill)
+# Portal threshold floor strip (extended generously past right jamb so zero ocean sliver ever peeks through!)
 shell.poly(
-    [(-L2, RY0, 0.0), (-L2, RY1, 0.0), (-L2 - R_REV, RY1, 0.0), (-L2 - R_REV, RY0, 0.0)],
+    [(-L2, RY0 - 0.5, 0.0), (-L2, RY1 + 1.2, 0.0), (-L2 - R_REV - 1.5, RY1 + 1.2, 0.0), (-L2 - R_REV - 1.5, RY0 - 0.5, 0.0)],
     M_ramp,
     toward=ROOM_C,
 )

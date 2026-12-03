@@ -555,8 +555,8 @@ export function createFlightTestGridTexture({ size = 1024 } = {}) {
   const dA = imgA.data;
   const dR = imgR.data;
 
-  const cols = 8;
-  const rows = 5;
+  const cols = 6;
+  const rows = 6;
 
   for (let y = 0; y < height; y++) {
     const v = y / height;
@@ -564,13 +564,13 @@ export function createFlightTestGridTexture({ size = 1024 } = {}) {
       const u = x / width;
       const idx = (y * width + x) * 4;
 
-      // Outer brushed-aluminum perimeter frame (aspect-corrected for 6.4m x 3.8m plane)
+      // Outer brushed-aluminum perimeter frame (square 6x6 pad)
       const borderX = Math.min(u, 1 - u) * width;
-      const borderY = Math.min(v, 1 - v) * height * (3.8 / 6.4);
+      const borderY = Math.min(v, 1 - v) * height;
       const borderDist = Math.min(borderX, borderY);
-      const isOuterFrame = borderDist < 9;
+      const isOuterFrame = borderDist < 10;
 
-      // Modular 8x5 tile coordinates (aspect-corrected uniform grid rib width in X & Y)
+      // Modular 6x6 square tile coordinates
       const gx = u * cols;
       const gy = v * rows;
       const tx = Math.floor(gx);
@@ -578,11 +578,11 @@ export function createFlightTestGridTexture({ size = 1024 } = {}) {
       const fx = gx - tx;
       const fy = gy - ty;
       const edgePxX = Math.min(fx, 1 - fx) * (width / cols);
-      const edgePxY = Math.min(fy, 1 - fy) * (height / rows) * (3.8 / 6.4);
+      const edgePxY = Math.min(fy, 1 - fy) * (height / rows);
       const edgeDist = Math.min(edgePxX, edgePxY);
 
-      const isGridBar = edgeDist < 3.4 || isOuterFrame;
-      const isGroove = !isOuterFrame && edgeDist < 1.1;
+      const isGridBar = edgeDist < 3.6 || isOuterFrame;
+      const isGroove = !isOuterFrame && edgeDist < 1.2;
 
       // Uniform dark gunmetal tone with very subtle brushed steel grain & micro wear
       const tileVar = (hash2(tx, ty, 311) - 0.5) * 0.04;
@@ -590,11 +590,11 @@ export function createFlightTestGridTexture({ size = 1024 } = {}) {
       const scuff = fbmTileable(u, v, 7, 3, 521);
       const micro = hash2(x, y, 617);
 
-      // Subtle corner hex-bolt dimples inside each steel plate
+      // Subtle corner hex-bolt dimples inside each square steel plate
       const bx = Math.min(Math.abs(fx - 0.08), Math.abs(fx - 0.92)) * (width / cols);
-      const by = Math.min(Math.abs(fy - 0.10), Math.abs(fy - 0.90)) * (height / rows) * (3.8 / 6.4);
+      const by = Math.min(Math.abs(fy - 0.08), Math.abs(fy - 0.92)) * (height / rows);
       const boltDist = Math.sqrt(bx * bx + by * by);
-      const isBolt = !isOuterFrame && boltDist < 2.1;
+      const isBolt = !isOuterFrame && boltDist < 2.2;
 
       let r, g, b, rough, hVal;
       if (isGroove) {

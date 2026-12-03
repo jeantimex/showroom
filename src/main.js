@@ -174,9 +174,9 @@ composer.addPass(renderPass);
 
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.30, // strength — soft cinematic film halation around troffers, wall-washers & tubes
-  0.72, // radius
-  1.05  // threshold
+  0.24, // strength — soft cinematic film halation strictly around light fixtures (> 1.85 HDR)
+  0.65, // radius
+  1.85  // threshold — completely prevents sun specular on car fenders from blooming into white blobs!
 );
 composer.addPass(bloomPass);
 
@@ -248,10 +248,10 @@ const carsGroup = new THREE.Group();
 carsGroup.name = 'Cars';
 scene.add(carsGroup);
 
-// 6 spacious 45-degree parking bays along the slanted window wall (pitch 3.95m, well clear of -X ramp door)
+// 6 spacious 45-degree parking bays along the slanted window wall (pitch 3.95m, well clear of -X ramp door & slanted wall)
 const CAR_BAYS = Array.from({ length: 6 }, (_, idx) => ({
   index: idx,
-  position: new THREE.Vector3(-10.4 + (idx + 0.5) * 3.95 - 1.38, 0, -5.15),
+  position: new THREE.Vector3(-10.4 + (idx + 0.5) * 3.95 - 1.63, 0, -4.92),
   rotationY: -Math.PI * 0.25,
 }));
 
@@ -394,10 +394,10 @@ sunLight.shadow.normalBias = 0.003;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
-// Subtle overhead interior shadow-casting key light (gives slanted columns, stairs & future cars grounded shadows day & night)
-const interiorKeyLight = new THREE.DirectionalLight(0xf6f8ff, 0.9);
-interiorKeyLight.position.set(1.5, 5.5, -1.0);
-interiorKeyLight.target.position.set(0.0, 0.0, 4.0);
+// Subtle overhead interior shadow-casting key light (points straight down so it never creates an angled double shadow!)
+const interiorKeyLight = new THREE.DirectionalLight(0xf6f8ff, 0.55);
+interiorKeyLight.position.set(0.0, 5.7, 0.0);
+interiorKeyLight.target.position.set(0.0, 0.0, 0.0);
 interiorKeyLight.castShadow = true;
 interiorKeyLight.shadow.mapSize.set(2048, 2048);
 interiorKeyLight.shadow.camera.left = -18;
@@ -605,8 +605,11 @@ function applyLightingParams() {
 
   // Base interior lightmap (troffers + fluorescent tubes + stairs) + independent wall-washer lightmap layer!
   const baseRoomLight = 0.60 * tr + 0.40 * fl;
+  // Dynamically scale global environment reflection intensity so cars & metals react naturally to room lights + daylight!
+  scene.environmentIntensity = 0.08 + 0.58 * Math.max(baseRoomLight, sunAmt * 0.85, dlW * 0.45);
   if (lightRefs.floorMat) {
-    lightRefs.floorMat.lightMapIntensity = 1.45 * (0.10 + 0.90 * baseRoomLight);
+    // Rebalance baked lmFloor slightly lower so real-time sunLight & overhead troffer shadows carve deep, crisp contrast under the car!
+    lightRefs.floorMat.lightMapIntensity = 1.02 * (0.08 + 0.92 * baseRoomLight);
     lightRefs.floorMat.clearcoat = THREE.MathUtils.lerp(0.06, 0.14, sunAmt);
   }
   if (lightRefs.rampRoadMat) {
@@ -639,9 +642,10 @@ function applyLightingParams() {
     lightRefs.nicheLightMat.color.setRGB(1.4 * nl, 1.25 * nl, 1.05 * nl);
   }
 
-  // Group 2: Big ceiling troffers (3 staggered rows) + overhead interior key shadow light
-  interiorKeyLight.intensity = 0.65 * tr;
-  interiorKeyLight.visible = tr > 0.02;
+  // Group 2: Big ceiling troffers (3 staggered rows) + vertical overhead shadow light
+  // Points straight down so it grounds the car chassis with a deep real shadow (stronger at night, subtle in daytime sun)
+  interiorKeyLight.intensity = 1.15 * tr * (1.0 - sunAmt * 0.58);
+  interiorKeyLight.visible = interiorKeyLight.intensity > 0.03;
   if (lightRefs.trofferMat) {
     lightRefs.trofferMat.color.setRGB(2.05 * tr, 2.25 * tr, 2.15 * tr);
   }
@@ -731,7 +735,7 @@ async function initScene() {
     rgbeLoader.loadAsync('/assets/lm_floor.hdr').then((res) => { setProgress(96); return res; }),
   ]);
 
-  // Configure 360 HDR PMREM environment for metallic/glossy surfaces and future cars
+  // Configure 360 HDR PMREM environment for architectural surfaces & cars (100% real garage environment!)
   envTex.mapping = THREE.EquirectangularReflectionMapping;
   const envRT = pmrem.fromEquirectangular(envTex);
   scene.environment = envRT.texture;
@@ -802,30 +806,85 @@ async function initScene() {
       linesMesh.name = 'ParkingLines';
       scene.add(linesMesh);
 
-      // Tony Stark's iconic flush center flight-test metal grid platform (catches overhead troffer & sunlight sheen!)
-      const gridGeom = new THREE.PlaneGeometry(6.4, 3.8);
-      gridGeom.rotateX(-Math.PI / 2);
-      const gridMat = new THREE.MeshPhysicalMaterial({
+      // Tony Stark's iconic raised 3.2cm-thick square 6x6 flight-test metal grid pad with 45-deg beveled aluminum ramp trim!
+      const gridW = 4.5;
+      const gridD = 4.5;
+      const gridH = 0.032; // 3.2cm solid platform thickness (matching Iron Man 1 flight-test close-up!)
+      const bevelW = 0.085;
+      const gridGroup = new THREE.Group();
+      gridGroup.name = 'FlightTestGrid';
+      gridGroup.position.set(-2.0, 0.0, 1.6);
+
+      const gridTopMat = new THREE.MeshPhysicalMaterial({
         name: 'flight_test_grid_pbr',
         color: new THREE.Color(0xffffff),
         map: flightGridTex.map,
         roughnessMap: flightGridTex.roughnessMap,
         normalMap: flightGridTex.normalMap,
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        roughness: 0.92,
+        normalScale: new THREE.Vector2(0.42, 0.42),
+        roughness: 0.90,
         metalness: 0.62,
-        clearcoat: 0.15,
-        clearcoatRoughness: 0.38,
-        envMapIntensity: 1.10,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
+        clearcoat: 0.16,
+        clearcoatRoughness: 0.36,
+        envMapIntensity: 1.15,
       });
-      const gridMesh = new THREE.Mesh(gridGeom, gridMat);
-      gridMesh.position.set(-1.8, 0.003, 1.5);
-      gridMesh.receiveShadow = true;
-      gridMesh.name = 'FlightTestGrid';
-      scene.add(gridMesh);
+      const gridRimMat = new THREE.MeshStandardMaterial({
+        name: 'flight_test_rim_pbr',
+        color: new THREE.Color(0xb8c2cc),
+        map: aluminumTex.map,
+        roughnessMap: aluminumTex.roughnessMap,
+        normalMap: aluminumTex.normalMap,
+        normalScale: new THREE.Vector2(0.18, 0.18),
+        roughness: 0.42,
+        metalness: 0.72,
+        envMapIntensity: 1.15,
+      });
+
+      // Solid raised 3.2cm platform deck (top face = gridTopMat, vertical sides = gridRimMat)
+      const deckGeom = new THREE.BoxGeometry(gridW, gridH, gridD);
+      const deckMesh = new THREE.Mesh(deckGeom, [
+        gridRimMat, gridRimMat, gridTopMat, gridRimMat, gridRimMat, gridRimMat,
+      ]);
+      deckMesh.position.y = gridH * 0.5;
+      deckMesh.castShadow = true;
+      deckMesh.receiveShadow = true;
+      gridGroup.add(deckMesh);
+
+      // Mitered 4-sided beveled brushed-aluminum perimeter ramp skirt (CCW outward/upward normals, slopes 3.2cm -> floor)
+      const hw = gridW * 0.5;
+      const hd = gridD * 0.5;
+      const ow = hw + bevelW;
+      const od = hd + bevelW;
+      const skirtVerts = new Float32Array([
+        // +Z front bevel
+        -hw, gridH,  hd,  -ow, 0.0,  od,   ow, 0.0,  od,
+        -hw, gridH,  hd,   ow, 0.0,  od,   hw, gridH,  hd,
+        // -Z back bevel
+         hw, gridH, -hd,   ow, 0.0, -od,  -ow, 0.0, -od,
+         hw, gridH, -hd,  -ow, 0.0, -od,  -hw, gridH, -hd,
+        // +X right bevel
+         hw, gridH,  hd,   ow, 0.0,  od,   ow, 0.0, -od,
+         hw, gridH,  hd,   ow, 0.0, -od,   hw, gridH, -hd,
+        // -X left bevel
+        -hw, gridH, -hd,  -ow, 0.0, -od,  -ow, 0.0,  od,
+        -hw, gridH, -hd,  -ow, 0.0,  od,  -hw, gridH,  hd,
+      ]);
+      const skirtUvs = new Float32Array([
+        0, 0, 0, 1, 6, 1,   0, 0, 6, 1, 6, 0,
+        0, 0, 0, 1, 6, 1,   0, 0, 6, 1, 6, 0,
+        0, 0, 0, 1, 6, 1,   0, 0, 6, 1, 6, 0,
+        0, 0, 0, 1, 6, 1,   0, 0, 6, 1, 6, 0,
+      ]);
+      const skirtGeom = new THREE.BufferGeometry();
+      skirtGeom.setAttribute('position', new THREE.BufferAttribute(skirtVerts, 3));
+      skirtGeom.setAttribute('uv', new THREE.BufferAttribute(skirtUvs, 2));
+      skirtGeom.computeVertexNormals();
+      const skirtMesh = new THREE.Mesh(skirtGeom, gridRimMat);
+      skirtMesh.castShadow = true;
+      skirtMesh.receiveShadow = true;
+      gridGroup.add(skirtMesh);
+
+      scene.add(gridGroup);
       return;
     }
 
@@ -1203,6 +1262,19 @@ async function initScene() {
   });
 
   scene.add(gltf.scene);
+
+  // Watertight dark under-apron slab beneath the -X curved ramp entrance so zero ocean sliver ever peeks through!
+  const rampSealGeom = new THREE.PlaneGeometry(6.0, 12.0);
+  rampSealGeom.rotateX(-Math.PI / 2);
+  const rampSealMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0x16181a),
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  const rampSealMesh = new THREE.Mesh(rampSealGeom, rampSealMat);
+  rampSealMesh.position.set(-18.2, -0.012, 0.2);
+  rampSealMesh.receiveShadow = true;
+  scene.add(rampSealMesh);
 
   // Real-time shadow-casting warm stairwell shaft light (casts crisp shadows of floating steps, handrail & mullions!)
   const stairLightConfigs = [

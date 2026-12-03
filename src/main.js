@@ -8,6 +8,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import {
   createConcreteTextures,
   createFloorTextures,
@@ -30,7 +31,7 @@ const renderer = new THREE.WebGLRenderer({
   antialias: true,
   powerPreference: 'default',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -41,7 +42,7 @@ container.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050608);
 
-const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 120);
+const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.25, 120);
 
 // Standard Three.js OrbitControls orbiting the center of the garage
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -147,10 +148,10 @@ controls.addEventListener('change', () => {
   if (!isRendering) requestRender();
 });
 
-// Post-processing (HDR EffectComposer + subtle cinematic Bloom + ACES OutputPass)
+// Post-processing (HDR EffectComposer + 4x MSAA + Bloom + ACES OutputPass + SMAA for razor-sharp HDR edges)
 const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
   type: THREE.HalfFloatType,
-  samples: 2,
+  samples: Math.min(renderer.capabilities.maxSamples || 4, 4),
 });
 const composer = new EffectComposer(renderer, renderTarget);
 const renderPass = new RenderPass(scene, camera);
@@ -166,6 +167,10 @@ composer.addPass(bloomPass);
 
 const outputPass = new OutputPass();
 composer.addPass(outputPass);
+
+const pr = renderer.getPixelRatio();
+const smaaPass = new SMAAPass(window.innerWidth * pr, window.innerHeight * pr);
+composer.addPass(smaaPass);
 
 // Group reserved for future car models (with precomputed parking bay transforms)
 const carsGroup = new THREE.Group();
@@ -261,6 +266,7 @@ const lightRefs = {
   downlightMat: null,
   nicheLightMat: null,
   uplightMat: null,
+  uplightSpriteMat: null,
   doorGlassMat: null,
   stairLights: [],
   wallWasherLights: [],
@@ -291,6 +297,9 @@ function applyLightingParams() {
   // 2. Ramp entrance corner uplights (28 cool uplights + curved tunnel wall cones)
   if (lightRefs.uplightMat) {
     lightRefs.uplightMat.color.setRGB(1.8 * r, 2.2 * r, 2.5 * r);
+  }
+  if (lightRefs.uplightSpriteMat) {
+    lightRefs.uplightSpriteMat.opacity = Math.min(1.0, 0.85 * r);
   }
   if (lightRefs.steelMat) {
     lightRefs.steelMat.lightMapIntensity = 2.85 * r;
@@ -582,8 +591,58 @@ async function initScene() {
         name: 'uplight_emit',
         color: new THREE.Color(1.8, 2.2, 2.5),
         toneMapped: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
       });
+      obj.position.y += 0.015;
       lightRefs.uplightMat = obj.material;
+
+      // Add rock-steady camera-facing soft glow sprites at each ramp uplight so grazing angles never sub-pixel flicker
+      const glowCanvas = document.createElement('canvas');
+      glowCanvas.width = glowCanvas.height = 64;
+      const gctx = glowCanvas.getContext('2d');
+      const grad = gctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      grad.addColorStop(0.0, 'rgba(235, 248, 255, 1.0)');
+      grad.addColorStop(0.35, 'rgba(180, 225, 255, 0.65)');
+      grad.addColorStop(1.0, 'rgba(120, 195, 255, 0.0)');
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, 64, 64);
+      const glowTex = new THREE.CanvasTexture(glowCanvas);
+      const spriteMat = new THREE.SpriteMaterial({
+        map: glowTex,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      lightRefs.uplightSpriteMat = spriteMat;
+
+      // Compute centroid of each uplight quad (6 indices or 4 verts per quad)
+      const posAttr = obj.geometry.attributes.position;
+      const idxAttr = obj.geometry.index;
+      const seen = [];
+      const count = idxAttr ? idxAttr.count : posAttr.count;
+      for (let i = 0; i < count; i += 6) {
+        let cx = 0, cy = 0, cz = 0;
+        const n = Math.min(6, count - i);
+        for (let j = 0; j < n; j++) {
+          const vi = idxAttr ? idxAttr.getX(i + j) : i + j;
+          cx += posAttr.getX(vi);
+          cy += posAttr.getY(vi);
+          cz += posAttr.getZ(vi);
+        }
+        cx /= n; cy /= n; cz /= n;
+        if (!seen.some((p) => (p.x - cx) ** 2 + (p.z - cz) ** 2 < 0.04)) {
+          seen.push(new THREE.Vector3(cx, cy + 0.035, cz));
+        }
+      }
+      for (const p of seen) {
+        const sp = new THREE.Sprite(spriteMat);
+        sp.position.copy(p);
+        sp.scale.set(0.18, 0.14, 1.0);
+        scene.add(sp);
+      }
       return;
     }
 
@@ -640,11 +699,13 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => {
   const w = window.innerWidth;
   const h = window.innerHeight;
+  const dpr = renderer.getPixelRatio();
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
   composer.setSize(w, h);
   bloomPass.resolution.set(w, h);
+  smaaPass.setSize(w * dpr, h * dpr);
   requestRender();
 });
 

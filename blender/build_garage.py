@@ -224,6 +224,10 @@ for k in range(NB + 1):
     px_c = x0 + k * (WIN_W + PIL) - PIL * 0.5
     box(shell, PN, (px_c - 0.28, 0.0, -0.10), (px_c + 0.28, H, 0.0), M_pil, skip={(1, 0), (1, 1), (2, 1)})
 
+# Short concrete window-head lintel / roller-shade valance band above every double-pane window (22cm tall, 4cm relief)
+for (u0, u1) in bays:
+    box(shell, PN, (u0 - 0.07, HEAD, -0.04), (u1 + 0.07, HEAD + 0.22, 0.0), M_pil, skip={(0, 0), (0, 1), (2, 1)})
+
 # ---------------------------------------------------------------- opposite wall (-Y) with shallow low-arch niche lights + recessed alcove, staircase & kitchenette
 # 6 shallow low-arch niche lights spaced at 5.3m so every light sits dead-center in its own 5.3m concrete slab!
 NN, NS, NR, NR_Z, NZ0, ND, SEG = 6, 5.3, 0.58, 0.36, 4.92, 0.14, 16

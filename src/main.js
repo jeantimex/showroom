@@ -8,12 +8,14 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import {
   createConcreteTextures,
   createFloorTextures,
   createBrushedSteelTextures,
   createParkingLinesTexture,
+  createFlightTestGridTexture,
 } from './textures.js';
 import { attachPlanarReflection } from './ReflectiveFloor.js';
 import { createMalibuVista, createSunbeamShafts } from './MalibuVista.js';
@@ -181,6 +183,62 @@ composer.addPass(bloomPass);
 const outputPass = new OutputPass();
 composer.addPass(outputPass);
 
+// Cinematic film color grading (Iron Man 1 subtle cool-teal shadows / warm-gold highlights + soft optical vignette + micro grain)
+const FilmGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uEnabled: { value: 1.0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uEnabled;
+    varying vec2 vUv;
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    void main() {
+      vec4 texel = texture2D(tDiffuse, vUv);
+      vec3 col = texel.rgb;
+      if (uEnabled > 0.5) {
+        // Gentle filmic S-curve contrast
+        vec3 sCurve = col * col * (3.0 - 2.0 * col);
+        col = mix(col, sCurve, 0.18);
+
+        // Subtle Hollywood split-toning: cool teal-slate shadow whisper + warm golden-ivory highlights
+        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        float shadowW = pow(clamp(1.0 - luma * 1.45, 0.0, 1.0), 1.8);
+        float hiW = pow(clamp((luma - 0.35) * 1.5, 0.0, 1.0), 1.4);
+        col += vec3(-0.010, 0.004, 0.015) * shadowW;
+        col += vec3(0.016, 0.007, -0.008) * hiW;
+
+        // Tasteful soft optical lens vignette
+        vec2 centered = vUv * 2.0 - 1.0;
+        float r2 = dot(centered * vec2(0.82, 0.95), centered * vec2(0.82, 0.95));
+        float vig = 1.0 - smoothstep(0.45, 1.48, r2) * 0.22;
+        col *= vig;
+
+        // Ultra-fine film grain to eliminate 8-bit banding
+        float grain = (hash12(gl_FragCoord.xy) - 0.5) * 0.012;
+        col += grain;
+      }
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), texel.a);
+    }
+  `,
+};
+const filmGradePass = new ShaderPass(FilmGradeShader);
+composer.addPass(filmGradePass);
+
 const pr = renderer.getPixelRatio();
 const smaaPass = new SMAAPass(window.innerWidth * pr, window.innerHeight * pr);
 composer.addPass(smaaPass);
@@ -285,6 +343,25 @@ const aluminumTex = {
   roughnessMap: loadTiledTex('assets/textures/aluminum/Metal009_1K-JPG_Roughness.jpg', THREE.NoColorSpace),
   normalMap: loadTiledTex('assets/textures/aluminum/Metal009_1K-JPG_NormalGL.jpg', THREE.NoColorSpace),
 };
+// Real CC0 scanned architectural concrete micro-normal & roughness maps (ambientCG Concrete046, 1K)
+function loadConcreteScanTex(url) {
+  const t = texLoader.load(url, () => requestRender());
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1.25, 1.25);
+  t.anisotropy = 8;
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+const concreteScanTex = {
+  roughnessMap: loadConcreteScanTex('assets/textures/concrete/Concrete046_1K-JPG_Roughness.jpg'),
+  normalMap: loadConcreteScanTex('assets/textures/concrete/Concrete046_1K-JPG_NormalGL.jpg'),
+};
+const floorScanNormal = texLoader.load('assets/textures/concrete/Concrete046_1K-JPG_NormalGL.jpg', () => requestRender());
+floorScanNormal.wrapS = floorScanNormal.wrapT = THREE.RepeatWrapping;
+floorScanNormal.repeat.set(8.0, 4.0);
+floorScanNormal.anisotropy = 8;
+floorScanNormal.colorSpace = THREE.NoColorSpace;
+const flightGridTex = createFlightTestGridTexture();
 
 // Asset loading
 const gltfLoader = new GLTFLoader();
@@ -306,14 +383,14 @@ const sunLight = new THREE.DirectionalLight(0xfff4e2, 4.2);
 sunLight.position.set(-8.5, 13.5, -24.0);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(4096, 4096);
-sunLight.shadow.camera.left = -20;
-sunLight.shadow.camera.right = 20;
-sunLight.shadow.camera.top = 18;
-sunLight.shadow.camera.bottom = -18;
+sunLight.shadow.camera.left = -19;
+sunLight.shadow.camera.right = 19;
+sunLight.shadow.camera.top = 12;
+sunLight.shadow.camera.bottom = -12;
 sunLight.shadow.camera.near = 4;
-sunLight.shadow.camera.far = 70;
-sunLight.shadow.bias = -0.0003;
-sunLight.shadow.normalBias = 0.025;
+sunLight.shadow.camera.far = 65;
+sunLight.shadow.bias = -0.00012;
+sunLight.shadow.normalBias = 0.003;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -380,6 +457,10 @@ function attachDownlightLayer(material) {
           vec4 dlMapTexel = texture2D(uDownlightMap, vLightMapUv);
           float dlSideWeight = mix(uDownlightWin, uDownlightOpp, step(0.0, vWorldPosDL.z));
           irradiance += dlMapTexel.rgb * dlSideWeight;
+          // Subtle architectural contact AO where walls & pilasters meet the floor (y=0) and ceiling (y=5.8)
+          float floorAO = mix(0.80, 1.0, smoothstep(0.0, 0.30, vWorldPosDL.y));
+          float ceilAO = mix(0.90, 1.0, smoothstep(5.82, 5.56, vWorldPosDL.y));
+          irradiance *= floorAO * ceilAO;
         #endif`
       );
   };
@@ -414,6 +495,7 @@ const lightingParams = {
   timeLabel: '15:00',
   sunbeamStrength: 0.75,
   animateOcean: true,  // Live rolling waves (throttled to ~24fps when camera is idle to stay GPU-friendly)
+  cinematicGrade: true, // Subtle Iron Man 1 film color grade, optical vignette & micro grain
   downlightsWin: 1.0,  // Group 1a: window-wall row of ceiling wall-washer downlights
   downlightsOpp: 1.0,  // Group 1b: opposite-wall row of ceiling wall-washer downlights
   nicheLights: 1.0,    // Group 2: 6 slanted-wall low-arch niche lights
@@ -489,11 +571,18 @@ function applyLightingParams() {
     beam.rotation.x = Math.PI * (0.52 + sunElev * 0.32) + tiltOffset * 0.35;
   }
 
-  // Reflective window glass: crystal-clear in daytime, stronger interior troffer reflections at night!
+  // Reflective window glass: clear with crisp Fresnel glass sheen in daytime, vivid interior reflections at night!
   if (lightRefs.windowGlassMat) {
-    lightRefs.windowGlassMat.opacity = THREE.MathUtils.lerp(0.06, 0.16, night);
-    lightRefs.windowGlassMat.envMapIntensity = THREE.MathUtils.lerp(1.5, 3.0, night);
+    lightRefs.windowGlassMat.opacity = THREE.MathUtils.lerp(0.11, 0.24, night);
+    lightRefs.windowGlassMat.envMapIntensity = THREE.MathUtils.lerp(2.8, 4.8, night);
+    if (lightRefs.windowGlassMat.userData.uNightFactor) {
+      lightRefs.windowGlassMat.userData.uNightFactor.value = night;
+    }
+    if (lightRefs.windowGlassMat.userData.uInteriorBright) {
+      lightRefs.windowGlassMat.userData.uInteriorBright.value = Math.max(0.15, 0.65 * tr + 0.35 * dlW);
+    }
   }
+  filmGradePass.uniforms.uEnabled.value = lightingParams.cinematicGrade ? 1.0 : 0.0;
   // Roller shades: bright sunlit cream in daytime, warm interior-lit cream at night
   if (lightRefs.shadeMat) {
     const shR = THREE.MathUtils.lerp(0.46, 1.48, sunAmt);
@@ -502,12 +591,12 @@ function applyLightingParams() {
     lightRefs.shadeMat.color.setRGB(shR, shG, shB);
   }
 
-  // Soft daytime coastal sky-bounce illuminating the opposite wall & ceiling (drops to 0 at night!)
-  dayBounceLight.intensity = day * 0.95 + sunset * 0.40;
+  // Soft daytime coastal sky-bounce + warm golden-hour sunset bounce illuminating the opposite wall & ceiling (0 at night!)
+  dayBounceLight.intensity = day * 1.05 + sunset * 0.85;
   dayBounceLight.color.setRGB(
-    THREE.MathUtils.lerp(1.0, 0.86, day),
-    THREE.MathUtils.lerp(0.68, 0.92, day),
-    THREE.MathUtils.lerp(0.45, 1.0, day)
+    THREE.MathUtils.lerp(1.0, 0.88, day),
+    THREE.MathUtils.lerp(0.58, 0.93, day),
+    THREE.MathUtils.lerp(0.30, 1.0, day)
   );
   dayBounceLight.visible = dayBounceLight.intensity > 0.01;
 
@@ -518,6 +607,7 @@ function applyLightingParams() {
   const baseRoomLight = 0.60 * tr + 0.40 * fl;
   if (lightRefs.floorMat) {
     lightRefs.floorMat.lightMapIntensity = 1.45 * (0.10 + 0.90 * baseRoomLight);
+    lightRefs.floorMat.clearcoat = THREE.MathUtils.lerp(0.06, 0.14, sunAmt);
   }
   if (lightRefs.rampRoadMat) {
     lightRefs.rampRoadMat.lightMapIntensity = 1.35 * (0.10 + 0.90 * (0.50 * fl + 0.35 * rp + 0.15 * tr));
@@ -600,6 +690,7 @@ const hourCtrl = envFolder.add(lightingParams, 'hour', 0, 24, 0.05).name('Time (
 const timeLabelCtrl = envFolder.add(lightingParams, 'timeLabel').name('Clock').disable();
 envFolder.add(lightingParams, 'sunbeamStrength', 0, 1.5, 0.05).name('Sunbeams').onChange(applyLightingParams);
 envFolder.add(lightingParams, 'animateOcean').name('Animate Ocean').onChange(() => requestRender());
+envFolder.add(lightingParams, 'cinematicGrade').name('Cinematic Grade').onChange(applyLightingParams);
 const timePresets = {
   Day: () => { lightingParams.hour = 14.5; hourCtrl.updateDisplay(); applyLightingParams(); },
   Sunset: () => { lightingParams.hour = 18.25; hourCtrl.updateDisplay(); applyLightingParams(); },
@@ -673,13 +764,13 @@ async function initScene() {
         color: new THREE.Color(0xffffff),
         map: floorTex.map,
         roughnessMap: floorTex.roughnessMap,
-        normalMap: floorTex.normalMap,
-        normalScale: new THREE.Vector2(0.26, 0.26),
+        normalMap: floorScanNormal,
+        normalScale: new THREE.Vector2(0.32, 0.32),
         roughness: 1.0,
         metalness: 0.03,
-        clearcoat: 0.06,
-        clearcoatRoughness: 0.55,
-        envMapIntensity: 0.14,
+        clearcoat: 0.08,
+        clearcoatRoughness: 0.52,
+        envMapIntensity: 0.16,
         lightMap: hasUV1 ? lmFloor : null,
         lightMapIntensity: 1.35,
       });
@@ -710,6 +801,31 @@ async function initScene() {
       linesMesh.position.y = 0.002;
       linesMesh.name = 'ParkingLines';
       scene.add(linesMesh);
+
+      // Tony Stark's iconic flush center flight-test metal grid platform (catches overhead troffer & sunlight sheen!)
+      const gridGeom = new THREE.PlaneGeometry(6.4, 3.8);
+      gridGeom.rotateX(-Math.PI / 2);
+      const gridMat = new THREE.MeshPhysicalMaterial({
+        name: 'flight_test_grid_pbr',
+        color: new THREE.Color(0xffffff),
+        map: flightGridTex.map,
+        roughnessMap: flightGridTex.roughnessMap,
+        normalMap: flightGridTex.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughness: 0.92,
+        metalness: 0.62,
+        clearcoat: 0.15,
+        clearcoatRoughness: 0.38,
+        envMapIntensity: 1.10,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const gridMesh = new THREE.Mesh(gridGeom, gridMat);
+      gridMesh.position.set(-1.8, 0.003, 1.5);
+      gridMesh.receiveShadow = true;
+      gridMesh.name = 'FlightTestGrid';
+      scene.add(gridMesh);
       return;
     }
 
@@ -719,12 +835,12 @@ async function initScene() {
         name: `${matName}_pbr`,
         color: new THREE.Color(0xffffff),
         map: texSet.map,
-        roughnessMap: texSet.roughnessMap,
-        normalMap: texSet.normalMap,
-        normalScale: new THREE.Vector2(0.38, 0.38),
-        roughness: 1.0,
+        roughnessMap: concreteScanTex.roughnessMap,
+        normalMap: concreteScanTex.normalMap,
+        normalScale: new THREE.Vector2(0.48, 0.48),
+        roughness: 0.96,
         metalness: 0.0,
-        envMapIntensity: 0.04,
+        envMapIntensity: 0.06,
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 1.70,
         shadowSide: THREE.DoubleSide,
@@ -742,12 +858,12 @@ async function initScene() {
         name: 'ceiling_pbr',
         color: new THREE.Color(0xffffff),
         map: ceilingTex.map,
-        roughnessMap: ceilingTex.roughnessMap,
-        normalMap: ceilingTex.normalMap,
-        normalScale: new THREE.Vector2(0.3, 0.3),
-        roughness: 1.0,
+        roughnessMap: concreteScanTex.roughnessMap,
+        normalMap: concreteScanTex.normalMap,
+        normalScale: new THREE.Vector2(0.40, 0.40),
+        roughness: 0.96,
         metalness: 0.0,
-        envMapIntensity: 0.04,
+        envMapIntensity: 0.05,
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 2.0,
         shadowSide: THREE.DoubleSide,
@@ -870,26 +986,80 @@ async function initScene() {
       return;
     }
 
-    // Transparent reflective architectural window glass (shows Malibu ocean/mountains + crisp Fresnel interior reflections!)
+    // Transparent reflective architectural window glass (clear ocean view + unmistakable glossy glass Fresnel sheen & interior reflections!)
     if (matName === 'daylight') {
-      obj.material = new THREE.MeshPhysicalMaterial({
+      const winGlassMat = new THREE.MeshPhysicalMaterial({
         name: 'window_glass_pbr',
-        color: new THREE.Color(0x0b121c),
+        color: new THREE.Color(0x0b1620),
         transparent: true,
         premultipliedAlpha: true,
-        opacity: 0.07,
-        roughness: 0.02,
+        opacity: 0.11,
+        roughness: 0.015,
         metalness: 0.0,
         ior: 1.52,
         reflectivity: 1.0,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        envMapIntensity: 2.2,
+        clearcoatRoughness: 0.015,
+        envMapIntensity: 3.0,
         depthWrite: false,
       });
+      const uNightFactor = { value: 0.0 };
+      const uInteriorBright = { value: 1.0 };
+      winGlassMat.userData.uNightFactor = uNightFactor;
+      winGlassMat.userData.uInteriorBright = uInteriorBright;
+      winGlassMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uNightFactor = uNightFactor;
+        shader.uniforms.uInteriorBright = uInteriorBright;
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            varying vec3 vGlassWorldPos;
+            varying vec3 vGlassWorldNormal;`
+          )
+          .replace(
+            '#include <worldpos_vertex>',
+            `#include <worldpos_vertex>
+            vGlassWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            vGlassWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            uniform float uNightFactor;
+            uniform float uInteriorBright;
+            varying vec3 vGlassWorldPos;
+            varying vec3 vGlassWorldNormal;`
+          )
+          .replace(
+            '#include <dithering_fragment>',
+            `#include <dithering_fragment>
+            vec3 gV = normalize(cameraPosition - vGlassWorldPos);
+            vec3 gN = normalize(vGlassWorldNormal);
+            float ndotv = clamp(abs(dot(gN, gV)), 0.0, 1.0);
+            float fresnel = pow(1.0 - ndotv, 2.8);
+
+            // Subtle diagonal glossy architectural glass sheen + crisp interior ceiling light reflections
+            float diag = sin((vGlassWorldPos.x * 0.42 + vGlassWorldPos.y * 0.85) + dot(gV, vec3(2.8, 1.2, 0.0)));
+            float sheenBand = smoothstep(0.45, 0.98, diag) * 0.14;
+            // Subtle reflected ceiling troffer patches visible in the glass (stronger at night, soft ghost in daytime)
+            vec3 reflDir = reflect(-gV, normalize(gN + vec3(0.0, 0.35, 0.0)));
+            float trofGridX = smoothstep(0.76, 0.95, cos((vGlassWorldPos.x + reflDir.x * 4.5) * 0.98));
+            float trofGridY = smoothstep(0.55, 0.88, sin((vGlassWorldPos.y + reflDir.y * 2.2) * 1.4));
+            float trofRefl = trofGridX * trofGridY * uInteriorBright * mix(0.11, 0.42, uNightFactor);
+
+            vec3 glassTint = mix(vec3(0.76, 0.90, 0.98), vec3(0.88, 0.95, 1.0), uNightFactor);
+            vec3 glassSpec = glassTint * (fresnel * mix(0.28, 0.52, uNightFactor) + sheenBand * (0.35 + 0.65 * fresnel))
+                           + vec3(0.92, 0.97, 1.0) * trofRefl;
+            gl_FragColor.rgb += glassSpec;
+            gl_FragColor.a = clamp(gl_FragColor.a + fresnel * 0.24 + trofRefl * 0.35, 0.0, 0.85);`
+          );
+      };
+      obj.material = winGlassMat;
       obj.castShadow = false;
       obj.renderOrder = 3;
-      lightRefs.windowGlassMat = obj.material;
+      lightRefs.windowGlassMat = winGlassMat;
       return;
     }
 

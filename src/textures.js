@@ -535,3 +535,111 @@ export function createParkingLinesTexture() {
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Tony Stark's iconic flush center flight-test metal floor grid (8x5 modular gunmetal steel tiles
+ * with brushed-aluminum grid seams, recessed bolts, and uniform metallic patina).
+ */
+export function createFlightTestGridTexture({ size = 1024 } = {}) {
+  const width = size;
+  const height = size;
+  const cAlbedo = document.createElement('canvas');
+  const cRough = document.createElement('canvas');
+  cAlbedo.width = cRough.width = width;
+  cAlbedo.height = cRough.height = height;
+  const ctxA = cAlbedo.getContext('2d');
+  const ctxR = cRough.getContext('2d');
+  const imgA = ctxA.createImageData(width, height);
+  const imgR = ctxR.createImageData(width, height);
+  const heightField = new Float32Array(width * height);
+  const dA = imgA.data;
+  const dR = imgR.data;
+
+  const cols = 8;
+  const rows = 5;
+
+  for (let y = 0; y < height; y++) {
+    const v = y / height;
+    for (let x = 0; x < width; x++) {
+      const u = x / width;
+      const idx = (y * width + x) * 4;
+
+      // Outer brushed-aluminum perimeter frame (aspect-corrected for 6.4m x 3.8m plane)
+      const borderX = Math.min(u, 1 - u) * width;
+      const borderY = Math.min(v, 1 - v) * height * (3.8 / 6.4);
+      const borderDist = Math.min(borderX, borderY);
+      const isOuterFrame = borderDist < 9;
+
+      // Modular 8x5 tile coordinates (aspect-corrected uniform grid rib width in X & Y)
+      const gx = u * cols;
+      const gy = v * rows;
+      const tx = Math.floor(gx);
+      const ty = Math.floor(gy);
+      const fx = gx - tx;
+      const fy = gy - ty;
+      const edgePxX = Math.min(fx, 1 - fx) * (width / cols);
+      const edgePxY = Math.min(fy, 1 - fy) * (height / rows) * (3.8 / 6.4);
+      const edgeDist = Math.min(edgePxX, edgePxY);
+
+      const isGridBar = edgeDist < 3.4 || isOuterFrame;
+      const isGroove = !isOuterFrame && edgeDist < 1.1;
+
+      // Uniform dark gunmetal tone with very subtle brushed steel grain & micro wear
+      const tileVar = (hash2(tx, ty, 311) - 0.5) * 0.04;
+      const brush = tileableNoise(u * 4.0, v * 0.6, 48, 409);
+      const scuff = fbmTileable(u, v, 7, 3, 521);
+      const micro = hash2(x, y, 617);
+
+      // Subtle corner hex-bolt dimples inside each steel plate
+      const bx = Math.min(Math.abs(fx - 0.08), Math.abs(fx - 0.92)) * (width / cols);
+      const by = Math.min(Math.abs(fy - 0.10), Math.abs(fy - 0.90)) * (height / rows) * (3.8 / 6.4);
+      const boltDist = Math.sqrt(bx * bx + by * by);
+      const isBolt = !isOuterFrame && boltDist < 2.1;
+
+      let r, g, b, rough, hVal;
+      if (isGroove) {
+        r = 22; g = 24; b = 27;
+        rough = 0.85;
+        hVal = -0.5;
+      } else if (isGridBar) {
+        // Uniform brushed-aluminum / stainless steel grid ribs (catches overhead troffer reflections!)
+        const rib = 0.92 + (brush - 0.5) * 0.08 + (micro - 0.5) * 0.04;
+        r = Math.round(176 * rib);
+        g = Math.round(184 * rib);
+        b = Math.round(192 * rib);
+        rough = 0.30 + (0.5 - brush) * 0.06;
+        hVal = 0.30;
+      } else {
+        // Consistent dark gunmetal steel test plates with very subtle workshop patina
+        const shade = 0.90 + tileVar + (brush - 0.5) * 0.07 + (scuff - 0.5) * 0.08 + (micro - 0.5) * 0.03;
+        const boltDark = isBolt ? 0.60 : 1.0;
+        r = Math.round(56 * shade * boltDark);
+        g = Math.round(60 * shade * boltDark);
+        b = Math.round(64 * shade * boltDark);
+        rough = Math.max(0.32, Math.min(0.68, 0.44 + (0.5 - scuff) * 0.12));
+        hVal = isBolt ? -0.30 : (brush * 0.06 + scuff * 0.04);
+      }
+
+      dA[idx]     = Math.max(0, Math.min(255, r));
+      dA[idx + 1] = Math.max(0, Math.min(255, g));
+      dA[idx + 2] = Math.max(0, Math.min(255, b));
+      dA[idx + 3] = 255;
+
+      const rByte = Math.round(Math.max(0.15, Math.min(0.95, rough)) * 255);
+      dR[idx] = dR[idx + 1] = dR[idx + 2] = rByte;
+      dR[idx + 3] = 255;
+
+      heightField[y * width + x] = hVal;
+    }
+  }
+
+  ctxA.putImageData(imgA, 0, 0);
+  ctxR.putImageData(imgR, 0, 0);
+  const cNorm = buildNormalCanvas(heightField, size, 0.75);
+
+  return {
+    map: makeCanvasTexture(cAlbedo, THREE.SRGBColorSpace, false),
+    roughnessMap: makeCanvasTexture(cRough, THREE.NoColorSpace, false),
+    normalMap: makeCanvasTexture(cNorm, THREE.NoColorSpace, false),
+  };
+}

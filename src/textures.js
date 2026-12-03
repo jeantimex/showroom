@@ -155,29 +155,36 @@ export function createConcreteTextures({
     for (let x = 0; x < size; x++) {
       const u = x / size;
 
-      // Multi-scale concrete mottling + subtle vertical formwork streaks
+      // Multi-scale concrete mottling + subtle vertical formwork & weathering streaks + rare air-void bugholes
       const macro = fbmTileable(u, v, 4, 4, seed);
-      const streak = tileableNoise(u, v * 0.25, 16, seed + 77);
+      const patina = fbmTileable(u, v, 7, 3, seed + 43);
+      const streak = tileableNoise(u, v * 0.22, 18, seed + 77);
       const fine = fbmTileable(u, v, 32, 3, seed + 141);
       const micro = hash2(x, y, seed + 211);
+      const bughole = hash2(x, y, seed + 919) > 0.9972 ? 0.28 : 0.0;
 
-      // Architectural precast concrete slab seams + subtle edge darkening (AO) + per-slab tonal variation
+      // Architectural precast concrete slab seams + subtle edge darkening (AO) + per-slab tonal variation + faint seam drip
       let panelVar = 0;
       let seamMask = 0;
       let edgeAO = 0;
+      let seamDrip = 0;
       if (panelSeams) {
         const px = Math.floor(u * panelsPerTile);
         const py = Math.floor(v * panelsPerTile);
-        panelVar = (hash2(px, py, seed + 503) - 0.5) * 0.13;
+        panelVar = (hash2(px, py, seed + 503) - 0.5) * 0.15;
         const pu = (u * panelsPerTile) % 1;
         const pv = (v * panelsPerTile) % 1;
         const seamDist = Math.min(Math.min(pu, 1 - pu), Math.min(pv, 1 - pv));
         if (seamDist < 0.0026) {
           seamMask = 1.0 - seamDist / 0.0026;
         }
-        if (seamDist < 0.012) {
-          const tEdge = 1.0 - seamDist / 0.012;
-          edgeAO = tEdge * tEdge * 0.07;
+        if (seamDist < 0.015) {
+          const tEdge = 1.0 - seamDist / 0.015;
+          edgeAO = tEdge * tEdge * 0.085;
+        }
+        // Subtle rainwater/dust weathering trailing down from horizontal slab joints
+        if (pv < 0.14) {
+          seamDrip = (1.0 - pv / 0.14) * (1.0 - pv / 0.14) * Math.max(0, streak - 0.42) * 0.14;
         }
       }
 
@@ -194,8 +201,16 @@ export function createConcreteTextures({
         }
       }
 
-      const shade = 0.80 + macro * 0.30 + (streak - 0.5) * 0.08 + (fine - 0.5) * 0.09 + (micro - 0.5) * 0.03 + panelVar;
-      const seamDark = 1.0 - seamMask * 0.34 - edgeAO - holeMask * 0.48;
+      const shade =
+        0.79 +
+        macro * 0.30 +
+        (patina - 0.5) * 0.10 +
+        (streak - 0.5) * 0.095 +
+        (fine - 0.5) * 0.10 +
+        (micro - 0.5) * 0.035 +
+        panelVar -
+        seamDrip;
+      const seamDark = 1.0 - seamMask * 0.36 - edgeAO - holeMask * 0.48 - bughole;
 
       const idx = (y * size + x) * 4;
       dA[idx]     = Math.max(0, Math.min(255, Math.round(baseRGB[0] * shade * seamDark)));
@@ -203,13 +218,16 @@ export function createConcreteTextures({
       dA[idx + 2] = Math.max(0, Math.min(255, Math.round(baseRGB[2] * shade * seamDark)));
       dA[idx + 3] = 255;
 
-      const rough = Math.max(0.45, Math.min(0.98, roughBase + (0.5 - macro) * 0.16 + (fine - 0.5) * 0.08 + seamMask * 0.12));
+      const rough = Math.max(
+        0.44,
+        Math.min(0.98, roughBase + (0.5 - macro) * 0.18 + (patina - 0.5) * 0.10 + (fine - 0.5) * 0.08 + seamMask * 0.12 + seamDrip * 0.35)
+      );
       const rByte = Math.round(rough * 255);
       dR[idx] = dR[idx + 1] = dR[idx + 2] = rByte;
       dR[idx + 3] = 255;
 
       heightField[y * size + x] =
-        macro * 0.35 + fine * 0.35 + micro * 0.12 - seamMask * 0.45 - holeMask * 0.75;
+        macro * 0.35 + fine * 0.35 + micro * 0.12 - seamMask * 0.45 - holeMask * 0.75 - bughole * 0.85;
     }
   }
 
@@ -254,28 +272,41 @@ export function createFloorTextures({ size = 1024, seed = 42 } = {}) {
       const aggregate = fbmTileable(u, v, 28, 3, seed + 61);
       const micro = hash2(x, y, seed + 131);
 
-      // Subtle dark worn scuff patches (aged workshop concrete patina)
-      const stain = scuff < 0.36 ? (0.36 - scuff) * 0.65 : 0.0;
+      // Subtle dark worn scuff & oil-patina patches + faint tire-polished wear + rare hairline shrinkage crack
+      const stain = scuff < 0.38 ? (0.38 - scuff) * 0.72 : 0.0;
+      const crackField = Math.abs(fbmTileable(u, v, 5, 3, seed + 317) - 0.5);
+      const crack = crackField < 0.0032 ? (1.0 - crackField / 0.0032) * 0.24 : 0.0;
 
-      // Very subtle architectural saw-cut expansion joints
+      // Subtle slab-to-slab tonal variation + architectural saw-cut expansion joints + edge dust
+      const sx = Math.floor(u * slabs);
+      const sy = Math.floor(v * slabs);
+      const slabVar = (hash2(sx, sy, seed + 613) - 0.5) * 0.08;
       const pu = (u * slabs) % 1;
       const pv = (v * slabs) % 1;
       const seamDist = Math.min(Math.min(pu, 1 - pu), Math.min(pv, 1 - pv));
       let seamMask = 0;
+      let seamDust = 0;
       if (seamDist < 0.0028) {
         const t = seamDist / 0.0028;
         seamMask = (1.0 - t) * (1.0 - t);
       }
+      if (seamDist < 0.018) {
+        const tD = 1.0 - seamDist / 0.018;
+        seamDust = tD * tD * 0.045;
+      }
 
-      // Cool-neutral weathered industrial gray concrete (matching Iron Man 1 still)
+      // Cool-neutral weathered industrial gray concrete (realistic lived-in Malibu workshop patina)
       const tone =
-        0.74 +
-        macro * 0.28 +
-        (swirl - 0.5) * 0.20 +
-        (aggregate - 0.5) * 0.14 +
-        (micro - 0.5) * 0.05 -
-        stain;
-      const seamDark = 1.0 - seamMask * 0.38;
+        0.73 +
+        macro * 0.29 +
+        (swirl - 0.5) * 0.22 +
+        (aggregate - 0.5) * 0.15 +
+        (micro - 0.5) * 0.055 +
+        slabVar -
+        stain -
+        crack -
+        seamDust;
+      const seamDark = 1.0 - seamMask * 0.40;
 
       const idx = (y * size + x) * 4;
       dA[idx]     = Math.max(0, Math.min(255, Math.round(74 * tone * seamDark)));
@@ -283,16 +314,16 @@ export function createFloorTextures({ size = 1024, seed = 42 } = {}) {
       dA[idx + 2] = Math.max(0, Math.min(255, Math.round(75 * tone * seamDark)));
       dA[idx + 3] = 255;
 
-      // Satin-matte weathered concrete roughness (0.44..0.82 — soft diffused sheen, NOT mirror-glossy!)
+      // Satin-matte weathered concrete roughness (0.40..0.92 — realistic worn trowel sheen & dusty matte patches)
       const rough = Math.max(
-        0.42,
-        Math.min(0.92, 0.58 + (0.5 - macro) * 0.22 + (swirl - 0.5) * 0.16 + (aggregate - 0.5) * 0.10 + stain * 0.25 + seamMask * 0.32)
+        0.40,
+        Math.min(0.92, 0.58 + (0.5 - macro) * 0.24 + (swirl - 0.5) * 0.18 + (aggregate - 0.5) * 0.10 + stain * 0.28 + seamMask * 0.32 + seamDust * 0.9)
       );
       const rByte = Math.round(rough * 255);
       dR[idx] = dR[idx + 1] = dR[idx + 2] = rByte;
       dR[idx + 3] = 255;
 
-      heightField[y * size + x] = macro * 0.14 + swirl * 0.12 + aggregate * 0.12 + micro * 0.05 - seamMask * 0.25;
+      heightField[y * size + x] = macro * 0.14 + swirl * 0.12 + aggregate * 0.12 + micro * 0.05 - seamMask * 0.25 - crack * 0.45;
     }
   }
 
@@ -393,13 +424,16 @@ export function createParkingLinesTexture() {
   const pitch = 3.95;
   const xStart = -10.4;
 
-  ctx.strokeStyle = 'rgba(218, 174, 58, 0.52)';
-  ctx.lineWidth = 5;
-  ctx.lineCap = 'round';
+  // Slightly muted aged traffic-yellow paint with stencil butt caps, then heavily & uniquely scuffed per stripe
+  ctx.strokeStyle = 'rgba(204, 162, 62, 0.62)';
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'butt';
 
   const yWall = halfW - 0.45; // 6.55m (0.45m off the slanted window wall)
   const diag = 2.75;          // 45-deg diagonal projection (stripe length ~3.89m, slanting toward -X ramp entrance)
 
+  // Precompute each stripe's canvas endpoints and unique random tire-scuff / rubbed-off zones
+  const stripes = [];
   for (let k = 0; k <= nCars; k++) {
     const x0 = xStart + k * pitch;
     const y0 = yWall;
@@ -412,7 +446,87 @@ export function createParkingLinesTexture() {
     ctx.moveTo(cx0, cy0);
     ctx.lineTo(cx1, cy1);
     ctx.stroke();
+
+    // Generate 3..5 unique random rubbed-off / broken-paint wear zones at different positions along this stripe
+    const nScuffs = 3 + Math.floor(hash2(k, 11, 503) * 3);
+    const scuffs = [];
+    for (let j = 0; j < nScuffs; j++) {
+      scuffs.push({
+        t: 0.06 + hash2(k * 7 + j, 23, 811) * 0.88,         // random position along stripe (0=wall, 1=front tip)
+        halfLen: 0.035 + hash2(k * 7 + j, 41, 823) * 0.095, // random patch length (some narrow breaks, some wide rubs)
+        strength: 0.55 + hash2(k * 7 + j, 59, 839) * 0.45,  // up to 100% rubbed through to bare concrete!
+      });
+    }
+    const dx = cx1 - cx0;
+    const dy = cy1 - cy0;
+    stripes.push({ cx0, cy0, dx, dy, len2: dx * dx + dy * dy, scuffs, seed: 131 + k * 97 });
   }
+
+  // Organic per-stripe paint abrasion pass (distinct rubbed-off breaks, tire scuffs, flaky edges & concrete bleed-through)
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const px = imgData.data;
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const a = px[idx + 3];
+      if (a === 0) continue;
+
+      // Find which stripe this pixel belongs to and its normalized position t in [0..1] along that stripe
+      let bestStripe = stripes[0];
+      let bestDist2 = Infinity;
+      let bestT = 0;
+      for (let s = 0; s < stripes.length; s++) {
+        const st = stripes[s];
+        const t = Math.max(0, Math.min(1, ((x - st.cx0) * st.dx + (y - st.cy0) * st.dy) / st.len2));
+        const pxS = st.cx0 + t * st.dx;
+        const pyS = st.cy0 + t * st.dy;
+        const d2 = (x - pxS) * (x - pxS) + (y - pyS) * (y - pyS);
+        if (d2 < bestDist2) {
+          bestDist2 = d2;
+          bestStripe = st;
+          bestT = t;
+        }
+      }
+
+      const u = x / w;
+      const macro = fbmTileable(u * 1.7 + bestStripe.seed * 0.013, v * 1.7, 18, 3, bestStripe.seed);
+      const flake = fbmTileable(u * 2.5 + bestStripe.seed * 0.029, v * 2.5, 64, 3, bestStripe.seed + 53);
+      const grit = hash2(x, y, bestStripe.seed + 199);
+
+      // Accumulate localized tire-rub / scraped-through breaks unique to this stripe
+      let scuffWear = 0;
+      for (let j = 0; j < bestStripe.scuffs.length; j++) {
+        const sc = bestStripe.scuffs[j];
+        const dt = Math.abs(bestT - sc.t) / sc.halfLen;
+        if (dt < 1.0) {
+          const falloff = (1.0 - dt * dt);
+          scuffWear = Math.max(scuffWear, falloff * sc.strength);
+        }
+      }
+
+      // Edge flaking (paint chips off more easily along the outer 1-2px edges of each stripe)
+      const edgeFrac = Math.min(1.0, Math.sqrt(bestDist2) / 3.4);
+      const edgeChip = edgeFrac * edgeFrac * (0.48 - flake) * 1.35;
+
+      // Combine localized tire-rub breaks + organic flake noise so paint breaks apart raggedly like real worn floor paint
+      const paintSurvive = Math.max(
+        0.0,
+        Math.min(1.0, 1.05 - scuffWear * (0.75 + 0.55 * (1.0 - flake)) - Math.max(0, edgeChip) - (0.46 - macro) * 0.55)
+      );
+      // Crisp micro-speckle threshold so bare concrete peeks cleanly through scuffed zones instead of soft fog
+      const grainMask = paintSurvive < 0.18 ? 0.0 : (paintSurvive + (grit - 0.5) * 0.22);
+      const finalKeep = Math.max(0.0, Math.min(1.0, (grainMask - 0.14) / 0.62));
+
+      // Slightly dust-fade and desaturate surviving edges toward gray concrete
+      const dustMix = (1.0 - finalKeep) * 0.45 + (1.0 - macro) * 0.24;
+      px[idx]     = Math.round(px[idx] * (1.0 - dustMix) + 120 * dustMix);
+      px[idx + 1] = Math.round(px[idx + 1] * (1.0 - dustMix) + 118 * dustMix);
+      px[idx + 2] = Math.round(px[idx + 2] * (1.0 - dustMix) + 110 * dustMix);
+      px[idx + 3] = Math.round(a * finalKeep);
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

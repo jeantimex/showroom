@@ -175,7 +175,7 @@ bpy.data.cameras.remove(env_cam_data, do_unlink=True)
 
 
 # 6. Bake HDR Cycles DIFFUSE irradiance lightmaps (Direct + Indirect, Color=False)
-def bake_lightmap(ob, width, height, samples, out_path):
+def bake_lightmap(ob, width, height, samples, out_path, indirect=True):
     img_name = f'LM_{ob.name}'
     img = bpy.data.images.new(img_name, width=width, height=height, alpha=False, float_buffer=True)
 
@@ -204,7 +204,7 @@ def bake_lightmap(ob, width, height, samples, out_path):
 
     scene.cycles.samples = samples
     scene.render.bake.use_pass_direct = True
-    scene.render.bake.use_pass_indirect = True
+    scene.render.bake.use_pass_indirect = indirect
     scene.render.bake.use_pass_color = False
     scene.render.bake.margin = 16
     scene.render.bake.use_clear = True
@@ -224,8 +224,27 @@ def bake_lightmap(ob, width, height, samples, out_path):
     ob.data.uv_layers.active = ob.data.uv_layers['UVMap']
 
 
+# Bake 1: Base interior lightmap (troffers + fluorescent tubes + niche + ramp + stairs, WITHOUT wall-washer downlights)
+dl_lights = [ob for ob in bpy.data.objects if ob.type == 'LIGHT' and (ob.name.startswith('DLN') or ob.name.startswith('DLS') or ob.name.startswith('DoorRecessDL'))]
+other_lights = [ob for ob in bpy.data.objects if ob.type == 'LIGHT' and ob not in dl_lights]
+
+for ob in dl_lights:
+    ob.hide_render = True
 bake_lightmap(ob_shell, 2048, 2048, 128, os.path.join(ASSETS_DIR, 'lm_shell.hdr'))
 bake_lightmap(ob_floor, 1024, 512, 128, os.path.join(ASSETS_DIR, 'lm_floor.hdr'))
+
+# Bake 2: Wall-washer downlights ONLY lightmap (direct-only so it strictly affects the local wall-wash strip!)
+for ob in dl_lights:
+    ob.hide_render = False
+for ob in other_lights:
+    ob.hide_render = True
+ob_emit.hide_render = True
+bake_lightmap(ob_shell, 1024, 1024, 64, os.path.join(ASSETS_DIR, 'lm_shell_dl.hdr'), indirect=False)
+
+# Restore all lights & emitters before saving .blend
+for ob in other_lights:
+    ob.hide_render = False
+ob_emit.hide_render = False
 
 
 # 7. Save .blend file and export clean garage.glb

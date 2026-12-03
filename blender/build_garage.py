@@ -72,11 +72,14 @@ _tr_sg = _nt_sg.nodes.new('ShaderNodeBsdfTransparent')
 _tr_sg.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
 _nt_sg.links.new(_tr_sg.outputs[0], _out_sg.inputs[0])
 
-M_day = mat('daylight', emit=(0.90, 0.96, 1.0), strength=35.0)
-M_shade = mat('shade', emit=(1.0, 0.90, 0.74), strength=10.0)
+M_day = mat('daylight', emit=(0.0, 0.0, 0.0), strength=0.0)
+M_shade = mat('shade', (0.42, 0.38, 0.32), rough=0.88)
 M_trof = mat('troffer', emit=(0.92, 0.98, 1.0), strength=18.0)
-M_niche = mat('niche_light', emit=(1.0, 0.95, 0.86), strength=22.0)
-M_dl = mat('downlight', emit=(1.0, 0.74, 0.48), strength=2.0)
+M_tube = mat('fl_tube', emit=(0.92, 0.98, 1.0), strength=18.0)
+M_niche = mat('niche_light', emit=(1.0, 0.92, 0.80), strength=4.5)
+M_dl = mat('downlight', emit=(1.0, 0.74, 0.48), strength=2.5)
+M_dl_win = mat('downlight_win', emit=(1.0, 0.74, 0.48), strength=2.5)
+M_dl_opp = mat('downlight_opp', emit=(1.0, 0.74, 0.48), strength=2.5)
 M_up = mat('uplight', emit=(0.85, 0.95, 1.0), strength=2.0)
 M_door = mat('doorglass', emit=(1.0, 0.78, 0.48), strength=2.5)
 
@@ -269,9 +272,9 @@ for idx_n, c in enumerate(centers):
     shell.poly([PS(c - NR, NZ0, 0), PS(c + NR, NZ0, 0), PS(c + NR, NZ0, ND), PS(c - NR, NZ0, ND)], M_conc, toward=inner)
     # Recessed glowing low-arch light diffuser close to the wall face (shallow ND = 0.14m)
     emit.poly([PS(u, z, ND - 0.015) for u, z in arc], M_niche, toward=ROOM_C)
-    # Soft directional light casting out of each niche onto the ceiling & fascia
+    # Soft directional light casting out of each niche (subtle moody glow at night, matching Mark II still)
     nloc = PS(c, NZ0 + NR_Z * 0.48, ND * 0.35)
-    spot(f'NicheLight{idx_n}', nloc, (0.0, 1.0, 0.15), 95, (1.0, 0.94, 0.84), 125, 0.75, 0.16)
+    spot(f'NicheLight{idx_n}', nloc, (0.0, 1.0, 0.15), 24, (1.0, 0.92, 0.80), 120, 0.75, 0.16)
 
 # Recessed lower alcove:
 #   - Left solid Wall (x = 9.0..13.8) + Glass staircase front (x = 4.2..9.0) flush at y = Y_STAIR_FRONT (-13.2)
@@ -405,10 +408,28 @@ for mx in (ST_X0 + 0.032, DOOR_X0, DOOR_X1, 6.60, 7.80, ST_X1 - 0.032):
 box(details, PI, (ST_X0, ST_Y1 - 0.04, ALCOVE_H - 0.075), (ST_X1, ST_Y1 + 0.04, ALCOVE_H), M_alum)
 box(details, PI, (ST_X0, ST_Y1 - 0.04, 0.09), (ST_X1, ST_Y1 + 0.04, 0.145), M_alum)
 
-# Horizontal aluminum transoms on the glass door + D-handle (matching movie reference Image 5!)
-for hz in (0.62, 1.15, 1.68, 2.20):
-    box(details, PI, (DOOR_X0, ST_Y1 - 0.03, hz), (DOOR_X1, ST_Y1 + 0.03, hz + 0.045), M_alum)
-box(details, PI, (DOOR_X1 - 0.14, ST_Y1 + 0.03, 0.92), (DOOR_X1 - 0.10, ST_Y1 + 0.11, 1.28), M_alum)
+# Commercial brushed-aluminum door frame: wider vertical stiles + bottom kickplate rail + 4 horizontal muntins
+box(details, PI, (DOOR_X0, ST_Y1 - 0.036, 0.145), (DOOR_X0 + 0.085, ST_Y1 + 0.036, ALCOVE_H - 0.075), M_alum)
+box(details, PI, (DOOR_X1 - 0.085, ST_Y1 - 0.036, 0.145), (DOOR_X1, ST_Y1 + 0.036, ALCOVE_H - 0.075), M_alum)
+box(details, PI, (DOOR_X0, ST_Y1 - 0.036, 0.145), (DOOR_X1, ST_Y1 + 0.036, 0.34), M_alum)  # wide bottom kickplate
+for hz in (0.76, 1.20, 1.64, 2.08):
+    box(details, PI, (DOOR_X0 + 0.08, ST_Y1 - 0.028, hz), (DOOR_X1 - 0.08, ST_Y1 + 0.028, hz + 0.044), M_alum)
+
+# Proper 3D tubular D-shaped brushed-aluminum pull handles (front & back of the door stile, matching movie close-up!)
+hx = DOOR_X1 - 0.042
+hr = 0.015
+hz0, hz1 = 0.94, 1.32
+for side in (1.0, -1.0):
+    y_base = ST_Y1 + side * 0.036
+    y_bar = ST_Y1 + side * 0.115
+    # Top & bottom horizontal standoffs + mounting escutcheon collars
+    for sz in (hz0, hz1):
+        box(details, PI, (hx - 0.022, min(y_base, y_base + side * 0.012), sz - 0.022),
+            (hx + 0.022, max(y_base, y_base + side * 0.012), sz + 0.022), M_alum)
+        box(details, PI, (hx - hr, min(y_base, y_bar), sz - hr),
+            (hx + hr, max(y_base, y_bar), sz + hr), M_alum)
+    # Vertical grip bar connecting the two standoffs (hollow D-handle silhouette!)
+    box(details, PI, (hx - hr, y_bar - hr, hz0 - hr), (hx + hr, y_bar + hr, hz1 + hr), M_alum)
 
 # Side glass return wall on the -X side stepping inward from ST_Y1 (-13.2) to Y_WORKSHOP (-14.8)
 box(details, PI, (ST_X0 - 0.032, Y_WORKSHOP - 0.032, 0.09), (ST_X0 + 0.032, Y_WORKSHOP + 0.032, ALCOVE_H), M_alum)
@@ -440,7 +461,7 @@ def add_suspended_fl(fx, fy, length=2.15, z_tray=ALCOVE_H - 0.19):
     emit.poly(
         [(fx - 0.048, fy - hy + 0.02, z_tray - 0.015), (fx + 0.048, fy - hy + 0.02, z_tray - 0.015),
          (fx + 0.048, fy + hy - 0.02, z_tray - 0.015), (fx - 0.048, fy + hy - 0.02, z_tray - 0.015)],
-        M_trof, toward=(fx, fy, z_tray - 2.0),
+        M_tube, toward=(fx, fy, z_tray - 2.0),
     )
     box(details, PI, (fx - 0.055, fy - hy, z_tray - 0.012), (fx + 0.055, fy + hy, z_tray), M_alum)
     for side in (-1.0, 1.0):
@@ -455,7 +476,7 @@ def add_suspended_fl(fx, fy, length=2.15, z_tray=ALCOVE_H - 0.19):
         emit.poly(
             [(x_out - side * 0.022, fy - hy + 0.03, z_out - 0.012), (x_out - side * 0.004, fy - hy + 0.03, z_out - 0.006),
              (x_out - side * 0.004, fy + hy - 0.03, z_out - 0.006), (x_out - side * 0.022, fy + hy - 0.03, z_out - 0.012)],
-            M_trof, toward=(fx + side * 2.0, fy, z_tray - 1.0),
+            M_tube, toward=(fx + side * 2.0, fy, z_tray - 1.0),
         )
         # Outer thin metallic lip strip along the wing edge
         box(details, PI, (x_out - 0.006, fy - hy, z_out - 0.008), (x_out + 0.006, fy + hy, z_out + 0.006), M_frame)
@@ -474,7 +495,7 @@ def add_suspended_fl(fx, fy, length=2.15, z_tray=ALCOVE_H - 0.19):
         ring1 = [(tx + r_tube * math.cos(2 * math.pi * s / t_segs), ty1, z_tube + r_tube * math.sin(2 * math.pi * s / t_segs)) for s in range(t_segs)]
         for s in range(t_segs):
             sn = (s + 1) % t_segs
-            emit.poly([ring0[s], ring1[s], ring1[sn], ring0[sn]], M_trof, away=(tx, fy, z_tube))
+            emit.poly([ring0[s], ring1[s], ring1[sn], ring0[sn]], M_tube, away=(tx, fy, z_tube))
 
     # 4. Indirect upward bounce onto the concrete ceiling + direct downward workshop illumination
     area_light(f'FL_up_{fx:.1f}_{fy:.1f}', (fx, fy, z_tube + 0.035), (0.0, 0.0, 1.0), 55, (0.94, 0.98, 1.0), 0.16, length - 0.12)
@@ -622,23 +643,25 @@ for idx, cap_mat in ((0, M_steel), (R_SEG, M_plinth)):
     toward_pt = mid_pts[R_SEG // 2]
     shell.poly([(xo, yo, zo), (xi, yi, zi), (xi, yi, ztop), (xo, yo, ztop)], cap_mat, toward=toward_pt)
 
-# 28 bright cool-white/cyan uplights starting right at the right jamb and marching around the 174-deg curve
-N_UP = 28
+# 22 slender architectural ramp uplights starting right at the right jamb and marching around the 174-deg curve
+# Hugs the curved wall (0.075m offset) with a slimmer 46-deg grazing beam so light erupts directly from the fixture base
+# as tall, narrow, high-contrast vertical shafts with deep dark valleys between lamps (matching Iron Man 1)!
+N_UP = 22
 for k in range(N_UP):
     s = 0.025 + 0.895 * (k / (N_UP - 1))
     a = A0 + (A1 - A0) * s
     xo, yo, zo = ramp_outer(s)
-    # Place light 0.20m inward from outer circular wall along radial direction
+    # Place light 0.075m inward from outer circular wall along radial direction (tight against wall base)
     rad_x, rad_y = math.sin(a), -math.cos(a)
-    lx, ly, lz = xo + 0.20 * rad_x, yo + 0.20 * rad_y, zo + 0.085
+    lx, ly, lz = xo + 0.075 * rad_x, yo + 0.075 * rad_y, zo + 0.085
     emit.poly(
-        [(lx - 0.045, ly - 0.045, lz), (lx + 0.045, ly - 0.045, lz),
-         (lx + 0.045, ly + 0.045, lz), (lx - 0.045, ly + 0.045, lz)],
+        [(lx - 0.04, ly - 0.04, lz), (lx + 0.04, ly - 0.04, lz),
+         (lx + 0.04, ly + 0.04, lz), (lx - 0.04, ly + 0.04, lz)],
         M_up,
         toward=(lx, ly, lz + 5.0),
     )
-    # Aim straight up and slightly outward toward the curved metallic wall
-    spot(f'Up{k}', (lx, ly, lz + 0.03), (-0.22 * rad_x, -0.22 * rad_y, 1.0), 130, (0.80, 0.95, 1.0), 42, 0.55, 0.025)
+    # Slim, tall grazing uplight hugging the wall from the very base
+    spot(f'Up{k}', (lx, ly, lz + 0.012), (-0.24 * rad_x, -0.24 * rad_y, 1.0), 265, (0.86, 0.96, 1.0), 46, 0.88, 0.035)
 
 # ---------------------------------------------------------------- end wall +X: wide recessed 4-leaf door alcove + floor-to-ceiling 4x3 gridded window
 DH = 2.28
@@ -695,6 +718,12 @@ for leaf in range(4):
          PE(lx1 - STILE_W, GLASS_Z1, N_DEP - 0.04), PE(lx0 + STILE_W, GLASS_Z1, N_DEP - 0.04)],
         M_door, toward=ROOM_C,
     )
+    # Sleek vertical brushed-aluminum D-pull handles on the center meeting stiles of the 4-leaf door
+    if leaf in (1, 2):
+        du_h = (lx1 - 0.065) if leaf == 1 else (lx0 + 0.065)
+        for sz in (0.92, 1.26):
+            box(details, PE, (du_h - 0.013, sz - 0.013, N_DEP - 0.165), (du_h + 0.013, sz + 0.013, N_DEP - 0.08), M_alum)
+        box(details, PE, (du_h - 0.013, 0.907, N_DEP - 0.18), (du_h + 0.013, 1.273, N_DEP - 0.152), M_alum)
 
 # 5 small warm recessed downlights in the doorway recess ceiling (matching Mark II close-up!)
 for k_dl in range(5):
@@ -743,11 +772,14 @@ DL_Y = (yc_s + 0.58, yc_n - 0.58)
 DL_X = [u0 + (u1 - u0) * (j + 0.5) / 3.0 for (u0, u1) in bays for j in range(3)]
 for y in DL_Y:
     is_north = y > y_shift
-    aim_y = 0.36 if is_north else -0.36
+    # Aim higher into the upper slanted wall with a tighter source radius so the wash is noticeably brighter
+    # right near the ceiling fixture (creamy-warm hotspot) and falls off softly down the concrete panel!
+    aim_y = 0.80 if is_north else -0.80
+    dl_mat = M_dl_win if is_north else M_dl_opp
     for i, x in enumerate(DL_X):
-        for rx, ry, z, b, m in ((0.12, 0.065, H - 0.02, emit, M_dl), (0.15, 0.09, H - 0.01, details, M_frame)):
+        for rx, ry, z, b, m in ((0.12, 0.065, H - 0.02, emit, dl_mat), (0.15, 0.09, H - 0.01, details, M_frame)):
             b.poly([(x - rx, y - ry, z), (x + rx, y - ry, z), (x + rx, y + ry, z), (x - rx, y + ry, z)], m, toward=(x, y, 0))
-        spot(f'DL{"N" if is_north else "S"}{i}', (x, y, H - 0.05), (0.0, aim_y, -1.0), 175, (1.0, 0.74, 0.46), 78, 0.60, 0.04)
+        spot(f'DL{"N" if is_north else "S"}{i}', (x, y, H - 0.05), (0.0, aim_y, -1.0), 185, (1.0, 0.82, 0.58), 92, 1.0, 0.11)
 
 # ---------------------------------------------------------------- build objects
 ob_shell, ob_floor, ob_details, ob_emit = shell.build(), floor.build(), details.build(), emit.build()

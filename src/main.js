@@ -172,9 +172,9 @@ composer.addPass(renderPass);
 
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.26, // strength
-  0.55, // radius
-  1.15  // threshold — only bright HDR emitters & intense reflections bloom
+  0.30, // strength — soft cinematic film halation around troffers, wall-washers & tubes
+  0.72, // radius
+  1.05  // threshold
 );
 composer.addPass(bloomPass);
 
@@ -218,10 +218,10 @@ window.showroom = {
   },
 };
 
-// Procedural architectural PBR textures (monumental ~3.2m x 2.9m precast concrete slabs with reveal seams, matching Iron Man 1)
+// Procedural architectural PBR textures (monumental 5.3m x 3.6m precast concrete slabs — neutral architectural taupe-gray)
 const concreteTex = createConcreteTextures({
   size: 1024,
-  baseRGB: [148, 124, 98],
+  baseRGB: [132, 124, 112],
   panelsPerTile: 2,
   panelSeams: true,
   tieHoles: false,
@@ -240,7 +240,7 @@ for (const t of [concreteTex.map, concreteTex.roughnessMap, concreteTex.normalMa
 // Clean seamless monolithic concrete for window pilasters (zero vertical/horizontal cut lines on columns)
 const pilasterTex = createConcreteTextures({
   size: 1024,
-  baseRGB: [148, 124, 98],
+  baseRGB: [132, 124, 112],
   panelSeams: false,
   tieHoles: false,
   seed: 11,
@@ -250,7 +250,7 @@ const pilasterTex = createConcreteTextures({
 
 const ceilingTex = createConcreteTextures({
   size: 1024,
-  baseRGB: [158, 140, 118],
+  baseRGB: [142, 136, 126],
   panelsPerTile: 2,
   panelSeams: true,
   tieHoles: false,
@@ -269,6 +269,22 @@ for (const t of [ceilingTex.map, ceilingTex.roughnessMap, ceilingTex.normalMap])
 const floorTex = createFloorTextures({ size: 1024, seed: 42 });
 const steelTex = createBrushedSteelTextures({ size: 512, seed: 88 });
 const parkingTex = createParkingLinesTexture();
+
+// Real CC0 brushed aluminum PBR texture set (ambientCG Metal009, 1K)
+const texLoader = new THREE.TextureLoader();
+function loadTiledTex(url, colorSpace) {
+  const t = texLoader.load(url, () => requestRender());
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1.5, 1.5);
+  t.anisotropy = 8;
+  t.colorSpace = colorSpace;
+  return t;
+}
+const aluminumTex = {
+  map: loadTiledTex('assets/textures/aluminum/Metal009_1K-JPG_Color.jpg', THREE.SRGBColorSpace),
+  roughnessMap: loadTiledTex('assets/textures/aluminum/Metal009_1K-JPG_Roughness.jpg', THREE.NoColorSpace),
+  normalMap: loadTiledTex('assets/textures/aluminum/Metal009_1K-JPG_NormalGL.jpg', THREE.NoColorSpace),
+};
 
 // Asset loading
 const gltfLoader = new GLTFLoader();
@@ -318,6 +334,57 @@ interiorKeyLight.shadow.normalBias = 0.03;
 scene.add(interiorKeyLight);
 scene.add(interiorKeyLight.target);
 
+// Dynamic daytime coastal sky-bounce fill coming from the -Z windows (0.0 at night so interior stays moody & cinematic!)
+const dayBounceLight = new THREE.DirectionalLight(0xdcebff, 0.0);
+dayBounceLight.position.set(0.0, 2.5, -14.0);
+dayBounceLight.target.position.set(0.0, 3.0, 10.0);
+scene.add(dayBounceLight);
+scene.add(dayBounceLight.target);
+
+// Shared uniforms for independent left (window wall, z < 0) & right (opposite wall, z > 0) wall-washer lightmap layer
+const dlLightMapUniforms = {
+  uDownlightMap: { value: null },
+  uDownlightWin: { value: 1.45 },
+  uDownlightOpp: { value: 1.45 },
+};
+
+function attachDownlightLayer(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uDownlightMap = dlLightMapUniforms.uDownlightMap;
+    shader.uniforms.uDownlightWin = dlLightMapUniforms.uDownlightWin;
+    shader.uniforms.uDownlightOpp = dlLightMapUniforms.uDownlightOpp;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vWorldPosDL;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vWorldPosDL = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <lightmap_pars_fragment>',
+        `#include <lightmap_pars_fragment>
+        uniform sampler2D uDownlightMap;
+        uniform float uDownlightWin;
+        uniform float uDownlightOpp;
+        varying vec3 vWorldPosDL;`
+      )
+      .replace(
+        '#include <lights_fragment_maps>',
+        `#include <lights_fragment_maps>
+        #ifdef USE_LIGHTMAP
+          vec4 dlMapTexel = texture2D(uDownlightMap, vLightMapUv);
+          float dlSideWeight = mix(uDownlightWin, uDownlightOpp, step(0.0, vWorldPosDL.z));
+          irradiance += dlMapTexel.rgb * dlSideWeight;
+        #endif`
+      );
+  };
+  material.needsUpdate = true;
+}
 // Material & dynamic light references for lil-gui Lighting & Time controls
 const lightRefs = {
   concreteMat: null,
@@ -327,12 +394,16 @@ const lightRefs = {
   steelMat: null,
   rampRoadMat: null,
   trofferMat: null,
+  flTubeMat: null,
   downlightMat: null,
+  downlightWinMat: null,
+  downlightOppMat: null,
   nicheLightMat: null,
   uplightMat: null,
   uplightSpriteMat: null,
   doorGlassMat: null,
   windowGlassMat: null,
+  aluminumMat: null,
   shadeMat: null,
   stairLights: [],
   wallWasherLights: [],
@@ -343,9 +414,14 @@ const lightingParams = {
   timeLabel: '15:00',
   sunbeamStrength: 0.75,
   animateOcean: true,  // Live rolling waves (throttled to ~24fps when camera is idle to stay GPU-friendly)
-  ceilingStrength: 1.0,
-  rampStrength: 1.0,
-  stairStrength: 1.0,
+  downlightsWin: 1.0,  // Group 1a: window-wall row of ceiling wall-washer downlights
+  downlightsOpp: 1.0,  // Group 1b: opposite-wall row of ceiling wall-washer downlights
+  nicheLights: 1.0,    // Group 2: 6 slanted-wall low-arch niche lights
+  troffers: 1.0,       // Group 3: 3 staggered rows of big ceiling troffers
+  alcoveTubes: 1.0,    // Group 4: suspended linear fluorescent tubes in the workshop/staircase alcove
+  stairLights: 1.0,    // Group 5: stairwell lights only
+  backDoorLights: 1.0, // Group 6: +X glazed 4-leaf door, 4x3 window & doorway recess pin-lights
+  rampUplights: 1.0,   // Group 7: 28 curved ramp entrance uplights
 };
 
 function formatHour(h) {
@@ -356,9 +432,14 @@ function formatHour(h) {
 }
 
 function applyLightingParams() {
-  const c = lightingParams.ceilingStrength;
-  const r = lightingParams.rampStrength;
-  const s = lightingParams.stairStrength;
+  const dlW = lightingParams.downlightsWin;
+  const dlO = lightingParams.downlightsOpp;
+  const nl = lightingParams.nicheLights;
+  const tr = lightingParams.troffers;
+  const fl = lightingParams.alcoveTubes;
+  const st = lightingParams.stairLights;
+  const bd = lightingParams.backDoorLights;
+  const rp = lightingParams.rampUplights;
   const h = lightingParams.hour;
   lightingParams.timeLabel = formatHour(h);
   if (typeof timeLabelCtrl !== 'undefined') timeLabelCtrl.updateDisplay();
@@ -410,8 +491,8 @@ function applyLightingParams() {
 
   // Reflective window glass: crystal-clear in daytime, stronger interior troffer reflections at night!
   if (lightRefs.windowGlassMat) {
-    lightRefs.windowGlassMat.opacity = THREE.MathUtils.lerp(0.13, 0.34, night);
-    lightRefs.windowGlassMat.envMapIntensity = THREE.MathUtils.lerp(1.4, 3.2, night);
+    lightRefs.windowGlassMat.opacity = THREE.MathUtils.lerp(0.06, 0.16, night);
+    lightRefs.windowGlassMat.envMapIntensity = THREE.MathUtils.lerp(1.5, 3.0, night);
   }
   // Roller shades: bright sunlit cream in daytime, warm interior-lit cream at night
   if (lightRefs.shadeMat) {
@@ -421,48 +502,89 @@ function applyLightingParams() {
     lightRefs.shadeMat.color.setRGB(shR, shG, shB);
   }
 
-  // Subtle ambient mood shift between bright Malibu day and moody interior-lit night
-  const ambientFactor = THREE.MathUtils.lerp(0.64, 1.0, sunAmt);
+  // Soft daytime coastal sky-bounce illuminating the opposite wall & ceiling (drops to 0 at night!)
+  dayBounceLight.intensity = day * 0.95 + sunset * 0.40;
+  dayBounceLight.color.setRGB(
+    THREE.MathUtils.lerp(1.0, 0.86, day),
+    THREE.MathUtils.lerp(0.68, 0.92, day),
+    THREE.MathUtils.lerp(0.45, 1.0, day)
+  );
+  dayBounceLight.visible = dayBounceLight.intensity > 0.01;
+
+  // Dynamic cinematic film exposure: velvety moody contrast at night, crisp bright dynamic range in Malibu daytime
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(0.84, 0.98, sunAmt);
+
+  // Base interior lightmap (troffers + fluorescent tubes + stairs) + independent wall-washer lightmap layer!
+  const baseRoomLight = 0.60 * tr + 0.40 * fl;
   if (lightRefs.floorMat) {
-    lightRefs.floorMat.lightMapIntensity = 1.35 * THREE.MathUtils.lerp(0.72, 1.0, sunAmt);
+    lightRefs.floorMat.lightMapIntensity = 1.45 * (0.10 + 0.90 * baseRoomLight);
+  }
+  if (lightRefs.rampRoadMat) {
+    lightRefs.rampRoadMat.lightMapIntensity = 1.35 * (0.10 + 0.90 * (0.50 * fl + 0.35 * rp + 0.15 * tr));
   }
   if (lightRefs.ceilingMat) {
-    lightRefs.ceilingMat.lightMapIntensity = 2.0 * THREE.MathUtils.lerp(0.78, 1.0, sunAmt);
+    lightRefs.ceilingMat.lightMapIntensity = 1.95 * (0.10 + 0.90 * (0.60 * tr + 0.40 * fl));
   }
   if (lightRefs.pilasterMat) {
-    lightRefs.pilasterMat.lightMapIntensity = 1.70 * (0.65 + 0.35 * c) * ambientFactor;
-  }
-
-  // 1. Ceiling wall-washer lights + upper fascia semicircular niche lights (all 15 cones are baked identically in Cycles)
-  interiorKeyLight.intensity = 0.9 * c;
-  interiorKeyLight.visible = c > 0.02;
-  if (lightRefs.downlightMat) {
-    lightRefs.downlightMat.color.setRGB(2.6 * c, 1.75 * c, 0.98 * c);
-  }
-  if (lightRefs.nicheLightMat) {
-    lightRefs.nicheLightMat.color.setRGB(2.6 * c, 2.45 * c, 2.15 * c);
+    lightRefs.pilasterMat.lightMapIntensity = 1.85 * (0.10 + 0.90 * baseRoomLight);
   }
   if (lightRefs.concreteMat) {
-    lightRefs.concreteMat.lightMapIntensity = 1.70 * (0.65 + 0.35 * c) * ambientFactor;
+    lightRefs.concreteMat.lightMapIntensity = 1.85 * (0.10 + 0.90 * baseRoomLight);
   }
 
-  // 2. Ramp entrance corner uplights (28 cool uplights + curved tunnel wall cones)
+  // Group 1a & 1b: Independent window-wall & opposite-wall rows of ceiling downlights (strictly local direct wall-wash!)
+  dlLightMapUniforms.uDownlightWin.value = 1.75 * dlW;
+  dlLightMapUniforms.uDownlightOpp.value = 1.75 * dlO;
+  if (lightRefs.downlightWinMat) {
+    lightRefs.downlightWinMat.color.setRGB(2.6 * dlW, 1.75 * dlW, 0.98 * dlW);
+  }
+  if (lightRefs.downlightOppMat) {
+    lightRefs.downlightOppMat.color.setRGB(2.6 * dlO, 1.75 * dlO, 0.98 * dlO);
+  }
+  if (lightRefs.downlightMat) {
+    lightRefs.downlightMat.color.setRGB(2.6 * bd, 1.75 * bd, 0.98 * bd);
+  }
+  // Group 2: Slanted-wall low-arch niche lights (independent!)
+  if (lightRefs.nicheLightMat) {
+    lightRefs.nicheLightMat.color.setRGB(1.4 * nl, 1.25 * nl, 1.05 * nl);
+  }
+
+  // Group 2: Big ceiling troffers (3 staggered rows) + overhead interior key shadow light
+  interiorKeyLight.intensity = 0.65 * tr;
+  interiorKeyLight.visible = tr > 0.02;
+  if (lightRefs.trofferMat) {
+    lightRefs.trofferMat.color.setRGB(2.05 * tr, 2.25 * tr, 2.15 * tr);
+  }
+
+  // Group 3: Alcove suspended fluorescent tubes + anodized silver-white aluminum bounce
+  if (lightRefs.flTubeMat) {
+    lightRefs.flTubeMat.color.setRGB(2.05 * fl, 2.25 * fl, 2.20 * fl);
+  }
+  if (lightRefs.aluminumMat) {
+    const alumBounce = 0.08 + 0.92 * Math.max(fl, tr * 0.65, st * 0.55, day * 0.55);
+    lightRefs.aluminumMat.emissive.setRGB(0.22 * alumBounce, 0.24 * alumBounce, 0.26 * alumBounce);
+    lightRefs.aluminumMat.envMapIntensity = 0.45 + 1.05 * alumBounce;
+  }
+
+  // Group 4: Staircase lights ONLY
+  for (const pl of lightRefs.stairLights) {
+    pl.intensity = pl.userData.baseIntensity * st;
+  }
+
+  // Group 5: Back glazed doors & 4x3 gridded window (+X end wall — frosted reflective architectural glass!)
+  if (lightRefs.doorGlassMat) {
+    lightRefs.doorGlassMat.emissive.setRGB(1.45 * bd, 1.18 * bd, 0.82 * bd);
+  }
+
+  // Group 7: Ramp entrance uplights (warm-white fixture core + soft halo + tall cool-cyan curved wall shafts)
   if (lightRefs.uplightMat) {
-    lightRefs.uplightMat.color.setRGB(1.8 * r, 2.2 * r, 2.5 * r);
+    lightRefs.uplightMat.color.setRGB(2.6 * rp, 2.45 * rp, 2.15 * rp);
   }
   if (lightRefs.uplightSpriteMat) {
-    lightRefs.uplightSpriteMat.opacity = Math.min(1.0, 0.85 * r);
+    lightRefs.uplightSpriteMat.opacity = Math.min(1.0, 0.92 * rp);
   }
   if (lightRefs.steelMat) {
-    lightRefs.steelMat.lightMapIntensity = 2.85 * r;
-  }
-
-  // 3. Staircase & alcove lights (warm stairwell lights + glass-door/stairwell glow)
-  if (lightRefs.doorGlassMat) {
-    lightRefs.doorGlassMat.color.setRGB(1.55 * (0.4 + 0.6 * s), 1.24 * (0.4 + 0.6 * s), 0.84 * (0.4 + 0.6 * s));
-  }
-  for (const pl of lightRefs.stairLights) {
-    pl.intensity = pl.userData.baseIntensity * s;
+    lightRefs.steelMat.lightMapIntensity = 2.65 * rp;
   }
 
   if (planarReflector) {
@@ -489,9 +611,14 @@ envFolder.add(timePresets, 'Night').name('🌙 Malibu Night (22:00)');
 envFolder.open();
 
 const lightingFolder = gui.addFolder('Lighting');
-lightingFolder.add(lightingParams, 'ceilingStrength', 0, 2.5, 0.05).name('Ceiling Lights').onChange(applyLightingParams);
-lightingFolder.add(lightingParams, 'rampStrength', 0, 2.5, 0.05).name('Ramp Uplights').onChange(applyLightingParams);
-lightingFolder.add(lightingParams, 'stairStrength', 0, 2.5, 0.05).name('Staircase Lights').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'downlightsWin', 0, 2.5, 0.05).name('Window Downlights').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'downlightsOpp', 0, 2.5, 0.05).name('Wall Downlights').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'nicheLights', 0, 2.5, 0.05).name('Niche Lights').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'troffers', 0, 2.5, 0.05).name('Ceiling Troffers').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'alcoveTubes', 0, 2.5, 0.05).name('Fluorescent Tubes').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'stairLights', 0, 2.5, 0.05).name('Staircase Lights').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'backDoorLights', 0, 2.5, 0.05).name('Back Door Lights').onChange(applyLightingParams);
+lightingFolder.add(lightingParams, 'rampUplights', 0, 2.5, 0.05).name('Ramp Uplights').onChange(applyLightingParams);
 lightingFolder.open();
 
 if (urlParams.get('hud') === '0') {
@@ -505,11 +632,12 @@ function setProgress(pct) {
 async function initScene() {
   setProgress(15);
 
-  const [gltf, envTex, lmShell, lmFloor] = await Promise.all([
-    gltfLoader.loadAsync('/assets/garage.glb').then((res) => { setProgress(40); return res; }),
-    rgbeLoader.loadAsync('/assets/env_garage.hdr').then((res) => { setProgress(62); return res; }),
-    rgbeLoader.loadAsync('/assets/lm_shell.hdr').then((res) => { setProgress(82); return res; }),
-    rgbeLoader.loadAsync('/assets/lm_floor.hdr').then((res) => { setProgress(95); return res; }),
+  const [gltf, envTex, lmShell, lmShellDL, lmFloor] = await Promise.all([
+    gltfLoader.loadAsync('/assets/garage.glb').then((res) => { setProgress(35); return res; }),
+    rgbeLoader.loadAsync('/assets/env_garage.hdr').then((res) => { setProgress(55); return res; }),
+    rgbeLoader.loadAsync('/assets/lm_shell.hdr').then((res) => { setProgress(75); return res; }),
+    rgbeLoader.loadAsync('/assets/lm_shell_dl.hdr').then((res) => { setProgress(88); return res; }),
+    rgbeLoader.loadAsync('/assets/lm_floor.hdr').then((res) => { setProgress(96); return res; }),
   ]);
 
   // Configure 360 HDR PMREM environment for metallic/glossy surfaces and future cars
@@ -520,7 +648,7 @@ async function initScene() {
   envTex.dispose();
 
   // Configure Cycles baked HDR irradiance lightmaps (use uv1 = TEXCOORD_1, flipY = false for glTF)
-  for (const lm of [lmShell, lmFloor]) {
+  for (const lm of [lmShell, lmShellDL, lmFloor]) {
     lm.flipY = false;
     lm.channel = 1;
     lm.minFilter = THREE.LinearFilter;
@@ -528,6 +656,7 @@ async function initScene() {
     lm.generateMipmaps = false;
     lm.needsUpdate = true;
   }
+  dlLightMapUniforms.uDownlightMap.value = lmShellDL;
 
   // Upgrade every mesh/material in garage.glb to ultra-realistic PBR + Cycles lightmaps
   gltf.scene.traverse((obj) => {
@@ -602,6 +731,7 @@ async function initScene() {
       });
       obj.castShadow = true;
       obj.receiveShadow = true;
+      if (hasUV1) attachDownlightLayer(obj.material);
       if (matName === 'concrete') lightRefs.concreteMat = obj.material;
       else lightRefs.pilasterMat = obj.material;
       return;
@@ -624,6 +754,7 @@ async function initScene() {
       });
       obj.castShadow = true;
       obj.receiveShadow = true;
+      if (hasUV1) attachDownlightLayer(obj.material);
       lightRefs.ceilingMat = obj.material;
       return;
     }
@@ -650,16 +781,16 @@ async function initScene() {
     if (matName === 'steel') {
       obj.material = new THREE.MeshStandardMaterial({
         name: 'steel_pbr',
-        color: new THREE.Color(0xcfd8e2),
+        color: new THREE.Color(0xa6b2bc),
         map: steelTex.map,
         roughnessMap: steelTex.roughnessMap,
         normalMap: steelTex.normalMap,
-        normalScale: new THREE.Vector2(0.14, 0.14),
-        roughness: 0.78,
-        metalness: 0.28,
-        envMapIntensity: 0.18,
+        normalScale: new THREE.Vector2(0.04, 0.04),
+        roughness: 0.72,
+        metalness: 0.22,
+        envMapIntensity: 0.14,
         lightMap: hasUV1 ? lmShell : null,
-        lightMapIntensity: 2.85,
+        lightMapIntensity: 2.65,
       });
       obj.castShadow = true;
       obj.receiveShadow = true;
@@ -698,46 +829,62 @@ async function initScene() {
     }
 
     if (matName === 'aluminum') {
+      // Real CC0 brushed silver-white anodized aluminum PBR texture (ambientCG Metal009)
       obj.material = new THREE.MeshStandardMaterial({
         name: 'aluminum_pbr',
-        color: new THREE.Color(0xc4cbd4),
-        roughness: 0.32,
-        metalness: 0.82,
-        envMapIntensity: 0.85,
+        color: new THREE.Color(0xf4f8fc),
+        emissive: new THREE.Color(0x3a4045),
+        map: aluminumTex.map,
+        roughnessMap: aluminumTex.roughnessMap,
+        normalMap: aluminumTex.normalMap,
+        normalScale: new THREE.Vector2(0.28, 0.28),
+        roughness: 0.92,
+        metalness: 0.40,
+        envMapIntensity: 1.45,
         shadowSide: THREE.DoubleSide,
       });
       obj.castShadow = true;
       obj.receiveShadow = true;
+      lightRefs.aluminumMat = obj.material;
       return;
     }
 
     if (matName === 'stair_glass') {
+      // Crystal-clear architectural plate glass (premultipliedAlpha eliminates milky diffuse fog while keeping crisp Fresnel reflections!)
       obj.material = new THREE.MeshPhysicalMaterial({
         name: 'stair_glass_pbr',
-        color: new THREE.Color(0xdff2ff),
+        color: new THREE.Color(0x0a1414),
         transparent: true,
-        opacity: 0.14,
-        roughness: 0.08,
-        metalness: 0.1,
-        reflectivity: 0.9,
-        envMapIntensity: 1.2,
+        premultipliedAlpha: true,
+        opacity: 0.05,
+        roughness: 0.02,
+        metalness: 0.0,
+        ior: 1.52,
+        reflectivity: 1.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        envMapIntensity: 2.2,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       return;
     }
 
-    // Transparent reflective architectural window glass (shows Malibu ocean/mountains/night lights + reflects interior HDR troffers!)
+    // Transparent reflective architectural window glass (shows Malibu ocean/mountains + crisp Fresnel interior reflections!)
     if (matName === 'daylight') {
       obj.material = new THREE.MeshPhysicalMaterial({
         name: 'window_glass_pbr',
         color: new THREE.Color(0x0b121c),
         transparent: true,
-        opacity: 0.16,
-        roughness: 0.04,
-        metalness: 0.08,
+        premultipliedAlpha: true,
+        opacity: 0.07,
+        roughness: 0.02,
+        metalness: 0.0,
+        ior: 1.52,
         reflectivity: 1.0,
-        envMapIntensity: 1.8,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        envMapIntensity: 2.2,
         depthWrite: false,
       });
       obj.castShadow = false;
@@ -768,13 +915,25 @@ async function initScene() {
       return;
     }
 
-    if (matName === 'downlight') {
+    if (matName === 'fl_tube') {
       obj.material = new THREE.MeshBasicMaterial({
-        name: 'downlight_emit',
+        name: 'fl_tube_emit',
+        color: new THREE.Color(2.05, 2.25, 2.20),
+        toneMapped: true,
+      });
+      lightRefs.flTubeMat = obj.material;
+      return;
+    }
+
+    if (matName === 'downlight' || matName === 'downlight_win' || matName === 'downlight_opp') {
+      obj.material = new THREE.MeshBasicMaterial({
+        name: `${matName}_emit`,
         color: new THREE.Color(2.6, 1.75, 0.98),
         toneMapped: true,
       });
-      lightRefs.downlightMat = obj.material;
+      if (matName === 'downlight_win') lightRefs.downlightWinMat = obj.material;
+      else if (matName === 'downlight_opp') lightRefs.downlightOppMat = obj.material;
+      else lightRefs.downlightMat = obj.material;
       return;
     }
 
@@ -805,9 +964,10 @@ async function initScene() {
       glowCanvas.width = glowCanvas.height = 64;
       const gctx = glowCanvas.getContext('2d');
       const grad = gctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-      grad.addColorStop(0.0, 'rgba(235, 248, 255, 1.0)');
-      grad.addColorStop(0.35, 'rgba(180, 225, 255, 0.65)');
-      grad.addColorStop(1.0, 'rgba(120, 195, 255, 0.0)');
+      grad.addColorStop(0.0, 'rgba(255, 250, 232, 1.0)');
+      grad.addColorStop(0.32, 'rgba(235, 242, 245, 0.72)');
+      grad.addColorStop(0.68, 'rgba(175, 215, 232, 0.24)');
+      grad.addColorStop(1.0, 'rgba(140, 195, 225, 0.0)');
       gctx.fillStyle = grad;
       gctx.fillRect(0, 0, 64, 64);
       const glowTex = new THREE.CanvasTexture(glowCanvas);
@@ -842,17 +1002,26 @@ async function initScene() {
       for (const p of seen) {
         const sp = new THREE.Sprite(spriteMat);
         sp.position.copy(p);
-        sp.scale.set(0.18, 0.14, 1.0);
+        sp.scale.set(0.22, 0.18, 1.0);
         scene.add(sp);
       }
       return;
     }
 
     if (matName === 'doorglass') {
-      obj.material = new THREE.MeshBasicMaterial({
-        name: 'doorglass_emit',
-        color: new THREE.Color(1.55, 1.24, 0.84),
-        toneMapped: true,
+      // Frosted architectural glass with glossy clearcoat outer face & interior HDR reflections (never looks like flat paper!)
+      obj.material = new THREE.MeshPhysicalMaterial({
+        name: 'doorglass_pbr',
+        color: new THREE.Color(0x181c22),
+        emissive: new THREE.Color(1.45, 1.18, 0.82),
+        emissiveIntensity: 1.0,
+        roughness: 0.16,
+        metalness: 0.05,
+        ior: 1.52,
+        reflectivity: 1.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        envMapIntensity: 1.8,
       });
       lightRefs.doorGlassMat = obj.material;
       return;

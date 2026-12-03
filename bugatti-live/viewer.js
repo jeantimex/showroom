@@ -22,6 +22,12 @@ const shots = {
   rear: [[-3,1.5,-22],[3.67,.84,-14],47],
   top: [[-1.7,4,-7.9],[3.67,.74,-13.45],37]
 };
+const cabinShots = {
+  driver: [[4.23,1.43,-13.78],[4.20,1.12,-12.32],18],
+  passenger: [[2.99,1.42,-13.77],[4.05,1.00,-12.78],19],
+  console: [[3.95,1.43,-13.53],[3.67,.80,-12.98],23],
+  seats: [[3.62,1.37,-12.86],[3.98,1.03,-14.12],17]
+};
 
 async function start() {
   const renderer = new T.WebGLRenderer({canvas:stage, antialias:false, powerPreference:'high-performance'});
@@ -39,6 +45,8 @@ async function start() {
   controls.minDistance=4.25;
   controls.maxDistance=24;
   let lens=70,dirty=true,settingView=false;
+  let inCabin=false;
+  const windowOpacities=new Map();
   let display;
   const gl=renderer.getContext();
   const maxBufferSize=Math.min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
@@ -51,20 +59,38 @@ async function start() {
     camera.aspect=w/h;
     const framing=camera.aspect<.8?1.22:1;
     camera.fov=T.MathUtils.radToDeg(2*Math.atan(18/lens/Math.min(camera.aspect*framing,16/9)));
+    if(inCabin) camera.fov=Math.min(camera.fov,82);
     camera.updateProjectionMatrix();
     dirty=true;
   }
   function setShot(name){
     settingView=true;
-    const [eye,focus,mm]=shots[name];
+    const [eye,focus,mm]=cabinShots[name] ?? shots[name];
     // Flush inertial deltas before restoring an exact saved composition.
     controls.enableDamping=false; controls.update(); controls.enableDamping=true;
+    inCabin=Object.hasOwn(cabinShots,name);
     lens=mm; controls.minPolarAngle=0; controls.maxPolarAngle=Math.PI;
-    camera.position.copy(vec(eye)); controls.target.copy(vec(focus));
+    controls.minDistance=inCabin ? .001 : 4.25;
+    controls.maxDistance=inCabin ? .001 : 24;
+    controls.enableZoom=!inCabin;
+    controls.rotateSpeed=inCabin ? .34 : .65;
+    camera.near=inCabin ? .015 : .045;
+    for(const [material,opacity] of windowOpacities) material.opacity=inCabin ? .12 : opacity;
+    if(inCabin) {
+      // Rotate around the occupant's eye. A millimetre orbit keeps OrbitControls
+      // responsive without moving the camera through the upholstery.
+      controls.target.copy(vec(eye));
+      camera.position.subVectors(vec(eye),vec(focus)).setLength(.001).add(controls.target);
+    } else {
+      camera.position.copy(vec(eye)); controls.target.copy(vec(focus));
+    }
+    const hint=inCabin?'拖动环视车内':'拖动环绕 · 滚动缩放';
+    document.querySelector('.gesture').textContent=hint;
+    stage.setAttribute('aria-label','Bugatti Chiron 实时三维展厅，'+hint);
     controls.update(); resize(); view.value=name;
     settingView=false;
   }
-  controls.addEventListener('change',()=>{ dirty=true; if(!settingView) view.value='custom'; });
+  controls.addEventListener('change',()=>{ dirty=true; if(!settingView&&!inCabin) view.value='custom'; });
   stage.addEventListener('keydown',event=>{
     if(event.key==='Home'){event.preventDefault();setShot('hero');return;}
     const offset=new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
@@ -126,6 +152,9 @@ async function start() {
   halo.scale.setScalar(1.7);
   scene.add(halo);
   const floor=await finishMaterials(gltf.scene,asset);
+  gltf.scene.traverse(object=>{
+    if(object.material?.name==='Window') windowOpacities.set(object.material,object.material.opacity);
+  });
   const wet=floor?createWetFloor(floor):null;
   resize();
   status.textContent='正在准备实时材质…';
@@ -136,8 +165,8 @@ async function start() {
   const roomMax = new T.Vector3(23.1,4.15,26.5);
   function draw(){
     const radius=camera.position.distanceTo(controls.target);
-    controls.minPolarAngle=Math.acos(T.MathUtils.clamp((4.05-controls.target.y)/radius,-1,1));
-    controls.maxPolarAngle=Math.acos(T.MathUtils.clamp((.15-controls.target.y)/radius,-1,1));
+    controls.minPolarAngle=inCabin ? .12 : Math.acos(T.MathUtils.clamp((4.05-controls.target.y)/radius,-1,1));
+    controls.maxPolarAngle=inCabin?Math.PI-.12:Math.acos(T.MathUtils.clamp((.15-controls.target.y)/radius,-1,1));
     controls.update();
     if(!dirty)return;
     dirty=false;
@@ -155,9 +184,9 @@ async function start() {
     renderCamera.updateMatrixWorld();
     renderer.info.reset();
     wet?.update(renderer,scene,renderCamera);
-    display.draw(scene,renderCamera);
+    display.draw(scene,renderCamera,inCabin ? 1.8 : 1);
   }
-  view.onchange=()=>{if(shots[view.value]) setShot(view.value);};
+  view.onchange=()=>{if(cabinShots[view.value] || shots[view.value]) setShot(view.value);};
   reset.onclick=()=>setShot('hero');
   view.disabled=reset.disabled=false;
   renderer.setAnimationLoop(draw);

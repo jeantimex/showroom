@@ -23,13 +23,13 @@ export async function createDisplay(renderer, assetURL) {
   antialias.areaTexture.needsUpdate = antialias.searchTexture.needsUpdate = true;
   const pass = new FullScreenQuad(new T.ShaderMaterial({
     glslVersion: T.GLSL3, depthTest: false, depthWrite: false,
-    uniforms: { frame: {value: target.texture}, filmic: {value: lut} },
+    uniforms: { frame: {value: target.texture}, filmic: {value: lut}, exposure: {value: 1} },
     vertexShader: 'out vec2 uvScreen; void main(){ uvScreen=uv; gl_Position=vec4(position.xy,0.,1.); }',
     fragmentShader: `precision highp sampler3D;
-      uniform sampler2D frame; uniform sampler3D filmic;
+      uniform sampler2D frame; uniform sampler3D filmic; uniform float exposure;
       in vec2 uvScreen; out vec4 result;
       void main() {
-        vec3 hdr = max(texture(frame, uvScreen).rgb, vec3(0.0));
+        vec3 hdr = max(texture(frame, uvScreen).rgb * exposure, vec3(0.0));
         vec3 index = clamp(log(1.0 + hdr * 256.0) / log(65537.0), 0.0, 1.0);
         result = vec4(texture(filmic, (index * 47.0 + 0.5) / 48.0).rgb, 1.0);
       }`
@@ -40,7 +40,8 @@ export async function createDisplay(renderer, assetURL) {
       filmicFrame.setSize(w, h);
       antialias.setSize(w, h);
     },
-    draw(scene, camera) {
+    draw(scene, camera, exposure = 1) {
+      pass.material.uniforms.exposure.value = exposure;
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
       renderer.setRenderTarget(filmicFrame);

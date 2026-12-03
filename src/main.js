@@ -197,7 +197,7 @@ const CAR_BAYS = Array.from({ length: 6 }, (_, idx) => ({
   rotationY: -Math.PI * 0.25,
 }));
 
-// Expose clean API for adding car models later
+// Expose clean API for adding car models later (automatically enables crisp shadows on added models)
 window.showroom = {
   scene,
   camera,
@@ -206,6 +206,16 @@ window.showroom = {
   CAR_BAYS,
   transitionToPreset,
   requestRender: () => requestRender(),
+  updateShadows: () => {
+    carsGroup.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+    renderer.shadowMap.needsUpdate = true;
+    requestRender();
+  },
 };
 
 // Procedural architectural PBR textures (monumental ~3.2m x 2.9m precast concrete slabs with reveal seams, matching Iron Man 1)
@@ -275,21 +285,38 @@ scene.add(malibuVista.mesh);
 const sunbeams = createSunbeamShafts();
 scene.add(sunbeams.group);
 
-// Real-time directional sunlight streaming through the 5 double-pane windows (casts crisp floor/car shadows)
+// Real-time directional sunlight streaming through the 5 double-pane windows (4096x4096 crisp shadows, updated on-demand only!)
 const sunLight = new THREE.DirectionalLight(0xfff4e2, 4.2);
 sunLight.position.set(-8.5, 13.5, -24.0);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(4096, 4096);
 sunLight.shadow.camera.left = -20;
 sunLight.shadow.camera.right = 20;
-sunLight.shadow.camera.top = 14;
-sunLight.shadow.camera.bottom = -14;
+sunLight.shadow.camera.top = 18;
+sunLight.shadow.camera.bottom = -18;
 sunLight.shadow.camera.near = 4;
-sunLight.shadow.camera.far = 65;
-sunLight.shadow.bias = -0.0004;
-sunLight.shadow.normalBias = 0.03;
+sunLight.shadow.camera.far = 70;
+sunLight.shadow.bias = -0.0003;
+sunLight.shadow.normalBias = 0.025;
 scene.add(sunLight);
 scene.add(sunLight.target);
+
+// Subtle overhead interior shadow-casting key light (gives slanted columns, stairs & future cars grounded shadows day & night)
+const interiorKeyLight = new THREE.DirectionalLight(0xf6f8ff, 0.9);
+interiorKeyLight.position.set(1.5, 5.5, -1.0);
+interiorKeyLight.target.position.set(0.0, 0.0, 4.0);
+interiorKeyLight.castShadow = true;
+interiorKeyLight.shadow.mapSize.set(2048, 2048);
+interiorKeyLight.shadow.camera.left = -18;
+interiorKeyLight.shadow.camera.right = 18;
+interiorKeyLight.shadow.camera.top = 16;
+interiorKeyLight.shadow.camera.bottom = -16;
+interiorKeyLight.shadow.camera.near = 0.5;
+interiorKeyLight.shadow.camera.far = 26;
+interiorKeyLight.shadow.bias = -0.0005;
+interiorKeyLight.shadow.normalBias = 0.03;
+scene.add(interiorKeyLight);
+scene.add(interiorKeyLight.target);
 
 // Material & dynamic light references for lil-gui Lighting & Time controls
 const lightRefs = {
@@ -338,7 +365,7 @@ function applyLightingParams() {
 
   // Compute physical sun arc across the Malibu sky (6:00 sunrise -> 12:30 noon -> 19:00 sunset)
   const dayProgress = (h - 6.0) / 13.0; // 0 at 6:00, 0.5 at 12:30, 1.0 at 19:00
-  const rawSin = (h >= 5.2 && h <= 19.8) ? Math.sin(THREE.MathUtils.clamp(dayProgress, -0.06, 1.06) * Math.PI) : -0.25;
+  const rawSin = (h >= 5.2 && h <= 19.8) ? Math.sin(THREE.MathUtils.clamp(dayProgress, -0.06, 1.06) * Math.PI) : -0.65;
   const tod = THREE.MathUtils.clamp((rawSin + 0.12) / 1.02, 0.0, 1.0);
 
   const day = THREE.MathUtils.smoothstep(tod, 0.30, 0.80);
@@ -349,8 +376,8 @@ function applyLightingParams() {
   const sunAmt = Math.min(1.0, day + sunset * 0.85);
 
   // 0. Malibu vista, streaming directional sunlight, shadows, reflective window glass & sunbeams
-  // Allow true physical sun elevation down to -0.06 for Bruneton twilight/blue-hour scattering
-  const sunElev = THREE.MathUtils.clamp(rawSin * 0.60, -0.08, 0.60);
+  // Let sun elevation drop all the way to -0.45 at night so Bruneton atmosphere goes completely pitch-black after twilight!
+  const sunElev = THREE.MathUtils.clamp(rawSin * 0.60, -0.45, 0.60);
   const sunAz = THREE.MathUtils.clamp((h - 12.5) / 6.5, -1.0, 1.0) * 0.65; // sweeps East -> West across windows
   const sunDir = new THREE.Vector3(-Math.sin(sunAz), sunElev, -Math.cos(sunAz)).normalize();
   malibuVista.uniforms.uDayFactor.value = tod;
@@ -407,6 +434,8 @@ function applyLightingParams() {
   }
 
   // 1. Ceiling wall-washer lights + upper fascia semicircular niche lights (all 15 cones are baked identically in Cycles)
+  interiorKeyLight.intensity = 0.9 * c;
+  interiorKeyLight.visible = c > 0.02;
   if (lightRefs.downlightMat) {
     lightRefs.downlightMat.color.setRGB(2.6 * c, 1.75 * c, 0.98 * c);
   }
@@ -632,6 +661,8 @@ async function initScene() {
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 2.85,
       });
+      obj.castShadow = true;
+      obj.receiveShadow = true;
       lightRefs.steelMat = obj.material;
       return;
     }
@@ -645,7 +676,10 @@ async function initScene() {
         envMapIntensity: 0.55,
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 0.9,
+        shadowSide: THREE.DoubleSide,
       });
+      obj.castShadow = true;
+      obj.receiveShadow = true;
       return;
     }
 
@@ -656,6 +690,7 @@ async function initScene() {
         roughness: 0.34,
         metalness: 0.78,
         envMapIntensity: 0.7,
+        shadowSide: THREE.DoubleSide,
       });
       obj.castShadow = true;
       obj.receiveShadow = true;
@@ -669,7 +704,10 @@ async function initScene() {
         roughness: 0.32,
         metalness: 0.82,
         envMapIntensity: 0.85,
+        shadowSide: THREE.DoubleSide,
       });
+      obj.castShadow = true;
+      obj.receiveShadow = true;
       return;
     }
 
@@ -827,13 +865,19 @@ async function initScene() {
 
   scene.add(gltf.scene);
 
-  // Real-time warm stairwell shaft light only (alcove ceiling is lit cleanly by baked fluorescent tubes, zero extra ceiling glare dots)
+  // Real-time shadow-casting warm stairwell shaft light (casts crisp shadows of floating steps, handrail & mullions!)
   const stairLightConfigs = [
-    { pos: [7.1, 3.7, 13.8], color: 0xffce88, intensity: 22, distance: 12 },
+    { pos: [7.1, 3.7, 13.8], color: 0xffce88, intensity: 22, distance: 14 },
   ];
   for (const cfg of stairLightConfigs) {
     const pl = new THREE.PointLight(cfg.color, cfg.intensity, cfg.distance, 1.8);
     pl.position.set(...cfg.pos);
+    pl.castShadow = true;
+    pl.shadow.mapSize.set(1024, 1024);
+    pl.shadow.camera.near = 0.2;
+    pl.shadow.camera.far = 14;
+    pl.shadow.bias = -0.0012;
+    pl.shadow.normalBias = 0.035;
     pl.userData.baseIntensity = cfg.intensity;
     scene.add(pl);
     lightRefs.stairLights.push(pl);

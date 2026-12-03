@@ -209,17 +209,26 @@ export function createMalibuVista() {
         sumM += d.y * atten;
       }
 
-      // Physical solar irradiance scaled for our ACES Filmic exposure (plus subtle multi-scattering floor)
+      // Physical solar irradiance + multi-scattering blue fill (eliminates single-scattering yellow-green horizon tint)
       float sunVis = smoothstep(-0.08, 0.04, sunDir.y);
       vec3 sky = (sumR * BETA_R * phaseR + sumM * BETA_M * phaseM) * 20.0;
-      // Add solar disc attenuated by real atmospheric transmittance (turns warm golden-orange near horizon!)
+      // Approximate 2nd-order Rayleigh multi-scattering (pure sky blue fill that Bruneton's LUT adds at low sun)
+      vec3 msBlue = vec3(0.16, 0.36, 0.78) * smoothstep(-0.04, 0.28, sunDir.y) * 0.28;
+      sky += msBlue;
+      // Physical clear-sky constraint: real skies are blue (B>G>R) or warm golden (R>G>B), never green-peaked!
+      float maxRB = max(sky.r, sky.b);
+      float minRB = min(sky.r, sky.b);
+      sky.g = min(sky.g, mix(minRB, maxRB, 0.76));
+
+      // Add solar disc attenuated by real atmospheric transmittance (warm golden-orange near horizon)
       vec3 discTrans = sunTransmittance(ro, sunDir);
+      discTrans.g = min(discTrans.g, mix(min(discTrans.r, discTrans.b), max(discTrans.r, discTrans.b), 0.72));
       sky += discTrans * getSun(dir, sunDir) * 0.09 * sunVis;
 
-      // Deep physical night sky floor (moonlight + starlight)
+      // Pitch-black midnight floor (realistic when viewed from a brightly lit indoor garage)
       float el = max(dir.y, 0.0);
-      vec3 nightSky = mix(vec3(0.022, 0.034, 0.062), vec3(0.006, 0.011, 0.024), pow(clamp(el * 2.5, 0.0, 1.0), 0.65));
-      return sky + nightSky * (0.25 + 0.75 * night);
+      vec3 nightSky = mix(vec3(0.0025, 0.0035, 0.0065), vec3(0.0006, 0.0010, 0.0022), pow(clamp(el * 2.5, 0.0, 1.0), 0.65));
+      return sky + nightSky * (0.2 + 0.8 * night);
     }
 
     void main() {
@@ -272,7 +281,7 @@ export function createMalibuVista() {
         vec3 scatterCol =
           vec3(0.018, 0.078, 0.14) * day +
           vec3(0.024, 0.038, 0.062) * sunset +
-          vec3(0.004, 0.010, 0.020) * night;
+          vec3(0.0005, 0.0012, 0.0025) * night;
         vec3 scattering = scatterCol * (0.25 + (waterHitPos.y + WATER_DEPTH) / WATER_DEPTH);
 
         // Physically attenuated MdXyzX sun reflection on wave crests
@@ -292,12 +301,12 @@ export function createMalibuVista() {
       float mNear = horizonY + (0.006 + 0.042 * fbm1D(az * 6.2 + 7.9)) * clamp(headlandMask, 0.0, 1.0);
 
       if (el < mFar && el >= horizonY - 0.002) {
-        vec3 mCol = mix(vec3(0.014, 0.020, 0.030), vec3(0.28, 0.34, 0.42), day) * (1.0 - sunset * 0.4);
+        vec3 mCol = mix(vec3(0.0015, 0.0020, 0.0032), vec3(0.28, 0.34, 0.42), day) * (1.0 - sunset * 0.4);
         col = mix(mCol, sky, 0.48 * day + 0.35 * sunset);
       }
 
       if (el < mNear && el >= horizonY - 0.004) {
-        vec3 mCol = mix(vec3(0.008, 0.012, 0.018), vec3(0.16, 0.20, 0.24), day) * (1.0 - sunset * 0.4);
+        vec3 mCol = mix(vec3(0.0008, 0.0012, 0.0020), vec3(0.16, 0.20, 0.24), day) * (1.0 - sunset * 0.4);
         col = mix(mCol, sky, 0.22 * day + 0.16 * sunset);
       }
 

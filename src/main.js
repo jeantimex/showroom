@@ -28,9 +28,9 @@ const loaderFill = document.getElementById('loader-fill');
 // Renderer
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
-  powerPreference: 'high-performance',
+  powerPreference: 'default',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -118,6 +118,7 @@ function applyPresetImmediate(idx) {
   camera.updateProjectionMatrix();
   controls.target.copy(p.target);
   controls.update();
+  requestRender();
 }
 
 function transitionToPreset(idx) {
@@ -131,21 +132,25 @@ function transitionToPreset(idx) {
   camLerp.endPos.copy(p.pos);
   camLerp.endTarget.copy(p.target);
   camLerp.endFov = p.fov;
+  requestRender();
 }
 
 const urlParams = new URLSearchParams(window.location.search);
 const initCam = Math.max(0, Math.min(CAMERA_PRESETS.length - 1, Number(urlParams.get('cam') ?? 0) || 0));
-applyPresetImmediate(initCam);
 
-// Cancel transition when user interacts manually
+// Cancel transition when user interacts manually & wake render loop on interaction
 controls.addEventListener('start', () => {
   camLerp.active = false;
+  requestRender();
+});
+controls.addEventListener('change', () => {
+  if (!isRendering) requestRender();
 });
 
 // Post-processing (HDR EffectComposer + subtle cinematic Bloom + ACES OutputPass)
 const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
   type: THREE.HalfFloatType,
-  samples: 4,
+  samples: 2,
 });
 const composer = new EffectComposer(renderer, renderTarget);
 const renderPass = new RenderPass(scene, camera);
@@ -182,6 +187,7 @@ window.showroom = {
   carsGroup,
   CAR_BAYS,
   transitionToPreset,
+  requestRender: () => requestRender(),
 };
 
 // Procedural architectural PBR textures (smooth monolithic cast concrete, no grid seams or tie holes)
@@ -226,6 +232,7 @@ const lightRefs = {
   rampRoadMat: null,
   trofferMat: null,
   downlightMat: null,
+  nicheLightMat: null,
   uplightMat: null,
   doorGlassMat: null,
   stairLights: [],
@@ -243,9 +250,12 @@ function applyLightingParams() {
   const r = lightingParams.rampStrength;
   const s = lightingParams.stairStrength;
 
-  // 1. Ceiling wall-washer lights (tucked close to the walls — washes the concrete walls, NOT the whole room!)
+  // 1. Ceiling wall-washer lights + upper fascia semicircular niche lights
   if (lightRefs.downlightMat) {
     lightRefs.downlightMat.color.setRGB(2.6 * c, 1.75 * c, 0.98 * c);
+  }
+  if (lightRefs.nicheLightMat) {
+    lightRefs.nicheLightMat.color.setRGB(2.6 * c, 2.45 * c, 2.15 * c);
   }
   for (const wl of lightRefs.wallWasherLights) {
     wl.intensity = wl.userData.baseIntensity * c;
@@ -269,6 +279,8 @@ function applyLightingParams() {
   for (const pl of lightRefs.stairLights) {
     pl.intensity = pl.userData.baseIntensity * s;
   }
+
+  requestRender();
 }
 
 // Setup lil-gui with Lighting folder
@@ -343,7 +355,7 @@ async function initScene() {
       obj.material = floorMat;
       lightRefs.floorMat = floorMat;
       planarReflector = attachPlanarReflection(obj, floorMat, {
-        resolution: 512,
+        resolution: 384,
         strength: 0.62,
       });
 
@@ -464,6 +476,33 @@ async function initScene() {
       return;
     }
 
+    if (matName === 'aluminum') {
+      obj.material = new THREE.MeshStandardMaterial({
+        name: 'aluminum_pbr',
+        color: new THREE.Color(0xc4cbd4),
+        roughness: 0.32,
+        metalness: 0.82,
+        envMapIntensity: 0.85,
+      });
+      return;
+    }
+
+    if (matName === 'stair_glass') {
+      obj.material = new THREE.MeshPhysicalMaterial({
+        name: 'stair_glass_pbr',
+        color: new THREE.Color(0xdff2ff),
+        transparent: true,
+        opacity: 0.14,
+        roughness: 0.08,
+        metalness: 0.1,
+        reflectivity: 0.9,
+        envMapIntensity: 1.2,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      return;
+    }
+
     // Emitters (HDR values above bloom threshold 1.15 for realistic film halation)
     if (matName === 'daylight') {
       obj.material = new THREE.MeshBasicMaterial({
@@ -503,6 +542,16 @@ async function initScene() {
       return;
     }
 
+    if (matName === 'niche_light') {
+      obj.material = new THREE.MeshBasicMaterial({
+        name: 'niche_light_emit',
+        color: new THREE.Color(2.6, 2.45, 2.15),
+        toneMapped: true,
+      });
+      lightRefs.nicheLightMat = obj.material;
+      return;
+    }
+
     if (matName === 'uplight') {
       obj.material = new THREE.MeshBasicMaterial({
         name: 'uplight_emit',
@@ -534,28 +583,24 @@ async function initScene() {
 
   scene.add(gltf.scene);
 
-  // Identical warm wall-washer PointLight at EVERY ONE of the 15 ceiling wall-washer fixtures
-  // (3 evenly spaced lights per bay x 5 bays) so every single light has identical color & intensity
+  // 5 bay-centered warm wall-washer PointLights (1 per window bay instead of 15 to cut per-pixel GPU shader cost)
   const wallTopZ = -(8.0 + Math.tan(THREE.MathUtils.degToRad(9)) * 4.55) + 0.42;
   const winW = 4.6, pilW = 0.7, nb = 5;
   const bayX0 = -(nb * winW + (nb - 1) * pilW) / 2;
   for (let k = 0; k < nb; k++) {
-    const u0 = bayX0 + k * (winW + pilW);
-    for (let j = 0; j < 3; j++) {
-      const wx = u0 + winW * (j + 0.5) / 3.0;
-      const wl = new THREE.PointLight(0xffbe76, 1.8, 2.8, 2.2);
-      wl.position.set(wx, 4.55, wallTopZ);
-      wl.userData.baseIntensity = 1.8;
-      scene.add(wl);
-      lightRefs.wallWasherLights.push(wl);
-    }
+    const wx = bayX0 + k * (winW + pilW) + winW * 0.5;
+    const wl = new THREE.PointLight(0xffbe76, 3.2, 5.2, 2.0);
+    wl.position.set(wx, 4.5, wallTopZ);
+    wl.userData.baseIntensity = 3.2;
+    scene.add(wl);
+    lightRefs.wallWasherLights.push(wl);
   }
 
-  // Real-time warm stairwell & alcove lights (Blender Y=-12.1 -> Three.js Z=+12.1)
+  // Real-time warm stairwell, alcove & kitchenette lights (Blender Y -> Three.js -Z)
   const stairLightConfigs = [
-    { pos: [7.8, 3.3, 12.1], color: 0xffd08c, intensity: 16, distance: 12 },
-    { pos: [10.6, 4.1, 12.1], color: 0xffc97a, intensity: 18, distance: 12 },
-    { pos: [8.5, 2.35, 9.6], color: 0xeaf6ff, intensity: 10, distance: 10 },
+    { pos: [7.1, 3.7, 14.8], color: 0xffce88, intensity: 24, distance: 12 },
+    { pos: [6.6, 2.35, 11.4], color: 0xeaf6ff, intensity: 12, distance: 11 },
+    { pos: [11.4, 2.35, 12.2], color: 0xffd49e, intensity: 14, distance: 12 },
   ];
   for (const cfg of stairLightConfigs) {
     const pl = new THREE.PointLight(cfg.color, cfg.intensity, cfg.distance, 1.8);
@@ -594,6 +639,14 @@ window.addEventListener('resize', () => {
   renderer.setSize(w, h);
   composer.setSize(w, h);
   bloomPass.resolution.set(w, h);
+  requestRender();
+});
+
+// Pause rendering when tab is hidden; redraw once when visible again
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    requestRender();
+  }
 });
 
 // Smoothly constrain OrbitControls inside the garage without fighting its spherical damping
@@ -611,7 +664,7 @@ function updateOrbitBounds() {
   // Inner room bounds (parallel \ \ walls: window wall leans outward to -Z, right wall has lower alcove)
   const maxZNeg = 7.35;
   const maxZPos = camera.position.y < 2.4
-    ? 12.6
+    ? (camera.position.x > 4.2 ? 12.4 : 13.8)
     : 7.3 - Math.tan(THREE.MathUtils.degToRad(9)) * Math.max(camera.position.y, controls.target.y);
   const minB = [-15.2, 0.35, -maxZNeg];
   const maxB = [15.2, 4.4, maxZPos];
@@ -629,11 +682,34 @@ function updateOrbitBounds() {
   controls.maxDistance = Math.max(controls.minDistance, tWall);
 }
 
+// On-demand render loop: renders at up to 60fps only while camera/GUI is active, 0% GPU when idle
 const clock = new THREE.Clock();
+const _prevCamPos = new THREE.Vector3();
+const _prevTarget = new THREE.Vector3();
+let rafId = null;
+let isRendering = false;
+let lastRenderTime = 0;
+const MIN_FRAME_MS = 1000 / 60;
 
-function animate() {
-  requestAnimationFrame(animate);
+function requestRender() {
+  if (document.hidden || rafId !== null) return;
+  rafId = requestAnimationFrame(renderFrame);
+}
+
+function renderFrame(now) {
+  rafId = null;
+  if (document.hidden) return;
+
+  if (now - lastRenderTime < MIN_FRAME_MS - 1) {
+    rafId = requestAnimationFrame(renderFrame);
+    return;
+  }
+  lastRenderTime = now;
+
+  isRendering = true;
   const dt = Math.min(clock.getDelta(), 0.05);
+  _prevCamPos.copy(camera.position);
+  _prevTarget.copy(controls.target);
 
   if (camLerp.active) {
     camLerp.t = Math.min(1, camLerp.t + dt * 1.45);
@@ -648,15 +724,26 @@ function animate() {
   }
 
   controls.update();
+  isRendering = false;
 
   if (planarReflector) {
     planarReflector.update(renderer, scene, camera);
   }
 
   composer.render();
+
+  // Keep animating only while preset transition or OrbitControls damping is still settling
+  const moved =
+    camera.position.distanceToSquared(_prevCamPos) > 1e-7 ||
+    controls.target.distanceToSquared(_prevTarget) > 1e-7;
+  if (camLerp.active || moved) {
+    requestRender();
+  }
 }
 
-initScene().catch((err) => {
-  console.error('Failed to initialize showroom:', err);
-});
-animate();
+applyPresetImmediate(initCam);
+initScene()
+  .then(() => requestRender())
+  .catch((err) => {
+    console.error('Failed to initialize showroom:', err);
+  });

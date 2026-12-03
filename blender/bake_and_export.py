@@ -190,7 +190,7 @@ scene.render.resolution_percentage = 100
 scene.cycles.samples = 48
 scene.render.image_settings.file_format = 'PNG'
 
-for cam_name in ('CamWindows', 'CamLength', 'CamSteel'):
+for cam_name in ('CamWindows', 'CamLength', 'CamSteel', 'CamStairs'):
     scene.camera = bpy.data.objects[cam_name]
     scene.render.filepath = os.path.join(PREVIEWS_DIR, f'{cam_name}.png')
     bpy.ops.render.render(write_still=True)

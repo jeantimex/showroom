@@ -56,10 +56,25 @@ M_plinth = mat('plinth', (0.05, 0.05, 0.05))
 M_ramp = mat('ramp_road', (0.06, 0.065, 0.07))
 M_steel = mat('steel', (0.55, 0.57, 0.60))
 M_frame = mat('frame', (0.02, 0.02, 0.022))
+M_alum = mat('aluminum', (0.62, 0.65, 0.68), rough=0.35)
+
+# Transparent in Cycles so baked light passes cleanly into the stairwell; upgraded to reflective glass in Three.js
+M_sglass = bpy.data.materials.new('stair_glass')
+try:
+    M_sglass.use_nodes = True
+except Exception:
+    pass
+_nt_sg = M_sglass.node_tree
+_nt_sg.nodes.clear()
+_out_sg = _nt_sg.nodes.new('ShaderNodeOutputMaterial')
+_tr_sg = _nt_sg.nodes.new('ShaderNodeBsdfTransparent')
+_tr_sg.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
+_nt_sg.links.new(_tr_sg.outputs[0], _out_sg.inputs[0])
 
 M_day = mat('daylight', emit=(0.90, 0.96, 1.0), strength=35.0)
 M_shade = mat('shade', emit=(1.0, 0.90, 0.74), strength=10.0)
-M_trof = mat('troffer', emit=(0.90, 1.0, 0.95), strength=10.0)
+M_trof = mat('troffer', emit=(0.92, 0.98, 1.0), strength=14.0)
+M_niche = mat('niche_light', emit=(1.0, 0.95, 0.86), strength=22.0)
 M_dl = mat('downlight', emit=(1.0, 0.74, 0.48), strength=2.0)
 M_up = mat('uplight', emit=(0.85, 0.95, 1.0), strength=2.0)
 M_door = mat('doorglass', emit=(1.0, 0.78, 0.48), strength=2.5)
@@ -162,6 +177,17 @@ def spot(name, loc, dirv, energy, color, size_deg, blend, radius=0.04):
     lights.append(ob)
 
 
+def area_light(name, loc, dirv, energy, color, sx, sy):
+    ld = bpy.data.lights.new(name, 'AREA')
+    ld.shape = 'RECTANGLE'
+    ld.size, ld.size_y = sx, sy
+    ld.energy, ld.color = energy, color
+    ob = bpy.data.objects.new(name, ld)
+    ob.location = loc
+    ob.rotation_euler = Vector(dirv).to_track_quat('-Z', 'Y').to_euler()
+    lights.append(ob)
+
+
 # ---------------------------------------------------------------- floor / ceiling / beams
 floor.poly([(-L2, -W2, 0), (L2, -W2, 0), (L2, W2, 0), (-L2, W2, 0)], M_floor, toward=ROOM_C)
 y_shift = T * H
@@ -196,17 +222,20 @@ for k in range(NB + 1):
     px_c = x0 + k * (WIN_W + PIL) - PIL * 0.5
     box(shell, PN, (px_c - 0.28, 0.0, -0.10), (px_c + 0.28, H, 0.0), M_conc, skip={(1, 0), (1, 1), (2, 1)})
 
-# ---------------------------------------------------------------- opposite wall (-Y) with arched niches + recessed lower alcove & staircase
-NN, NS, NR, NZ0, ND, SEG = 8, 3.6, 0.6, 3.2, 0.35, 16
+# ---------------------------------------------------------------- opposite wall (-Y) with arched niche lights + recessed alcove, staircase & kitchenette
+NN, NS, NR, NZ0, ND, SEG = 8, 3.6, 0.52, 3.92, 0.32, 16
 ALCOVE_H = 2.65
-ALCOVE_X0, ALCOVE_X1 = -11.5, 13.5
-ALCOVE_Y = -13.5
+ALCOVE_X0, ALCOVE_X1 = -11.5, 13.8
+Y_STAIR_FRONT = -13.2   # Flush plane for the left solid Wall + glass staircase front
+Y_WORKSHOP = -14.8      # Deeper workshop back wall (stepped inward behind the right glass side return)
+ST_X0, ST_X1 = 4.2, 9.0
+ST_Y0, ST_Y1 = -16.4, Y_STAIR_FRONT
 
 centers = [-(NN - 1) * NS / 2 + k * NS for k in range(NN)]
 us = sorted(set([-L2, ALCOVE_X0, ALCOVE_X1, L2] + [v for c in centers for v in (c - NR, c, c + NR)]))
 zs_s = [0, ALCOVE_H, NZ0, NZ0 + NR, H]
 
-# Holes: (1) arched niches in row j=2, (2) open recessed workshop alcove under the fascia in row j=0
+# Holes: (1) semicircular recessed lights in row j=2, (2) open recessed workshop/kitchenette alcove in row j=0
 holes = set()
 for i in range(len(us) - 1):
     um = (us[i] + us[i + 1]) * 0.5
@@ -218,77 +247,116 @@ for i in range(len(us) - 1):
 
 grid_wall(shell, PS, us, zs_s, holes, M_conc, 0)
 
-# Arched niches along the upper slanted concrete fascia
-for c in centers:
+# Semicircular recessed wall lights high up on the upper slanted concrete fascia
+for idx_n, c in enumerate(centers):
     arc = [(c + NR * math.cos(math.pi * i / SEG), NZ0 + NR * math.sin(math.pi * i / SEG)) for i in range(SEG + 1)]
     arc[0], arc[SEG // 2], arc[SEG] = (c + NR, NZ0), (c, NZ0 + NR), (c - NR, NZ0)
     right = [(c + NR, NZ0 + NR)] + arc[:SEG // 2 + 1]
     left = [(c - NR, NZ0 + NR)] + arc[SEG // 2:][::-1]
     for pl in (right, left):
         shell.poly([PS(u, z, 0) for u, z in pl], M_conc, toward=ROOM_C)
-    inner = PS(c, NZ0 + 0.2, ND / 2)
+    inner = PS(c, NZ0 + 0.18, ND / 2)
     for i in range(SEG):
         (ua, za), (ub, zb) = arc[i], arc[i + 1]
         shell.poly([PS(ua, za, 0), PS(ub, zb, 0), PS(ub, zb, ND), PS(ua, za, ND)], M_conc, toward=inner)
     shell.poly([PS(c - NR, NZ0, 0), PS(c + NR, NZ0, 0), PS(c + NR, NZ0, ND), PS(c - NR, NZ0, ND)], M_conc, toward=inner)
-    shell.poly([PS(u, z, ND) for u, z in arc], M_conc, toward=ROOM_C)
+    # Recessed glowing semicircular light diffuser at the back of the niche
+    emit.poly([PS(u, z, ND - 0.02) for u, z in arc], M_niche, toward=ROOM_C)
+    # Soft directional light casting out of each semicircular niche onto the ceiling & fascia
+    nloc = PS(c, NZ0 + NR * 0.48, ND * 0.35)
+    spot(f'NicheLight{idx_n}', nloc, (0.0, 1.0, 0.15), 95, (1.0, 0.94, 0.84), 125, 0.75, 0.18)
 
-# Recessed lower-right workshop / lounge alcove (under the slanted fascia)
+# Recessed lower alcove:
+#   - Left solid Wall (x = 9.0..13.8) + Glass staircase front (x = 4.2..9.0) flush at y = Y_STAIR_FRONT (-13.2)
+#   - Right glass side return (x = 4.2, y = -13.2..-14.8) stepping inward to the workshop back wall (y = -14.8)
+#   - Workshop back wall (x = -11.5..4.2) at y = Y_WORKSHOP (-14.8)
 y_fascia = -W2 + T * ALCOVE_H
-alcove_c = Vector(((ALCOVE_X0 + ALCOVE_X1) * 0.5, (y_fascia + ALCOVE_Y) * 0.5, ALCOVE_H * 0.5))
+alcove_c = Vector(((ALCOVE_X0 + ALCOVE_X1) * 0.5, (y_fascia + Y_STAIR_FRONT) * 0.5, ALCOVE_H * 0.5))
+st_floor_c = Vector(((ST_X0 + ST_X1) * 0.5, (ST_Y0 + ST_Y1) * 0.5, ALCOVE_H * 0.5))
 
-# Alcove floor (flush dark concrete extending seamlessly from main floor y=-W2 to y=ALCOVE_Y)
+# Floor: workshop side (-11.5..4.2, y=-8..-14.8), front of staircase+left wall (4.2..13.8, y=-8..-13.2), stairwell (4.2..9.0, y=-13.2..-16.4)
 shell.poly(
-    [(ALCOVE_X0, -W2, 0.0), (ALCOVE_X1, -W2, 0.0), (ALCOVE_X1, ALCOVE_Y, 0.0), (ALCOVE_X0, ALCOVE_Y, 0.0)],
+    [(ALCOVE_X0, -W2, 0.0), (ST_X0, -W2, 0.0), (ST_X0, Y_WORKSHOP, 0.0), (ALCOVE_X0, Y_WORKSHOP, 0.0)],
     M_ramp,
     toward=alcove_c,
 )
-# Alcove back wall (y = ALCOVE_Y)
 shell.poly(
-    [(ALCOVE_X0, ALCOVE_Y, 0.0), (ALCOVE_X1, ALCOVE_Y, 0.0), (ALCOVE_X1, ALCOVE_Y, ALCOVE_H), (ALCOVE_X0, ALCOVE_Y, ALCOVE_H)],
+    [(ST_X0, -W2, 0.0), (ALCOVE_X1, -W2, 0.0), (ALCOVE_X1, Y_STAIR_FRONT, 0.0), (ST_X0, Y_STAIR_FRONT, 0.0)],
+    M_ramp,
+    toward=alcove_c,
+)
+shell.poly(
+    [(ST_X0, ST_Y1, 0.0), (ST_X1, ST_Y1, 0.0), (ST_X1, ST_Y0, 0.0), (ST_X0, ST_Y0, 0.0)],
+    M_ramp,
+    toward=st_floor_c,
+)
+
+# Back walls:
+# 1. Workshop back wall (x = -11.5..4.2, y = Y_WORKSHOP = -14.8)
+shell.poly(
+    [(ALCOVE_X0, Y_WORKSHOP, 0.0), (ST_X0, Y_WORKSHOP, 0.0), (ST_X0, Y_WORKSHOP, ALCOVE_H), (ALCOVE_X0, Y_WORKSHOP, ALCOVE_H)],
     M_conc,
     toward=alcove_c,
 )
-# Alcove left & right enclosing side walls (connecting slanted wall front to back wall)
-for x_side in (ALCOVE_X0, ALCOVE_X1):
-    shell.poly(
-        [(x_side, -W2, 0.0), (x_side, ALCOVE_Y, 0.0), (x_side, ALCOVE_Y, ALCOVE_H), (x_side, y_fascia, ALCOVE_H)],
-        M_conc,
-        toward=alcove_c,
-    )
+# 2. Left solid Wall (x = 9.0..13.8, y = Y_STAIR_FRONT = -13.2) — flush with the glass staircase front!
+shell.poly(
+    [(ST_X1, Y_STAIR_FRONT, 0.0), (ALCOVE_X1, Y_STAIR_FRONT, 0.0), (ALCOVE_X1, Y_STAIR_FRONT, ALCOVE_H), (ST_X1, Y_STAIR_FRONT, ALCOVE_H)],
+    M_conc,
+    toward=alcove_c,
+)
 
-# Alcove ceiling (with stairwell cutout on the +X glazed-door side: x in [6.0, 12.0], y in [ALCOVE_Y, -10.8])
-ST_X0, ST_X1, ST_Y1 = 6.0, 12.0, -10.8
-# Front strip of alcove ceiling (y from y_fascia to ST_Y1)
+# Outer enclosing side walls of the alcove: -X side (x = -11.5 to Y_WORKSHOP) and +X side (x = 13.8 to Y_STAIR_FRONT)
 shell.poly(
-    [(ALCOVE_X0, y_fascia, ALCOVE_H), (ALCOVE_X1, y_fascia, ALCOVE_H), (ALCOVE_X1, ST_Y1, ALCOVE_H), (ALCOVE_X0, ST_Y1, ALCOVE_H)],
-    M_ceil,
-    toward=alcove_c,
-)
-# Back-left and back-right strips of alcove ceiling (around the stairwell opening)
-shell.poly(
-    [(ALCOVE_X0, ST_Y1, ALCOVE_H), (ST_X0, ST_Y1, ALCOVE_H), (ST_X0, ALCOVE_Y, ALCOVE_H), (ALCOVE_X0, ALCOVE_Y, ALCOVE_H)],
-    M_ceil,
+    [(ALCOVE_X0, -W2, 0.0), (ALCOVE_X0, Y_WORKSHOP, 0.0), (ALCOVE_X0, Y_WORKSHOP, ALCOVE_H), (ALCOVE_X0, y_fascia, ALCOVE_H)],
+    M_conc,
     toward=alcove_c,
 )
 shell.poly(
-    [(ST_X1, ST_Y1, ALCOVE_H), (ALCOVE_X1, ST_Y1, ALCOVE_H), (ALCOVE_X1, ALCOVE_Y, ALCOVE_H), (ST_X1, ALCOVE_Y, ALCOVE_H)],
+    [(ALCOVE_X1, -W2, 0.0), (ALCOVE_X1, Y_STAIR_FRONT, 0.0), (ALCOVE_X1, Y_STAIR_FRONT, ALCOVE_H), (ALCOVE_X1, y_fascia, ALCOVE_H)],
+    M_conc,
+    toward=alcove_c,
+)
+
+# Stairwell enclosing solid concrete walls (back y = ST_Y0, +X side x = ST_X1, and -X solid rear x = ST_X0 behind glass return)
+shell.poly(
+    [(ST_X0, ST_Y0, 0.0), (ST_X1, ST_Y0, 0.0), (ST_X1, ST_Y0, ALCOVE_H), (ST_X0, ST_Y0, ALCOVE_H)],
+    M_conc,
+    toward=st_floor_c,
+)
+shell.poly(
+    [(ST_X1, ST_Y0, 0.0), (ST_X1, ST_Y1, 0.0), (ST_X1, ST_Y1, ALCOVE_H), (ST_X1, ST_Y0, ALCOVE_H)],
+    M_conc,
+    toward=st_floor_c,
+)
+shell.poly(
+    [(ST_X0, ST_Y0, 0.0), (ST_X0, Y_WORKSHOP, 0.0), (ST_X0, Y_WORKSHOP, ALCOVE_H), (ST_X0, ST_Y0, ALCOVE_H)],
+    M_conc,
+    toward=st_floor_c,
+)
+
+# Alcove ceiling (stairwell cutout is x in [ST_X0, ST_X1], y in [ST_Y0, ST_Y1])
+shell.poly(
+    [(ALCOVE_X0, y_fascia, ALCOVE_H), (ST_X0, y_fascia, ALCOVE_H), (ST_X0, Y_WORKSHOP, ALCOVE_H), (ALCOVE_X0, Y_WORKSHOP, ALCOVE_H)],
+    M_ceil,
+    toward=alcove_c,
+)
+shell.poly(
+    [(ST_X0, y_fascia, ALCOVE_H), (ALCOVE_X1, y_fascia, ALCOVE_H), (ALCOVE_X1, Y_STAIR_FRONT, ALCOVE_H), (ST_X0, Y_STAIR_FRONT, ALCOVE_H)],
     M_ceil,
     toward=alcove_c,
 )
 
 # Upper stairwell shaft above the cutout (z = ALCOVE_H .. H) so the staircase visibly ascends to the upper floor
 ST_TOP = H
-st_c = Vector(((ST_X0 + ST_X1) * 0.5, (ALCOVE_Y + ST_Y1) * 0.5, (ALCOVE_H + ST_TOP) * 0.5))
-shell.poly([(ST_X0, ALCOVE_Y, ALCOVE_H), (ST_X1, ALCOVE_Y, ALCOVE_H), (ST_X1, ALCOVE_Y, ST_TOP), (ST_X0, ALCOVE_Y, ST_TOP)], M_conc, toward=st_c)
+st_c = Vector(((ST_X0 + ST_X1) * 0.5, (ST_Y0 + ST_Y1) * 0.5, (ALCOVE_H + ST_TOP) * 0.5))
+shell.poly([(ST_X0, ST_Y0, ALCOVE_H), (ST_X1, ST_Y0, ALCOVE_H), (ST_X1, ST_Y0, ST_TOP), (ST_X0, ST_Y0, ST_TOP)], M_conc, toward=st_c)
 shell.poly([(ST_X0, ST_Y1, ALCOVE_H), (ST_X1, ST_Y1, ALCOVE_H), (ST_X1, ST_Y1, ST_TOP), (ST_X0, ST_Y1, ST_TOP)], M_conc, toward=st_c)
-shell.poly([(ST_X0, ALCOVE_Y, ALCOVE_H), (ST_X0, ST_Y1, ALCOVE_H), (ST_X0, ST_Y1, ST_TOP), (ST_X0, ALCOVE_Y, ST_TOP)], M_conc, toward=st_c)
-shell.poly([(ST_X1, ALCOVE_Y, ALCOVE_H), (ST_X1, ST_Y1, ALCOVE_H), (ST_X1, ST_Y1, ST_TOP), (ST_X1, ALCOVE_Y, ST_TOP)], M_conc, toward=st_c)
-shell.poly([(ST_X0, ALCOVE_Y, ST_TOP), (ST_X1, ALCOVE_Y, ST_TOP), (ST_X1, ST_Y1, ST_TOP), (ST_X0, ST_Y1, ST_TOP)], M_ceil, toward=st_c)
+shell.poly([(ST_X0, ST_Y0, ALCOVE_H), (ST_X0, ST_Y1, ALCOVE_H), (ST_X0, ST_Y1, ST_TOP), (ST_X0, ST_Y0, ST_TOP)], M_conc, toward=st_c)
+shell.poly([(ST_X1, ST_Y0, ALCOVE_H), (ST_X1, ST_Y1, ALCOVE_H), (ST_X1, ST_Y1, ST_TOP), (ST_X1, ST_Y0, ST_TOP)], M_conc, toward=st_c)
+shell.poly([(ST_X0, ST_Y0, ST_TOP), (ST_X1, ST_Y0, ST_TOP), (ST_X1, ST_Y1, ST_TOP), (ST_X0, ST_Y1, ST_TOP)], M_ceil, toward=st_c)
 
-# 3 slanted dark structural steel columns supporting the concrete fascia along the alcove opening
-for cx in (-7.2, 1.0, 9.2):
-    # Sloped column matching wall tilt T from z=0 to z=ALCOVE_H
+# 2 slanted dark structural steel columns in the workshop area only (removed the column near the stairs!)
+for cx in (-7.2, 1.0):
     cw, cd = 0.16, 0.22
     pts_bot = [(cx - cw, -W2 - cd, 0.0), (cx + cw, -W2 - cd, 0.0), (cx + cw, -W2 + cd, 0.0), (cx - cw, -W2 + cd, 0.0)]
     pts_top = [(cx - cw, y_fascia - cd, ALCOVE_H), (cx + cw, y_fascia - cd, ALCOVE_H), (cx + cw, y_fascia + cd, ALCOVE_H), (cx - cw, y_fascia + cd, ALCOVE_H)]
@@ -297,48 +365,81 @@ for cx in (-7.2, 1.0, 9.2):
         kn = (k + 1) % 4
         shell.poly([pts_bot[k], pts_bot[kn], pts_top[kn], pts_top[k]], M_beam, away=col_c)
 
-# Modern open-riser staircase ascending from x = ST_X0 (+6.0, ground) up to x = ST_X1 (+12.0, upper floor)
+# Modern floating / cantilevered open-riser concrete staircase inside the glass enclosure
+# Ascends from x = 5.45 (landing near glass door) up to x = 8.9 (upper floor), 1.7m wide along the back wall
 N_STEPS = 16
 for step in range(N_STEPS):
     t0 = step / N_STEPS
-    sx0 = ST_X0 + 0.35 + (ST_X1 - ST_X0 - 0.7) * t0
+    sx0 = 5.45 + (ST_X1 - 5.75) * t0
     sx1 = sx0 + 0.34
     sz = 0.18 + 3.15 * t0
-    box(shell, PI, (sx0, ALCOVE_Y + 0.15, sz - 0.06), (sx1, ST_Y1 - 0.18, sz), M_conc)
+    box(shell, PI, (sx0, ST_Y0 + 0.08, sz - 0.075), (sx1, ST_Y0 + 1.78, sz), M_conc)
 
-# Dark steel side stringer beams for the staircase
-for sy in (ALCOVE_Y + 0.22, ST_Y1 - 0.28):
-    p0 = (ST_X0 + 0.2, sy, 0.0)
-    p1 = (ST_X1 - 0.2, sy, 3.25)
-    box(details, PI, (p0[0], sy - 0.04, 0.0), (p0[0] + 0.08, sy + 0.04, 0.05), M_frame)
-    s_c = Vector(((p0[0] + p1[0]) * 0.5, sy, 1.5))
-    details.poly([(p0[0], sy - 0.04, p0[2]), (p1[0], sy - 0.04, p1[2]), (p1[0], sy - 0.04, p1[2] + 0.22), (p0[0], sy - 0.04, p0[2] + 0.22)], M_frame, toward=(s_c.x, sy - 2.0, s_c.z))
-    details.poly([(p0[0], sy + 0.04, p0[2]), (p1[0], sy + 0.04, p1[2]), (p1[0], sy + 0.04, p1[2] + 0.22), (p0[0], sy + 0.04, p0[2] + 0.22)], M_frame, toward=(s_c.x, sy + 2.0, s_c.z))
+# Sleek brushed-steel diagonal handrail mounted along the stairwell back wall (matching movie reference)
+hr_y = ST_Y0 + 0.14
+hr_p0 = (5.35, hr_y, 0.92)
+hr_p1 = (ST_X1 - 0.15, hr_y, 3.85)
+hr_c = Vector(((hr_p0[0] + hr_p1[0]) * 0.5, hr_y, 2.3))
+details.poly([(hr_p0[0], hr_y - 0.025, hr_p0[2]), (hr_p1[0], hr_y - 0.025, hr_p1[2]), (hr_p1[0], hr_y - 0.025, hr_p1[2] + 0.045), (hr_p0[0], hr_y - 0.025, hr_p0[2] + 0.045)], M_alum, toward=(hr_c.x, hr_y - 1.0, hr_c.z))
+details.poly([(hr_p0[0], hr_y + 0.025, hr_p0[2]), (hr_p1[0], hr_y + 0.025, hr_p1[2]), (hr_p1[0], hr_y + 0.025, hr_p1[2] + 0.045), (hr_p0[0], hr_y + 0.025, hr_p0[2] + 0.045)], M_alum, toward=(hr_c.x, hr_y + 1.0, hr_c.z))
+details.poly([(hr_p0[0], hr_y - 0.025, hr_p0[2] + 0.045), (hr_p1[0], hr_y - 0.025, hr_p1[2] + 0.045), (hr_p1[0], hr_y + 0.025, hr_p1[2] + 0.045), (hr_p0[0], hr_y + 0.025, hr_p0[2] + 0.045)], M_alum, toward=(hr_c.x, hr_y, hr_c.z + 2.0))
 
-# Glass partition mullions in front of the staircase (y = ST_Y1 = -10.8)
-for mx in (ST_X0, ST_X0 + 1.5, ST_X0 + 3.0, ST_X0 + 4.5, ST_X1):
-    box(details, PI, (mx - 0.035, ST_Y1 - 0.04, 0.0), (mx + 0.035, ST_Y1 + 0.04, ALCOVE_H), M_frame)
-box(details, PI, (ST_X0, ST_Y1 - 0.04, ALCOVE_H - 0.07), (ST_X1, ST_Y1 + 0.04, ALCOVE_H), M_frame)
-box(details, PI, (ST_X0, ST_Y1 - 0.04, 0.0), (ST_X1, ST_Y1 + 0.04, 0.06), M_frame)
+# Flush front glass enclosure & framed glass door at y = ST_Y1 (-13.2, flush with left Wall)
+# + angled/90-deg glass side return on the -X side (x = ST_X0 = 4.2, y = -13.2 .. -14.8) meeting the workshop wall!
+# Low architectural concrete plinth/curb along the glass base (front + side return)
+box(shell, PI, (ST_X0 - 0.04, ST_Y1 - 0.10, 0.0), (ST_X1 + 0.04, ST_Y1 + 0.10, 0.09), M_conc)
+box(shell, PI, (ST_X0 - 0.10, Y_WORKSHOP, 0.0), (ST_X0 + 0.10, ST_Y1 + 0.04, 0.09), M_conc)
 
-# Warm stairwell lighting (glows through the glass partition and lights the ascending steps!)
-spot('StairLight1', (7.8, -12.1, 3.6), (0.0, 0.0, -1.0), 220, (1.0, 0.80, 0.52), 115, 0.6, 0.15)
-spot('StairLight2', (10.6, -12.1, 4.3), (0.0, 0.0, -1.0), 260, (1.0, 0.80, 0.52), 115, 0.6, 0.15)
-emit.poly([(6.6, -12.4, ST_TOP - 0.04), (11.4, -12.4, ST_TOP - 0.04), (11.4, -11.8, ST_TOP - 0.04), (6.6, -11.8, ST_TOP - 0.04)], M_door, toward=(9.0, -12.1, 0.0))
+# Brushed aluminum vertical mullions across the 4-panel front glass wall (3 glass panels + 1 glass door on the -X right)
+DOOR_X0, DOOR_X1 = ST_X0 + 0.08, ST_X0 + 1.20
+for mx in (ST_X0 + 0.032, DOOR_X0, DOOR_X1, 6.60, 7.80, ST_X1 - 0.032):
+    box(details, PI, (mx - 0.032, ST_Y1 - 0.035, 0.09), (mx + 0.032, ST_Y1 + 0.035, ALCOVE_H), M_alum)
+# Top & bottom aluminum header/sill channels (front)
+box(details, PI, (ST_X0, ST_Y1 - 0.04, ALCOVE_H - 0.075), (ST_X1, ST_Y1 + 0.04, ALCOVE_H), M_alum)
+box(details, PI, (ST_X0, ST_Y1 - 0.04, 0.09), (ST_X1, ST_Y1 + 0.04, 0.145), M_alum)
 
-# Suspended cool-white fluorescent tube fixtures in the alcove near the staircase
-for fx in (4.5, 8.0, 11.2):
-    for fy in (-8.75, -9.45):
-        emit.poly([(fx - 1.2, fy - 0.04, ALCOVE_H - 0.18), (fx + 1.2, fy - 0.04, ALCOVE_H - 0.18),
-                   (fx + 1.2, fy + 0.04, ALCOVE_H - 0.18), (fx - 1.2, fy + 0.04, ALCOVE_H - 0.18)], M_trof, toward=(fx, fy, 0.0))
-        box(details, PI, (fx - 1.25, fy - 0.06, ALCOVE_H - 0.16), (fx + 1.25, fy + 0.06, ALCOVE_H - 0.12), M_frame)
+# Horizontal aluminum transoms on the glass door + D-handle (matching movie reference Image 5!)
+for hz in (0.62, 1.15, 1.68, 2.20):
+    box(details, PI, (DOOR_X0, ST_Y1 - 0.03, hz), (DOOR_X1, ST_Y1 + 0.03, hz + 0.045), M_alum)
+box(details, PI, (DOOR_X1 - 0.14, ST_Y1 + 0.03, 0.92), (DOOR_X1 - 0.10, ST_Y1 + 0.11, 1.28), M_alum)
 
-# Warm recessed downlights across the rest of the alcove ceiling (workshop/lounge area)
-for ax in (-9.5, -6.5, -3.5, -0.5, 2.5):
-    for ay in (-9.2, -11.8):
-        for r, z, b, m in ((0.06, ALCOVE_H - 0.02, emit, M_dl), (0.095, ALCOVE_H - 0.01, details, M_frame)):
-            b.poly([(ax + r * math.cos(2 * math.pi * s / 16), ay + r * math.sin(2 * math.pi * s / 16), z) for s in range(16)], m, toward=(ax, ay, 0))
-        spot(f'AlcDL_{ax}_{ay}', (ax, ay, ALCOVE_H - 0.05), (0, 0, -1), 130, (1.0, 0.78, 0.50), 115, 0.6)
+# Side glass return wall on the -X side stepping inward from ST_Y1 (-13.2) to Y_WORKSHOP (-14.8)
+box(details, PI, (ST_X0 - 0.032, Y_WORKSHOP - 0.032, 0.09), (ST_X0 + 0.032, Y_WORKSHOP + 0.032, ALCOVE_H), M_alum)
+box(details, PI, (ST_X0 - 0.04, Y_WORKSHOP, ALCOVE_H - 0.075), (ST_X0 + 0.04, ST_Y1, ALCOVE_H), M_alum)
+box(details, PI, (ST_X0 - 0.04, Y_WORKSHOP, 0.09), (ST_X0 + 0.04, ST_Y1, 0.145), M_alum)
+
+# Architectural glass panes (front + side return; transparent in Cycles, reflective glass in Three.js)
+details.poly([(ST_X0, ST_Y1, 0.14), (ST_X1, ST_Y1, 0.14), (ST_X1, ST_Y1, ALCOVE_H - 0.07), (ST_X0, ST_Y1, ALCOVE_H - 0.07)], M_sglass, toward=(6.6, 0.0, 1.3))
+details.poly([(ST_X0, Y_WORKSHOP, 0.14), (ST_X0, ST_Y1, 0.14), (ST_X0, ST_Y1, ALCOVE_H - 0.07), (ST_X0, Y_WORKSHOP, ALCOVE_H - 0.07)], M_sglass, toward=(0.0, -14.0, 1.3))
+
+# Warm stairwell lighting (glows through the glass enclosure and illuminates the ascending concrete steps)
+st_mid_y = (ST_Y0 + ST_Y1) * 0.5
+spot('StairLight1', (6.2, st_mid_y, 3.6), (0.0, 0.0, -1.0), 230, (1.0, 0.82, 0.56), 115, 0.6, 0.16)
+spot('StairLight2', (8.1, st_mid_y, 4.3), (0.0, 0.0, -1.0), 260, (1.0, 0.82, 0.56), 115, 0.6, 0.16)
+emit.poly([(4.8, st_mid_y - 0.3, ST_TOP - 0.04), (8.6, st_mid_y - 0.3, ST_TOP - 0.04), (8.6, st_mid_y + 0.3, ST_TOP - 0.04), (4.8, st_mid_y + 0.3, ST_TOP - 0.04)], M_door, toward=(6.7, st_mid_y, 0.0))
+
+# Industrial fluorescent tube fixtures across the alcove ceiling, rotated 90 deg (running front-to-back along Y)
+FL_Y_ROWS = (-9.2, -11.6)
+FL_X_COLS = (-9.8, -7.2, -4.6, -2.0, 0.6, 3.2, 5.8, 8.4, 11.0)
+for fy in FL_Y_ROWS:
+    for fx in FL_X_COLS:
+        # Dual-tube fluorescent fixture oriented along Y (0.18m wide in X x 2.0m long in Y)
+        box(details, PI, (fx - 0.10, fy - 1.02, ALCOVE_H - 0.09), (fx + 0.10, fy + 1.02, ALCOVE_H - 0.04), M_alum)
+        for tx in (fx - 0.045, fx + 0.045):
+            emit.poly(
+                [(tx - 0.022, fy - 0.98, ALCOVE_H - 0.105), (tx + 0.022, fy - 0.98, ALCOVE_H - 0.105),
+                 (tx + 0.022, fy + 0.98, ALCOVE_H - 0.105), (tx - 0.022, fy + 0.98, ALCOVE_H - 0.105)],
+                M_trof,
+                toward=(tx, fy, 0.0),
+            )
+        area_light(f'FL_{fx:.1f}_{fy:.1f}', (fx, fy, ALCOVE_H - 0.13), (0.0, 0.0, -1.0), 85, (0.94, 0.98, 1.0), 0.18, 1.95)
+
+# Subtle warm recessed downlights washing the left kitchenette/lounge wall (x = 9.0..13.8, y = -12.6)
+for kx in (10.4, 12.6):
+    ky = Y_STAIR_FRONT + 0.55
+    for r, z, b, m in ((0.06, ALCOVE_H - 0.02, emit, M_dl), (0.095, ALCOVE_H - 0.01, details, M_frame)):
+        b.poly([(kx + r * math.cos(2 * math.pi * s / 16), ky + r * math.sin(2 * math.pi * s / 16), z) for s in range(16)], m, toward=(kx, ky, 0))
+    spot(f'KitchDL_{kx}_{ky:.1f}', (kx, ky, ALCOVE_H - 0.05), (0, 0, -1), 115, (1.0, 0.82, 0.58), 115, 0.65)
 
 # ---------------------------------------------------------------- end wall -X: curved garage entrance ramp tunnel + uplights
 RY0, RY1, RH, R_REV = -4.2, 3.2, 2.65, 0.55
@@ -561,5 +662,6 @@ def cam(name, loc, target, lens=22):
 cam('CamWindows', (1, -3.5, 0.9), (0, 8, 2.5))
 cam('CamLength', (-13.5, -0.5, 1.0), (16, 0, 1.9))
 cam('CamSteel', (-4, -4.5, 0.6), (-16, 5.5, 2.6), 24)
+cam('CamStairs', (11.5, -1.5, 1.5), (5.5, -12.0, 1.8), 24)
 scene.camera = bpy.data.objects['CamWindows']
 print('garage built:', len(ob_shell.data.polygons), 'shell faces,', len(lights), 'lights')

@@ -16,6 +16,7 @@ import {
   createParkingLinesTexture,
 } from './textures.js';
 import { attachPlanarReflection } from './ReflectiveFloor.js';
+import { createMalibuVista, createSunbeamShafts } from './MalibuVista.js';
 
 // Note on coordinate transform from Blender (Z-up) to glTF/Three.js (Y-up):
 //   Three.js X =  Blender X   (room length: -16 .. +16; -16 = steel wall, +16 = glass door)
@@ -36,6 +37,9 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
 container.appendChild(renderer.domElement);
 
 // Scene & Camera
@@ -119,6 +123,9 @@ function applyPresetImmediate(idx) {
   camera.updateProjectionMatrix();
   controls.target.copy(p.target);
   controls.update();
+  if (planarReflector) {
+    planarReflector._initialized = false;
+  }
   requestRender();
 }
 
@@ -133,6 +140,9 @@ function transitionToPreset(idx) {
   camLerp.endPos.copy(p.pos);
   camLerp.endTarget.copy(p.target);
   camLerp.endFov = p.fov;
+  if (planarReflector) {
+    planarReflector._initialized = false;
+  }
   requestRender();
 }
 
@@ -142,6 +152,9 @@ const initCam = Math.max(0, Math.min(CAMERA_PRESETS.length - 1, Number(urlParams
 // Cancel transition when user interacts manually & wake render loop on interaction
 controls.addEventListener('start', () => {
   camLerp.active = false;
+  if (planarReflector) {
+    planarReflector._initialized = false;
+  }
   requestRender();
 });
 controls.addEventListener('change', () => {
@@ -255,9 +268,33 @@ pmrem.compileEquirectangularShader();
 
 let planarReflector = null;
 
-// Material & dynamic light references for lil-gui Lighting controls
+// Panoramic Malibu coastline backdrop (ocean, mountains, twinkling night lights) & volumetric sunbeam shafts
+const malibuVista = createMalibuVista();
+scene.add(malibuVista.mesh);
+
+const sunbeams = createSunbeamShafts();
+scene.add(sunbeams.group);
+
+// Real-time directional sunlight streaming through the 5 double-pane windows (casts crisp floor/car shadows)
+const sunLight = new THREE.DirectionalLight(0xfff4e2, 4.2);
+sunLight.position.set(-8.5, 13.5, -24.0);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.left = -20;
+sunLight.shadow.camera.right = 20;
+sunLight.shadow.camera.top = 14;
+sunLight.shadow.camera.bottom = -14;
+sunLight.shadow.camera.near = 4;
+sunLight.shadow.camera.far = 65;
+sunLight.shadow.bias = -0.0004;
+sunLight.shadow.normalBias = 0.03;
+scene.add(sunLight);
+scene.add(sunLight.target);
+
+// Material & dynamic light references for lil-gui Lighting & Time controls
 const lightRefs = {
   concreteMat: null,
+  pilasterMat: null,
   ceilingMat: null,
   floorMat: null,
   steelMat: null,
@@ -268,20 +305,106 @@ const lightRefs = {
   uplightMat: null,
   uplightSpriteMat: null,
   doorGlassMat: null,
+  windowGlassMat: null,
+  shadeMat: null,
   stairLights: [],
   wallWasherLights: [],
 };
 
 const lightingParams = {
+  hour: 15.0,          // 24-hour clock (0..24): 6:00 Sunrise, 12:30 Noon, 18:30 Malibu Sunset, 22:00 Night
+  timeLabel: '15:00',
+  sunbeamStrength: 0.75,
+  animateOcean: true,  // Live rolling waves (throttled to ~24fps when camera is idle to stay GPU-friendly)
   ceilingStrength: 1.0,
   rampStrength: 1.0,
   stairStrength: 1.0,
 };
 
+function formatHour(h) {
+  const wrapped = ((h % 24) + 24) % 24;
+  const hh = Math.floor(wrapped);
+  const mm = Math.floor((wrapped - hh) * 60);
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
 function applyLightingParams() {
   const c = lightingParams.ceilingStrength;
   const r = lightingParams.rampStrength;
   const s = lightingParams.stairStrength;
+  const h = lightingParams.hour;
+  lightingParams.timeLabel = formatHour(h);
+  if (typeof timeLabelCtrl !== 'undefined') timeLabelCtrl.updateDisplay();
+
+  // Compute physical sun arc across the Malibu sky (6:00 sunrise -> 12:30 noon -> 19:00 sunset)
+  const dayProgress = (h - 6.0) / 13.0; // 0 at 6:00, 0.5 at 12:30, 1.0 at 19:00
+  const rawSin = (h >= 5.2 && h <= 19.8) ? Math.sin(THREE.MathUtils.clamp(dayProgress, -0.06, 1.06) * Math.PI) : -0.25;
+  const tod = THREE.MathUtils.clamp((rawSin + 0.12) / 1.02, 0.0, 1.0);
+
+  const day = THREE.MathUtils.smoothstep(tod, 0.30, 0.80);
+  const sunset =
+    THREE.MathUtils.smoothstep(tod, 0.06, 0.36) *
+    (1.0 - THREE.MathUtils.smoothstep(tod, 0.42, 0.80));
+  const night = 1.0 - THREE.MathUtils.smoothstep(tod, 0.05, 0.42);
+  const sunAmt = Math.min(1.0, day + sunset * 0.85);
+
+  // 0. Malibu vista, streaming directional sunlight, shadows, reflective window glass & sunbeams
+  // Allow true physical sun elevation down to -0.06 for Bruneton twilight/blue-hour scattering
+  const sunElev = THREE.MathUtils.clamp(rawSin * 0.60, -0.08, 0.60);
+  const sunAz = THREE.MathUtils.clamp((h - 12.5) / 6.5, -1.0, 1.0) * 0.65; // sweeps East -> West across windows
+  const sunDir = new THREE.Vector3(-Math.sin(sunAz), sunElev, -Math.cos(sunAz)).normalize();
+  malibuVista.uniforms.uDayFactor.value = tod;
+  malibuVista.uniforms.uSunDir.value.copy(sunDir);
+
+  sunLight.position.set(-Math.sin(sunAz), Math.max(0.08, sunElev), -Math.cos(sunAz)).normalize().multiplyScalar(32.0);
+  sunLight.intensity = day * 4.4 + sunset * 3.8;
+  sunLight.color.setRGB(
+    1.0,
+    THREE.MathUtils.lerp(0.60, 0.95, day),
+    THREE.MathUtils.lerp(0.30, 0.86, day)
+  );
+  sunLight.visible = sunLight.intensity > 0.02;
+  renderer.shadowMap.needsUpdate = true;
+
+  // Volumetric sunbeam shafts follow sun angle & color, fading out cleanly at night
+  sunbeams.group.visible = sunAmt > 0.02 && lightingParams.sunbeamStrength > 0.01;
+  sunbeams.uniforms.uOpacity.value = (day * 0.13 + sunset * 0.18) * lightingParams.sunbeamStrength;
+  sunbeams.uniforms.uColor.value.setRGB(
+    1.0,
+    THREE.MathUtils.lerp(0.66, 0.94, day),
+    THREE.MathUtils.lerp(0.34, 0.82, day)
+  );
+  for (let i = 0; i < sunbeams.group.children.length; i++) {
+    const beam = sunbeams.group.children[i];
+    const tiltOffset = (i % 2 === 0) ? -0.14 : 0.14;
+    beam.rotation.y = -sunAz * 0.72;
+    beam.rotation.x = Math.PI * (0.52 + sunElev * 0.32) + tiltOffset * 0.35;
+  }
+
+  // Reflective window glass: crystal-clear in daytime, stronger interior troffer reflections at night!
+  if (lightRefs.windowGlassMat) {
+    lightRefs.windowGlassMat.opacity = THREE.MathUtils.lerp(0.13, 0.34, night);
+    lightRefs.windowGlassMat.envMapIntensity = THREE.MathUtils.lerp(1.4, 3.2, night);
+  }
+  // Roller shades: bright sunlit cream in daytime, warm interior-lit cream at night
+  if (lightRefs.shadeMat) {
+    const shR = THREE.MathUtils.lerp(0.46, 1.48, sunAmt);
+    const shG = THREE.MathUtils.lerp(0.40, 1.34, sunAmt);
+    const shB = THREE.MathUtils.lerp(0.32, 1.12, sunAmt);
+    lightRefs.shadeMat.color.setRGB(shR, shG, shB);
+  }
+
+  // Subtle ambient mood shift between bright Malibu day and moody interior-lit night
+  const ambientFactor = THREE.MathUtils.lerp(0.64, 1.0, sunAmt);
+  if (lightRefs.floorMat) {
+    lightRefs.floorMat.lightMapIntensity = 1.35 * THREE.MathUtils.lerp(0.72, 1.0, sunAmt);
+  }
+  if (lightRefs.ceilingMat) {
+    lightRefs.ceilingMat.lightMapIntensity = 2.0 * THREE.MathUtils.lerp(0.78, 1.0, sunAmt);
+  }
+  if (lightRefs.pilasterMat) {
+    lightRefs.pilasterMat.lightMapIntensity = 1.70 * (0.65 + 0.35 * c) * ambientFactor;
+  }
 
   // 1. Ceiling wall-washer lights + upper fascia semicircular niche lights (all 15 cones are baked identically in Cycles)
   if (lightRefs.downlightMat) {
@@ -291,7 +414,7 @@ function applyLightingParams() {
     lightRefs.nicheLightMat.color.setRGB(2.6 * c, 2.45 * c, 2.15 * c);
   }
   if (lightRefs.concreteMat) {
-    lightRefs.concreteMat.lightMapIntensity = 1.70 * (0.65 + 0.35 * c);
+    lightRefs.concreteMat.lightMapIntensity = 1.70 * (0.65 + 0.35 * c) * ambientFactor;
   }
 
   // 2. Ramp entrance corner uplights (28 cool uplights + curved tunnel wall cones)
@@ -313,11 +436,29 @@ function applyLightingParams() {
     pl.intensity = pl.userData.baseIntensity * s;
   }
 
+  if (planarReflector) {
+    planarReflector._initialized = false;
+  }
   requestRender();
 }
 
-// Setup lil-gui with Lighting folder
+// Setup lil-gui with Time & Sun + Lighting folders
 const gui = new GUI({ title: 'Showroom Controls', width: 250 });
+const envFolder = gui.addFolder('Time & Sun');
+const hourCtrl = envFolder.add(lightingParams, 'hour', 0, 24, 0.05).name('Time (0–24h)').onChange(applyLightingParams);
+const timeLabelCtrl = envFolder.add(lightingParams, 'timeLabel').name('Clock').disable();
+envFolder.add(lightingParams, 'sunbeamStrength', 0, 1.5, 0.05).name('Sunbeams').onChange(applyLightingParams);
+envFolder.add(lightingParams, 'animateOcean').name('Animate Ocean').onChange(() => requestRender());
+const timePresets = {
+  Day: () => { lightingParams.hour = 14.5; hourCtrl.updateDisplay(); applyLightingParams(); },
+  Sunset: () => { lightingParams.hour = 18.25; hourCtrl.updateDisplay(); applyLightingParams(); },
+  Night: () => { lightingParams.hour = 22.0; hourCtrl.updateDisplay(); applyLightingParams(); },
+};
+envFolder.add(timePresets, 'Day').name('☀ Malibu Day (14:30)');
+envFolder.add(timePresets, 'Sunset').name('🌅 Malibu Sunset (18:15)');
+envFolder.add(timePresets, 'Night').name('🌙 Malibu Night (22:00)');
+envFolder.open();
+
 const lightingFolder = gui.addFolder('Lighting');
 lightingFolder.add(lightingParams, 'ceilingStrength', 0, 2.5, 0.05).name('Ceiling Lights').onChange(applyLightingParams);
 lightingFolder.add(lightingParams, 'rampStrength', 0, 2.5, 0.05).name('Ramp Uplights').onChange(applyLightingParams);
@@ -386,6 +527,7 @@ async function initScene() {
       });
 
       obj.material = floorMat;
+      obj.receiveShadow = true;
       lightRefs.floorMat = floorMat;
       planarReflector = attachPlanarReflection(obj, floorMat, {
         resolution: 384,
@@ -427,8 +569,12 @@ async function initScene() {
         envMapIntensity: 0.04,
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 1.70,
+        shadowSide: THREE.DoubleSide,
       });
+      obj.castShadow = true;
+      obj.receiveShadow = true;
       if (matName === 'concrete') lightRefs.concreteMat = obj.material;
+      else lightRefs.pilasterMat = obj.material;
       return;
     }
 
@@ -445,7 +591,10 @@ async function initScene() {
         envMapIntensity: 0.04,
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 2.0,
+        shadowSide: THREE.DoubleSide,
       });
+      obj.castShadow = true;
+      obj.receiveShadow = true;
       lightRefs.ceilingMat = obj.material;
       return;
     }
@@ -464,6 +613,7 @@ async function initScene() {
         lightMap: hasUV1 ? lmShell : null,
         lightMapIntensity: 1.35,
       });
+      obj.receiveShadow = true;
       lightRefs.rampRoadMat = obj.material;
       return;
     }
@@ -507,6 +657,8 @@ async function initScene() {
         metalness: 0.78,
         envMapIntensity: 0.7,
       });
+      obj.castShadow = true;
+      obj.receiveShadow = true;
       return;
     }
 
@@ -537,13 +689,22 @@ async function initScene() {
       return;
     }
 
-    // Emitters (HDR values above bloom threshold 1.15 for realistic film halation)
+    // Transparent reflective architectural window glass (shows Malibu ocean/mountains/night lights + reflects interior HDR troffers!)
     if (matName === 'daylight') {
-      obj.material = new THREE.MeshBasicMaterial({
-        name: 'daylight_emit',
-        color: new THREE.Color(2.45, 2.65, 2.85),
-        toneMapped: true,
+      obj.material = new THREE.MeshPhysicalMaterial({
+        name: 'window_glass_pbr',
+        color: new THREE.Color(0x0b121c),
+        transparent: true,
+        opacity: 0.16,
+        roughness: 0.04,
+        metalness: 0.08,
+        reflectivity: 1.0,
+        envMapIntensity: 1.8,
+        depthWrite: false,
       });
+      obj.castShadow = false;
+      obj.renderOrder = 3;
+      lightRefs.windowGlassMat = obj.material;
       return;
     }
 
@@ -552,7 +713,10 @@ async function initScene() {
         name: 'shade_emit',
         color: new THREE.Color(1.48, 1.34, 1.10),
         toneMapped: true,
+        shadowSide: THREE.DoubleSide,
       });
+      obj.castShadow = true;
+      lightRefs.shadeMat = obj.material;
       return;
     }
 
@@ -706,6 +870,9 @@ window.addEventListener('resize', () => {
   composer.setSize(w, h);
   bloomPass.resolution.set(w, h);
   smaaPass.setSize(w * dpr, h * dpr);
+  if (planarReflector) {
+    planarReflector._initialized = false;
+  }
   requestRender();
 });
 
@@ -755,8 +922,10 @@ const _prevCamPos = new THREE.Vector3();
 const _prevTarget = new THREE.Vector3();
 let rafId = null;
 let isRendering = false;
+let isInteracting = false;
 let lastRenderTime = 0;
-const MIN_FRAME_MS = 1000 / 60;
+const ACTIVE_FRAME_MS = 1000 / 60;
+const IDLE_OCEAN_FRAME_MS = 1000 / 24;
 
 function requestRender() {
   if (document.hidden || rafId !== null) return;
@@ -767,14 +936,18 @@ function renderFrame(now) {
   rafId = null;
   if (document.hidden) return;
 
-  if (now - lastRenderTime < MIN_FRAME_MS - 1) {
+  const minInterval = (camLerp.active || isInteracting) ? ACTIVE_FRAME_MS : IDLE_OCEAN_FRAME_MS;
+  if (now - lastRenderTime < minInterval - 1) {
     rafId = requestAnimationFrame(renderFrame);
     return;
   }
   lastRenderTime = now;
 
   isRendering = true;
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (lightingParams.animateOcean) {
+    malibuVista.uniforms.uTime.value += dt * 0.62;
+  }
   _prevCamPos.copy(camera.position);
   _prevTarget.copy(controls.target);
 
@@ -793,17 +966,21 @@ function renderFrame(now) {
   controls.update();
   isRendering = false;
 
-  if (planarReflector) {
+  // Keep animating only while preset transition, OrbitControls damping, or live ocean waves are active
+  const moved =
+    camera.position.distanceToSquared(_prevCamPos) > 1e-7 ||
+    controls.target.distanceToSquared(_prevTarget) > 1e-7;
+  isInteracting = moved;
+
+  // Skip re-rendering the planar floor reflection when the camera is stationary (saves ~40% GPU during idle ocean waves!)
+  if (planarReflector && (moved || camLerp.active || !planarReflector._initialized)) {
     planarReflector.update(renderer, scene, camera);
+    planarReflector._initialized = true;
   }
 
   composer.render();
 
-  // Keep animating only while preset transition or OrbitControls damping is still settling
-  const moved =
-    camera.position.distanceToSquared(_prevCamPos) > 1e-7 ||
-    controls.target.distanceToSquared(_prevTarget) > 1e-7;
-  if (camLerp.active || moved) {
+  if (camLerp.active || moved || lightingParams.animateOcean) {
     requestRender();
   }
 }

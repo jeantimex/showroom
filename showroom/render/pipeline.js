@@ -90,6 +90,8 @@ export function pipeline(renderer, root) {
     pass.material.uniforms.planes.value.set(camera.near, camera.far)
     pass.material.uniforms.ao.value = Number(ao)
     renderer.setRenderTarget(target)
+    // Refraction needs the scene behind the windows as its input. Drawing the
+    // panes here as well would tint that background twice.
     if (cabin) {
       if (refraction) camera.layers.disable(CABIN_GLASS_LAYER)
       else camera.layers.enable(CABIN_GLASS_LAYER)
@@ -99,6 +101,7 @@ export function pipeline(renderer, root) {
     if (ao) gtao.render(renderer, camera, size)
     bloom.render(renderer, target, night)
     pass.material.uniforms.night.value = Number(night)
+    // Restore the centred projection before other consumers read the camera.
     jitter(camera, size, 0)
     finish(renderer, pass, size, index)
   }

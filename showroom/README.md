@@ -37,16 +37,15 @@ viewer.setEffects({ night: true })
 
 通用车漆会按视角混合金属颗粒反射和底漆，并随像素覆盖范围减弱清漆微纹理。跑车示例还启用了以下可选配置。
 
-- `hdrUrl` 指向 Radiance HDR 文件。白天将环境反射与柔光箱一起预计算，夜景仍使用独立灯组。示例采用 [Poly Haven 的 Studio Small 09](https://polyhaven.com/a/studio_small_09)，本地文件为 `public/models/studio_small_09_1k.hdr`。使用独立 npm 包时需自行提供该文件。
 - `windows` 是座舱玻璃材质名数组，独立于灯罩开关。省略时会按节点名、材质名和透明度推断，传入空数组可关闭识别。对于命名模糊的模型，请显式提供材质名。用 `windowTransmission` 调整透光率。
 - `mirrorGlass` 指定左右外后视镜的镜片材质名。两侧可共用网格，镜片应独立于外壳。加载时在车身两侧拟合固定平面，按观察位置实时渲染展厅与车身。镜中不递归渲染其他镜片和地板倒影。暂不适用于随车门移动的镜片。
 - 默认启用车窗折射。支持浮点颜色缓冲的设备会按 5 毫米厚的平行玻璃近似计算屏幕空间偏移，最多 5 像素。屏幕外的内容、地面倒影和同一网格内混合了非玻璃材质的分组不计算这层折射。渲染器为独立车窗保留第 30 层。用 `viewer.setEffects({refraction:false})` 可省去额外的画面复制和车窗绘制。
 - `bevel: true` 针对静态车漆网格，展开索引并在每个三角形的主硬边上过渡法线，范围约为 1.65 毫米。轮廓和碰撞几何保持不变。此选项增加加载时间和显存用量，跳过蒙皮、变形、实例和多材质网格。
 
-- 在仓库的 `vehicles/catalog.js` 添加条目即可出现在下拉菜单。每条记录包含 brand、model、trim、year 和 vehicle，可选 source。使用 `?car=aventador` 或 `?car=centenario` 直达对应车型。
+- 在 `vehicles/<品牌>/<车型>/index.js` 默认导出车型配置，Vite 会自动发现并加入下拉菜单。把资源放入 `public/models/`，在 spec 中填写相对路径。详见[车型接入指南](../vehicles/README.md)。
 - 通用适配器使用 Y 轴向上、车头朝 +Z 的坐标系。yaw 以弧度计，车头朝 −Z 时填 Math.PI。它会根据包围盒等比例缩放到 length 米、居中并落地。导出前去掉展台和地板。wheels 可指定半轮距、前轴和后轴到车身中心的绝对距离，单位为米。
 - paint 和 glass 是材质名称数组。glass 用于可开关的灯罩。finishes 每项依次为名称、十六进制颜色、金属度、粗糙度。lights 用材质名称映射到颜色、日间和夜间自发光强度。tune(root) 可修正车型专用的贴图或材质。pose(id, aspect, open) 可返回自定义的 Three.js 向量 pos、target 和数值 minDistance。
-- 也可以提供 create() 工厂代替 url，每次应返回独立的 Object3D 或 Promise。实例销毁时会释放其几何、材质和贴图。复杂车型可参考 `vehicles/tesla/tesla.js` 定义 prepare(root, bake)，按需要实现 doors(t)、color(index)、optics(night, lenses, emit)、effects(coat, ao) 和 dispose()。自定义适配器需提供 pose 和地面阴影参数 footprint。
+- 也可以提供 create() 工厂代替 url，每次应返回独立的 Object3D 或 Promise。实例销毁时会释放其几何、材质和贴图。复杂车型可参考 `vehicles/tesla/model-y/index.js` 定义 prepare(root, bake)，按需要实现 doors(t)、color(index)、optics(night, lenses, emit)、effects(coat, ao) 和 dispose()。自定义适配器需提供 pose 和地面阴影参数 footprint。
 
 ## 生命周期与控制
 
@@ -79,7 +78,7 @@ node tools/bake.mjs public/models/model-y.glb public/models/model-y.ao --model-y
 
 默认开启拖动惯性。松手后视角按释放速度减速，按住停稳再松手会直接停止。切换机位或再次拖动会取消滑行。嵌入项目可传入 `inertia: false` 关闭。
 
-默认的 `studio` 不加载其他厅的资源。要使用新厅，请把仓库里的 `public/halls/` 复制到目标网站的静态目录。npm 包只包含渲染代码和适配器。可以用 `hallAssets` 指定以斜杠结尾的资源路径。
+默认展厅是 Alpine Hall（`alpine`）。嵌入时请把仓库里的 `public/halls/` 复制到目标网站的静态目录。npm 包仅包含渲染代码和适配器。可以用 `hallAssets` 指定以斜杠结尾的资源路径。
 
 ```js
 const viewer = createShowroom(canvas, { vehicle, initialHall: 'alpine', hallAssets: '/halls/' })

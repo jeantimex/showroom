@@ -4,17 +4,51 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="data:," />
-    <title>Forma Studio · Model Y Performance</title>
+    <link rel="icon" href="/showroom.svg" />
+    <title>Interactive 3D Car Showroom | Bugatti, Lamborghini &amp; Tesla</title>
+    <meta
+      name="description"
+      content="Explore the Bugatti Chiron, Lamborghini Aventador and Centenario, and Tesla Model Y in 3D. Rotate each car, switch paint colors and compare day and night lighting."
+    />
+    <link rel="canonical" href="https://jeantimex.github.io/showroom/" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://jeantimex.github.io/showroom/" />
+    <meta property="og:title" content="Interactive 3D Car Showroom" />
+    <meta
+      property="og:description"
+      content="Take a 360° look at Bugatti, Lamborghini and Tesla models in four interactive showrooms built with Three.js."
+    />
+    <meta property="og:image" content="https://jeantimex.github.io/showroom/chiron-alpine.jpg" />
+    <meta property="og:image:width" content="1600" />
+    <meta property="og:image:height" content="900" />
+    <meta
+      property="og:image:alt"
+      content="Black carbon Bugatti Chiron Super Sport 300+ in a glass hall overlooking the Alps"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Interactive 3D Car Showroom",
+        "url": "https://jeantimex.github.io/showroom/",
+        "image": "https://jeantimex.github.io/showroom/chiron-alpine.jpg",
+        "description": "A Three.js car viewer with 360-degree camera controls, paint selection and four lighting environments.",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "JavaScript and WebGL 2"
+      }
+    </script>
     <link rel="stylesheet" href="/app/style.css" />
   </head>
   <body>
-    <canvas aria-label="Model Y 3D view. Drag to orbit and scroll to zoom."></canvas>
+    <canvas aria-label="Chiron 3D view. Drag to orbit and scroll to zoom."></canvas>
     <header>
       <div class="brand">
         <svg width="36" height="25" viewBox="0 0 36 25" fill="currentColor">
           <path d="M0 24 13 1H35L31 8H18L9 24ZM13 24 21 10H30L22 24Z" /></svg
-        >FORMA<span>STUDIO</span>
+        >SHOWROOM
       </div>
       <div class="selectors">
         <label
@@ -25,8 +59,7 @@
         <label
           ><i data-lucide="warehouse"></i>
           <select id="hall" aria-label="Exhibition hall" title="Exhibition hall">
-            <option value="studio">Studio</option>
-            <option value="alpine">Alpine Hall</option>
+            <option value="alpine" selected>Alpine Hall</option>
             <option value="rotunda">Oak Rotunda</option>
             <option value="vector">Light Tunnel</option>
             <option value="garage">Underground</option></select
@@ -64,11 +97,23 @@
       </div>
     </header>
     <section class="title">
-      <div class="label">Tesla <b>/</b> 2026</div>
-      <h1>Model Y <span>Performance</span></h1>
+      <div class="label">Bugatti <b>/</b> 2021</div>
+      <h1>Chiron <span>Super Sport 300+</span></h1>
       <div id="finish" aria-live="polite"></div>
     </section>
-    <div id="loading" role="status">Preparing studio…</div>
+    <div id="loading" role="status">Preparing showroom…</div>
+    <noscript>
+      <section class="fallback">
+        <h2>Interactive 3D Car Showroom</h2>
+        <p>
+          Enable JavaScript in a WebGL 2 browser to rotate the cars and change paint and lighting.
+        </p>
+        <img
+          src="https://jeantimex.github.io/showroom/chiron-alpine.jpg"
+          alt="Bugatti Chiron Super Sport 300+ in Alpine Hall"
+        />
+      </section>
+    </noscript>
     <footer>
       <div id="credit">
         <div>Model by <a id="artist" target="_blank" rel="noopener"></a> ↗</div>
@@ -82,7 +127,49 @@
       <button hidden id="doors" aria-label="Toggle doors and tailgate">
         <i data-lucide="car-front"></i><span>Open doors</span>
       </button>
+      <div class="links">
+        <button popovertarget="about" aria-label="About the showroom" title="About the showroom">
+          <i data-lucide="info"></i>
+        </button>
+        <a
+          href="https://github.com/jeantimex/showroom"
+          aria-label="Showroom repository on GitHub"
+          title="View on GitHub"
+          target="_blank"
+          rel="noopener noreferrer"
+          ><img src="/github.svg" width="20" height="20" alt=""
+        /></a>
+      </div>
     </footer>
+    <section id="about" popover aria-labelledby="about-heading">
+      <button popovertarget="about" popovertargetaction="hide" aria-label="Close about panel">
+        <i data-lucide="x"></i>
+      </button>
+      <h2 id="about-heading">Interactive 3D Car Showroom</h2>
+      <p>
+        Drag to orbit in 360°, scroll or pinch to zoom, and choose a paint color. Switch to night
+        lighting to see how each finish reflects the room.
+      </p>
+      <p>Try these views in the real-time Three.js viewer.</p>
+      <ul>
+        <li>
+          <a href="?car=bugatti&amp;hall=garage"
+            >Bugatti Chiron Super Sport 300+ in the underground garage</a
+          >
+        </li>
+        <li>
+          <a href="?car=aventador&amp;hall=alpine">Lamborghini Aventador SVJ in Alpine Hall</a>
+        </li>
+        <li>
+          <a href="?car=centenario&amp;hall=rotunda"
+            >Lamborghini Centenario Roadster in Oak Rotunda</a
+          >
+        </li>
+        <li>
+          <a href="?car=model-y&amp;hall=vector">Tesla Model Y Performance in the Light Tunnel</a>
+        </li>
+      </ul>
+    </section>
     <script type="module" src="/app/main.js"></script>
   </body>
 </html>

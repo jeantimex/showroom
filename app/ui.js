@@ -7,7 +7,7 @@ const buttons = [...document.querySelectorAll('nav button')]
 const controls = [...document.querySelectorAll('#effects input')]
 export { $, buttons, controls }
 export function updateControls(app, { view, spin, open, finish, night, hall }) {
-  document.body.classList.toggle('gallery', hall !== 'studio' && !window.__app)
+  document.body.classList.toggle('gallery', !window.__app)
   document.body.classList.toggle('alpine', hall === 'alpine')
   document.body.classList.toggle('tunnel', hall === 'vector')
   if (view) $('.title').hidden = view === 'detail' || view === 'roof'
@@ -20,8 +20,11 @@ export function updateControls(app, { view, spin, open, finish, night, hall }) {
   $('#finish').style.setProperty('--paint', app.finishes[finish]?.[1] ?? 'transparent')
   Array.from($('#colors').children).forEach((b, j) => pressed(b, finish === j))
 }
-export function showVehicle({ model, brand, trim, year, source, artist, license, nonCommercial }) {
-  document.title = 'Forma Studio · ' + model + ' ' + trim
+const landingTitle = document.title
+export function showVehicle({ model, brand, trim, year, source, artist, license, licenseUrl }) {
+  document.title = new URLSearchParams(location.search).has('car')
+    ? [brand, model, trim].filter(Boolean).join(' ') + ' | 3D Car Showroom'
+    : landingTitle
   $('canvas').setAttribute('aria-label', model + ' 3D view. Drag to orbit and scroll to zoom.')
   $('.label').textContent = year ? brand + '  /  ' + year : brand
   $('h1').replaceChildren(
@@ -30,10 +33,8 @@ export function showVehicle({ model, brand, trim, year, source, artist, license,
   )
   $('#artist').textContent = artist
   $('#artist').href = source
-  $('#license').textContent = license ?? (nonCommercial ? 'CC BY-NC 4.0' : 'CC BY 4.0')
-  $('#license').href = license
-    ? source
-    : 'https://creativecommons.org/licenses/by' + (nonCommercial ? '-nc' : '') + '/4.0/'
+  $('#license').textContent = license
+  $('#license').href = licenseUrl
   $('#colors').replaceChildren()
   $('#doors').hidden = true
   for (const el of controls) el.checked = true

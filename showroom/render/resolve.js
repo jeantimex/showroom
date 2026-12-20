@@ -72,6 +72,8 @@ export function resolve(type) {
   )
   const render = function (renderer, grade, size, index) {
     history.setSize(size.x, size.y)
+    // Alpha blending with weight 1/n gives the running mean. The first sample
+    // has weight one, so it replaces the previous view without a separate clear.
     grade.material.uniforms.sampleWeight.value = 1 / (index + 1)
     renderer.setRenderTarget(history)
     const clear = renderer.autoClear

@@ -89,14 +89,6 @@ footer {
   color: var(--accent);
   width: 31px;
 }
-.brand span {
-  font-size: 10px;
-  letter-spacing: 2px;
-  font-weight: 500;
-  opacity: 0.8;
-  padding: 3px 0 3px 12px;
-  border-left: 1px solid #fff5;
-}
 button,
 select,
 a {
@@ -264,10 +256,6 @@ h1 span {
   background:
     linear-gradient(158deg, #ffffffad, #ffffff1f 36%, #0004 49%, #0006 55%, transparent 85%),
     var(--paint);
-  box-shadow:
-    inset 0 -2px 4px #0004,
-    0 2px 6px #0007,
-    0 0 0 1px #0003;
   transition: transform 0.2s;
 }
 #colors button:hover:before {
@@ -276,9 +264,6 @@ h1 span {
 #colors button[aria-pressed='true']:before {
   outline: 2px solid #fff;
   outline-offset: 3px;
-  box-shadow:
-    0 0 0 6px #0006,
-    0 2px 10px #0008;
 }
 #colors button:is(:hover, :focus-visible):after {
   content: attr(aria-label);
@@ -371,9 +356,6 @@ nav button[aria-pressed='true'] {
   border-radius: 12px;
 }
 @media (max-width: 860px) {
-  .brand span {
-    display: none;
-  }
   .tools button {
     width: 34px;
   }
@@ -482,7 +464,6 @@ nav button[aria-pressed='true'] {
     gap: 0;
     letter-spacing: 0;
   }
-  .brand span,
   .selectors svg:first-child,
   #finish,
   #doors span {
@@ -548,5 +529,83 @@ nav button[aria-pressed='true'] {
   }
   #colors button:before {
     width: min(6vh, 20px);
+  }
+}
+
+/* Keep the project links away from the orbit controls and paint swatches. */
+.links {
+  display: flex;
+  align-items: center;
+  border-radius: 30px;
+  background: var(--sheet);
+  border: 1px solid #ffffff30;
+  backdrop-filter: blur(22px);
+  padding: 2px;
+}
+.links a,
+.links button,
+#about button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.links img {
+  filter: invert(1);
+}
+.links a:hover {
+  background: #ffffff18;
+}
+#about,
+.fallback {
+  width: min(430px, calc(100% - 32px));
+  max-height: 85dvh;
+  overflow: auto;
+  background: #101419f5;
+  color: #f2f5f9;
+  border: 1px solid #ffffff30;
+  border-radius: 24px;
+  padding: 24px;
+  line-height: 1.6;
+}
+#about::backdrop {
+  background: #02060b80;
+}
+#about button {
+  float: right;
+  margin: -8px -8px 0 8px;
+}
+#about h2 {
+  font-size: 19px;
+  line-height: 1.35;
+  margin: 0;
+}
+#about ul {
+  padding-left: 18px;
+  margin-bottom: 0;
+}
+#about li + li {
+  margin-top: 8px;
+}
+#about a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.fallback {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  z-index: 2;
+}
+.fallback img {
+  width: 100%;
+}
+@media (max-height: 570px) {
+  .links a,
+  .links button {
+    width: 32px;
+    height: 32px;
   }
 }

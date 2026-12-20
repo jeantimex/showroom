@@ -1,9 +1,8 @@
 // Split shared Tesla materials before generic preparation, then tune individual parts after their
 // final materials exist.
-import { finishYPart, separateYParts } from './model-y.js'
+import { finishYPart, separateYParts } from './parts.js'
 import { refineModelY } from './panel-normals.js'
-import { vehicle } from '../../showroom/vehicle/vehicle.js'
-import { finishParts } from '../../showroom/vehicle/finishes.js'
+import { finishParts } from '../../../showroom/vehicle/finishes.js'
 
 const finishes = [
   ['Quicksilver', '#969da6', 0.84, 0.34],
@@ -40,12 +39,22 @@ function tune(root) {
   })
 }
 
-export function tesla(base, hdrUrl) {
-  const file = base + 'model-y'
-  const preset = vehicle({
-    url: file + '.glb',
-    aoUrl: file + '.ao',
-    hdrUrl,
+export default {
+  id: 'model-y',
+  order: 10,
+  brand: 'Tesla',
+  model: 'Model Y',
+  trim: 'Performance',
+  year: '2026',
+  label: 'Model Y 2026',
+  source:
+    'https://sketchfab.com/3d-models/2026-tesla-model-y-performance-8a0bc252f9da4015a02a7bd99efd4847',
+  artist: 'BloxBloger',
+  license: 'CC BY-NC 4.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by-nc/4.0/',
+  spec: {
+    url: 'model-y.glb',
+    aoUrl: 'model-y.ao',
     finishes,
     yaw: Math.PI,
     length: 4.79,
@@ -62,15 +71,16 @@ export function tesla(base, hdrUrl) {
       Y_Reflector: [0xff0701, 1.35, 3.2],
     },
     tune,
-  })
-  const prepare = preset.prepare
-  preset.prepare = (root, bake) => {
-    separateYParts(root)
-    const car = prepare(root, bake)
-    root.traverse((mesh) => {
-      if (mesh.isMesh) finishYPart(mesh)
-    })
-    return car
-  }
-  return preset
+  },
+  adapt(preset) {
+    const prepare = preset.prepare
+    preset.prepare = (root, bake) => {
+      separateYParts(root)
+      const car = prepare(root, bake)
+      root.traverse((mesh) => {
+        if (mesh.isMesh) finishYPart(mesh)
+      })
+      return car
+    }
+  },
 }

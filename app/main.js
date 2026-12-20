@@ -11,19 +11,22 @@ import {
   CarFront,
   Warehouse,
   ChevronDown,
+  Info,
+  X,
 } from 'lucide'
-import { createShowroom, views, halls } from '../showroom/index.js'
+import { createShowroom, views, halls, defaultHall } from '../showroom/index.js'
 import { catalog } from '../vehicles/catalog.js'
 
 createIcons({
-  icons: { SlidersHorizontal, Rotate3d, Moon, Maximize, CarFront, Warehouse, ChevronDown },
+  icons: { SlidersHorizontal, Rotate3d, Moon, Maximize, CarFront, Warehouse, ChevronDown, Info, X },
 })
 const initialView = () => (location.hash === '#roof' ? 'roof' : 'overview')
 let app
 const hallPicker = $('#hall')
+// Resolve the hall independently so older links keep their selected vehicle.
 function selectedHall() {
   const id = new URL(location.href).searchParams.get('hall')
-  return halls.includes(id) ? id : 'studio'
+  return halls.includes(id) ? id : defaultHall
 }
 hallPicker.onchange = async () => {
   const url = new URL(location.href)
@@ -32,8 +35,7 @@ hallPicker.onchange = async () => {
   await app.setHall(hallPicker.value)
 }
 const picker = $('#model')
-for (const [id, item] of Object.entries(catalog))
-  picker.add(new Option(item.label ?? item.model + ' ' + item.trim, id))
+for (const [id, item] of Object.entries(catalog)) picker.add(new Option(item.label, id))
 const loading = $('#loading')
 function mount(id) {
   app?.dispose()
@@ -49,6 +51,8 @@ function mount(id) {
     initialHall: hallPicker.value,
     hallAssets: import.meta.env.BASE_URL + 'halls/',
     onHallError(error, current) {
+      // The renderer kept the previous room. Repair this history entry so Back
+      // does not immediately retry the failed download.
       console.warn('Hall assets unavailable', error)
       hallPicker.value = current
       const url = new URL(location.href)
@@ -66,6 +70,8 @@ function mount(id) {
     onChange: (state) => updateControls(app, state),
   })
   showFinishes(app)
+  // Each mount reuses the same loading label. A slow response from the previous
+  // vehicle must never hide the new label or replace it with an error.
   const mounted = app
   app.ready
     .then((ok) => {
@@ -82,7 +88,7 @@ function mount(id) {
 }
 function selected() {
   const key = new URL(location.href).searchParams.get('car')
-  return Object.hasOwn(catalog, key) ? key : 'model-y'
+  return Object.hasOwn(catalog, key) ? key : 'bugatti'
 }
 picker.onchange = () => {
   const url = new URL(location.href)
@@ -91,6 +97,7 @@ picker.onchange = () => {
   mount(picker.value)
 }
 window.addEventListener('popstate', () => {
+  // Mount reads both URL parameters. A hall-only change can reuse the loaded car.
   if (picker.value !== selected()) mount(selected())
   else if (hallPicker.value !== selectedHall()) {
     hallPicker.value = selectedHall()

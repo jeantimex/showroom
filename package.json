@@ -14,7 +14,10 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verify": "npm run lint && npm run format:check && npm run build && node tests/preview.mjs"
+    "verify": "npm run lint && npm run format:check && npm run test:catalog && npm run build && node tests/preview.mjs",
+    "test:catalog": "node tests/catalog.test.mjs",
+    "docs:shots": "npm run build && node tools/readme-shots.mjs",
+    "build:pages": "vite build --base=/showroom/"
   },
   "keywords": [],
   "type": "module",

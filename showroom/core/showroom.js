@@ -2,22 +2,29 @@
 // before reusing the canvas.
 import { sideMirrors } from '../vehicle/side-mirrors.js'
 import { hallLibrary } from '../halls/library.js'
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import * as T from 'three'
 import { cameraRig } from '../camera/orbit.js'
 import { loadModel } from './load-model.js'
 import { pipeline } from '../render/pipeline.js'
 import { sampleCount } from '../render/resolve.js'
-import { halls } from '../halls/halls.js'
-import { studio } from '../lighting/studio.js'
+import { halls, defaultHall } from '../halls/halls.js'
+import { createLighting } from '../lighting/lighting.js'
 import { resources } from './resources.js'
 
+/**
+ * Bind a viewer to a canvas. Alpine Hall loads from the shared hall asset directory.
+ * Pass a directory URL ending in "/" as hallAssets to override its location.
+ *
+ * Await viewer.ready before using the scene. It resolves to false if the viewer
+ * was disposed during loading and rejects on unhandled initialization errors.
+ * For screenshots, also wait for viewer.settled so the last samples are included.
+ */
 export function createShowroom(
   canvas,
   {
     vehicle,
     initialView = 'overview',
-    initialHall = 'studio',
+    initialHall = defaultHall,
     hallAssets = '/halls/',
     inertia = true,
     onHallError,
@@ -48,12 +55,20 @@ export function createShowroom(
     frame,
     disposed = false
   const library = hallLibrary(hallAssets)
-  let hall = 'studio',
+  let hall,
+    pendingHall,
     request = 0
-  async function setHall(id) {
+  function setHall(id) {
+    pendingHall = loadHall(id)
+    return pendingHall
+  }
+  async function loadHall(id) {
+    if (id === 'studio') id = defaultHall // Legacy embedded viewer configurations.
     if (!halls.includes(id)) throw RangeError('Unknown hall ' + id)
     // Only the newest selection can commit a room or report a loading error.
     const ticket = ++request
+    // The user can change rooms while the vehicle is downloading. load() reads
+    // the latest choice once the car's footprint and lighting are available.
     if (!lighting) {
       initialHall = id
       return
@@ -63,6 +78,13 @@ export function createShowroom(
       maps = await library.get(id)
     } catch (error) {
       if (disposed || request !== ticket) return
+      // Keep the last successful hall on a failed switch. During initial loading
+      // there is no room to retain, so try Alpine once or reject ready.
+      if (!hall) {
+        if (id === defaultHall || !onHallError) throw error
+        onHallError(error, defaultHall)
+        return setHall(defaultHall)
+      }
       if (!onHallError) throw error
       onHallError(error, hall)
       return
@@ -71,7 +93,9 @@ export function createShowroom(
     lighting.setHall(id, maps)
     hall = id
     controls.maxPolarAngle = Math.PI * (id === 'garage' ? 0.499 : 0.492)
+    // Replay the current switches on the new materials without resetting user choices.
     setEffects({})
+    // A manually orbited camera has no active preset. Leave its position alone.
     if (rig.active) view(rig.active, true)
     else notify()
   }
@@ -124,6 +148,8 @@ export function createShowroom(
       h = Math.max(1, canvas.clientHeight)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
+    // Cap both pixel density and total pixels. Every full-size render target
+    // scales with this buffer, even when the canvas occupies a small CSS area.
     renderer.setDrawingBufferSize(
       w,
       h,
@@ -146,9 +172,11 @@ export function createShowroom(
       t = T.MathUtils.clamp(t + (open ? 1 : -1) * dt * 1.4, 0, 1)
       const opening = T.MathUtils.smoothstep(t, 0, 1)
       car.doors(opening)
-      lighting.refreshShadow(opening)
+      lighting.refreshShadow()
       dirty = true
     }
+    // A changed scene invalidates the entire sample history. Refresh both side
+    // mirrors at the centre sample and reuse them for the subpixel offsets.
     if (dirty) sample = 0
     if (sample < sampleCount) {
       if (sample === 0 && mirrors) lighting.drawMirrors(mirrors, camera)
@@ -184,26 +212,24 @@ export function createShowroom(
     })
     if (!loaded || disposed) return false
     const { root, bake } = loaded
+    // Preparation can split meshes and replace materials. Mirror fitting and the
+    // cabin pass must inspect the resulting glass, even on the first frame.
     car = vehicle.prepare(root, bake)
     mirrors = sideMirrors(root, vehicle.mirrorGlass)
     pose = vehicle.pose ?? car.pose
     render = pipeline(renderer, root)
-    const hdr = vehicle.hdrUrl ? await new HDRLoader().loadAsync(vehicle.hdrUrl) : null
-    try {
-      if (disposed) return false
-      lighting = studio(
-        renderer,
-        scene,
-        vehicle.footprint ?? car.footprint,
-        car.lowProfile,
-        hdr,
-        root,
-        car.doorNodes ?? (car.doors ? [root] : []),
-      )
-    } finally {
-      hdr?.dispose()
-    }
-    await setHall(initialHall)
+    lighting = createLighting(
+      renderer,
+      scene,
+      vehicle.footprint ?? car.footprint,
+      car.lowProfile,
+      root,
+      car.doorNodes ?? (car.doors ? [root] : []),
+    )
+    // A selection during startup can supersede the initial request. Wait for a
+    // real room before rendering, even when the stale request finishes first.
+    setHall(initialHall)
+    while (!disposed && !hall) await pendingHall
     if (disposed) return false
     if (finishes.length) setColor(finish)
     resize()

@@ -27,7 +27,7 @@ let { scene } = await new GLTFLoader()
   .parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '')
 const modelY = process.argv.includes('--model-y')
 if (modelY) {
-  const { refineModelY } = await import('../vehicles/tesla/panel-normals.js')
+  const { refineModelY } = await import('../vehicles/tesla/model-y/panel-normals.js')
   const { vehicle } = await import('../showroom/vehicle/vehicle.js')
   const root = new Group()
   root.rotation.y = Math.PI

@@ -1,5 +1,4 @@
-// Batch static geometry by material for the main view and both reflection passes. Hall IDs also
-// select floor shader branches.
+// Batch geometry by material so the main view and reflection passes reuse it.
 import { underground } from './garage.js'
 import { alpine } from './alpine.js'
 import { rotunda } from './rotunda.js'
@@ -10,7 +9,8 @@ import { projectUV, surface } from './hall-materials.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-export const halls = ['studio', 'alpine', 'rotunda', 'vector', 'garage']
+export const defaultHall = 'alpine'
+export const halls = [defaultHall, 'rotunda', 'vector', 'garage']
 const { sin, cos } = Math
 const builders = { alpine, rotunda, vector }
 // Merge architectural elements once. The same surfaces are drawn into the

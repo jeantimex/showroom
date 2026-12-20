@@ -1,8 +1,7 @@
 // Configure the Chiron export. Match the source material names exactly when assigning paint,
 // lamps and wheel finishes.
 import { DoubleSide } from 'three'
-import { finishParts } from '../showroom/vehicle/finishes.js'
-import { vehicle } from '../showroom/vehicle/vehicle.js'
+import { finishParts } from '../../../showroom/vehicle/finishes.js'
 
 const roles = new Map([
   ['CSR2_Wheel1A_Tire', 'rubber'],
@@ -105,11 +104,20 @@ function tune(root) {
   })
 }
 
-export function bugatti(base, hdrUrl) {
-  return vehicle({
-    url: base + 'bugatti.glb',
-    aoUrl: base + 'bugatti.ao',
-    hdrUrl,
+export default {
+  id: 'bugatti',
+  order: 20,
+  brand: 'Bugatti',
+  label: 'Chiron 300+',
+  model: 'Chiron',
+  trim: 'Super Sport 300+',
+  year: '2021',
+  artist: 'vasu30122009',
+  license: 'CGTrader RF (no AI)',
+  source: 'https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300',
+  spec: {
+    url: 'bugatti.glb',
+    aoUrl: 'bugatti.ao',
     length: 4.73,
     mirrorGlass: 'Mirrors',
     wheels: [0.846, 1.27, 1.418],
@@ -133,5 +141,5 @@ export function bugatti(base, hdrUrl) {
       'brake park light': [0xff1605, 1.4, 4],
       CSR2_Light: [0xffffff, 0, 0],
     },
-  })
+  },
 }

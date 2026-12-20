@@ -18,6 +18,8 @@ export function cameraRig({
   controls.maxPolarAngle = Math.PI * 0.492
   controls.autoRotateSpeed = 1.1
 
+  // Keep the last requested preset for spin transitions. Only an active preset
+  // may reframe the camera when the canvas or room changes.
   let current = initialView,
     active = current,
     flight
@@ -48,6 +50,8 @@ export function cameraRig({
     const theta = controls.getAzimuthalAngle(),
       phi = controls.getPolarAngle()
     const dx = theta - angles.x
+    // Smooth velocity in radians per second over a 36 ms time constant. Wrap
+    // the azimuth delta so crossing +/- pi cannot produce a full-turn fling.
     const weight = 1 - Math.exp(-elapsed / 36)
     velocity.multiplyScalar(1 - weight)
     velocity.x += (Math.atan2(Math.sin(dx), Math.cos(dx)) * weight * 1000) / elapsed
@@ -58,6 +62,7 @@ export function cameraRig({
   })
   controls.addEventListener('end', () => {
     dragging = false
+    // Holding the pointer still before release should cancel the last flick.
     velocity.multiplyScalar(Math.exp(-Math.max(0, performance.now() - previousTime - 16) / 26))
     if (velocity.lengthSq() < 0.0025) velocity.set(0, 0)
     else invalidate()
@@ -70,7 +75,7 @@ export function cameraRig({
     const { pose, hall, open, lowProfile } = getContext()
     if (pose) {
       const { pos, target, minDistance } = pose(id, camera.aspect, open)
-      const wide = hall !== 'studio' && !['roof', 'detail'].includes(id)
+      const wide = !['roof', 'detail'].includes(id)
       let fov = wide ? Math.max(44, T.MathUtils.radToDeg(2 * Math.atan(0.37 / camera.aspect))) : 29
       if (wide) {
         // Keep portrait cameras inside the architecture and widen the lens.
@@ -104,6 +109,7 @@ export function cameraRig({
       } else {
         const a = new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target))
         const b = new T.Spherical().setFromVector3(pos.clone().sub(target))
+        // Choose the shorter arc even when the presets straddle the azimuth seam.
         b.theta = a.theta + Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta))
         flight = {
           a,

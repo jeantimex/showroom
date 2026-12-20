@@ -29,6 +29,7 @@ function mount() {
       })
     : catalog.centenario.vehicle
   app = createShowroom($('canvas'), {
+    hallAssets: import.meta.env.BASE_URL + 'halls/',
     vehicle: spec,
     onChange({ spin, view }) {
       $('#spin').setAttribute('aria-pressed', spin)

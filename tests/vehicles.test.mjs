@@ -1,5 +1,6 @@
 // Exercise vehicle switching, local imports and optical details. Pixel thresholds target visible
 // regressions at fixed camera poses.
+import { catalog } from './catalog.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { base, snapshot, pixels } from './browser.mjs'
@@ -19,11 +20,14 @@ try {
   await p.goto(base + '?capture=1')
   const settle = () => p.waitForFunction(() => window.__app?.settled, null, { timeout: 20000 })
   await settle()
-  const cars = ['aventador', 'centenario', 'bugatti', 'model-y']
-  assert.equal(await p.inputValue('#model'), 'model-y')
+  const cars = Object.keys(catalog)
+  // These four exports have calibrated tyre, material and glass assertions below.
+  const calibrated = ['aventador', 'centenario', 'bugatti', 'model-y']
+  for (const id of calibrated) assert.ok(catalog[id], 'Missing baseline vehicle ' + id)
+  assert.equal(await p.inputValue('#model'), 'bugatti')
   assert.deepEqual(
-    await p.locator('#model option').evaluateAll((opts) => opts.map((o) => o.value).sort()),
-    [...cars].sort(),
+    await p.locator('#model option').evaluateAll((opts) => opts.map((o) => o.value)),
+    cars,
   )
   for (const id of cars) {
     await p.evaluate((id) => {
@@ -32,82 +36,91 @@ try {
       picker.dispatchEvent(new Event('change'))
     }, id)
     await settle()
-    assert.ok(await p.locator('#artist').textContent(), id + ' missing artist')
-    assert.match(await p.getAttribute('#artist', 'href'), /^https:/)
-    assert.ok(await p.locator('#license').textContent(), id + ' missing license')
-    assert.notEqual(
-      await p.getAttribute('#doors', 'hidden'),
-      null,
-      id + ' unexpectedly supports opening doors',
-    )
-    assert(
-      await p.evaluate(() => {
-        let panes = 0
-        window.__app.scene.traverse((o) => {
-          if (o.material?.userData?.pane) panes++
-        })
-        return panes > 0
-      }),
-      id + ' missing cabin glass',
-    )
-    if (id === 'model-y') await snapshot(p, 'screenshots/model-y.png')
-    // Test tread geometry against the rendered floor, independent of shadows.
-    const gaps = await p.evaluate(() => {
-      const { scene } = window.__app
-      const floor = scene.children.find((node) => node.isReflector)
-      const point = floor.position.clone()
-      const minima = Array(4).fill(Infinity)
-      scene.traverseVisible((mesh) => {
-        if (
-          !['Material_7255', 'tire', 'pneu.005', 'CSR2_Wheel1A_Tire', 'Rubber_Rough'].includes(
-            mesh.material?.name,
+    const entry = catalog[id]
+    assert.equal(await p.locator('#artist').textContent(), entry.artist)
+    assert.equal(await p.getAttribute('#artist', 'href'), entry.source)
+    assert.equal(await p.locator('#license').textContent(), entry.license)
+    assert.equal(await p.getAttribute('#license', 'href'), entry.licenseUrl)
+    assert.equal(await p.locator('#colors button').count(), entry.vehicle.finishes.length)
+    if (calibrated.includes(id)) {
+      assert.notEqual(
+        await p.getAttribute('#doors', 'hidden'),
+        null,
+        id + ' unexpectedly supports opening doors',
+      )
+      assert(
+        await p.evaluate(() => {
+          let panes = 0
+          window.__app.scene.traverse((o) => {
+            if (o.material?.userData?.pane) panes++
+          })
+          return panes > 0
+        }),
+        id + ' missing cabin glass',
+      )
+      if (id === 'model-y') await snapshot(p, 'screenshots/model-y.png')
+      // Test tread geometry against the rendered floor, independent of shadows.
+      const gaps = await p.evaluate(() => {
+        const { scene } = window.__app
+        const floor = scene.children.find((node) => node.isReflector)
+        const point = floor.position.clone()
+        const minima = Array(4).fill(Infinity)
+        scene.traverseVisible((mesh) => {
+          if (
+            !['Material_7255', 'tire', 'pneu.005', 'CSR2_Wheel1A_Tire', 'Rubber_Rough'].includes(
+              mesh.material?.name,
+            )
           )
-        )
-          return
-        const { position } = mesh.geometry.attributes
-        for (let i = 0; i < position.count; i++) {
-          point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)
-          const wheel = (point.x > 0 ? 2 : 0) + (point.z > 0 ? 1 : 0)
-          minima[wheel] = Math.min(minima[wheel], (point.y - floor.position.y) * 1000)
-        }
+            return
+          const { position } = mesh.geometry.attributes
+          for (let i = 0; i < position.count; i++) {
+            point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)
+            const wheel = (point.x > 0 ? 2 : 0) + (point.z > 0 ? 1 : 0)
+            minima[wheel] = Math.min(minima[wheel], (point.y - floor.position.y) * 1000)
+          }
+        })
+        return minima
       })
-      return minima
-    })
-    assert(
-      gaps.every((mm) => mm >= -1 && mm <= 0),
-      id + ' tyre gaps in mm: ' + gaps.join(', '),
-    )
-    const finishes = await p.evaluate(() => {
-      const kinds = new Set()
-      window.__app.scene.traverse(({ material }) => {
-        if (!material?.isMeshPhysicalMaterial || !Object.hasOwn(material.defines, 'PHYSICAL'))
-          return
-        for (const key of ['SHOWROOM_PAINT', 'TYRE_GRAIN', 'TURNED_ROTOR']) {
-          if (material.defines[key]) kinds.add(key)
-        }
+      assert(
+        gaps.every((mm) => mm >= -1 && mm <= 0),
+        id + ' tyre gaps in mm: ' + gaps.join(', '),
+      )
+      const finishes = await p.evaluate(() => {
+        const kinds = new Set()
+        window.__app.scene.traverse(({ material }) => {
+          if (!material?.isMeshPhysicalMaterial || !Object.hasOwn(material.defines, 'PHYSICAL'))
+            return
+          for (const key of ['SHOWROOM_PAINT', 'TYRE_GRAIN', 'TURNED_ROTOR']) {
+            if (material.defines[key]) kinds.add(key)
+          }
+        })
+        return [...kinds]
       })
-      return [...kinds]
-    })
-    assert(
-      finishes.includes('SHOWROOM_PAINT') && finishes.includes('TYRE_GRAIN'),
-      id + ' paint or rubber missing',
-    )
-    if (id !== 'centenario')
-      assert(finishes.includes('TURNED_ROTOR'), id + ' disc material missing')
-    console.log(
-      id,
-      'tyre gaps in mm',
-      gaps.map((mm) => mm.toFixed(3)),
-    )
-    const before = await pixels(p)
-    await p.evaluate(() => document.querySelector('#colors button:nth-child(2)').click())
-    await settle()
-    const after = await pixels(p)
-    let changed = 0
-    for (let i = 0; i < before.data.length; i += 4) {
-      if ([0, 1, 2].some((c) => Math.abs(before.data[i + c] - after.data[i + c]) > 15)) changed++
+      assert(
+        finishes.includes('SHOWROOM_PAINT') && finishes.includes('TYRE_GRAIN'),
+        id + ' paint or rubber missing',
+      )
+      if (id !== 'centenario')
+        assert(finishes.includes('TURNED_ROTOR'), id + ' disc material missing')
+      console.log(
+        id,
+        'tyre gaps in mm',
+        gaps.map((mm) => mm.toFixed(3)),
+      )
     }
-    assert(changed > 1000, id + ' paint did not change')
+    // New cars can ship with a fixed finish. Exercise switching whenever a second finish exists.
+    if (calibrated.includes(id) || entry.vehicle.finishes.length > 1) {
+      const before = await pixels(p)
+      await p.evaluate(() => document.querySelector('#colors button:nth-child(2)').click())
+      await settle()
+      const after = await pixels(p)
+      let changed = 0
+      for (let i = 0; i < before.data.length; i += 4) {
+        if ([0, 1, 2].some((c) => Math.abs(before.data[i + c] - after.data[i + c]) > 15)) changed++
+      }
+      assert(changed > 1000, id + ' paint did not change')
+      console.log(id, 'paint pixels changed', changed)
+    }
     for (const view of ['detail', 'roof', 'rear', 'profile']) {
       await p.evaluate(
         (id) => window.__app.applyShot({ state: { id, night: id === 'rear' } }),
@@ -115,7 +128,6 @@ try {
       )
       await settle()
     }
-    console.log(id, 'paint pixels changed', changed)
   }
   // Follow the cyan reflection across the Model Y rear door. A facet in
   // the original paint abruptly changed its slope near scanline 200.
@@ -278,7 +290,7 @@ try {
   }
   // A grazing angle used to turn the thin bevel into a dotted white line.
   await p.setViewportSize({ width: 740, height: 390 })
-  await p.goto(base + '?capture=1&car=centenario')
+  await p.goto(base + '?capture=1&car=centenario&hall=alpine')
   await settle()
   for (const dx of [-0.004, 0, 0.004]) {
     await p.evaluate(

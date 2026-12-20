@@ -1,5 +1,6 @@
 // Fail on external network requests and browser errors while exercising the main navigation and
 // responsive layout.
+import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { base, snapshot } from './browser.mjs'
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
@@ -21,9 +22,28 @@ try {
     process.exitCode = 1
     return route.abort()
   })
-  const model = p.waitForResponse((r) => r.url() === origin + '/models/model-y.glb' && r.ok())
-  await Promise.all([p.goto(origin), model])
-  console.log('Loaded local Model Y model')
+  const model = p.waitForResponse(
+    (r) => r.url() === new URL('models/bugatti.glb', base).href && r.ok(),
+  )
+  await Promise.all([p.goto(base), model])
+  await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
+  assert.equal(await p.inputValue('#model'), 'bugatti')
+  assert.equal(await p.inputValue('#hall'), 'alpine')
+  assert.ok(await p.locator('body.alpine').count())
+  const canonical = 'https://jeantimex.github.io/showroom/'
+  assert.equal(await p.getAttribute('link[rel=canonical]', 'href'), canonical)
+  assert.equal(
+    JSON.parse(await p.locator('script[type="application/ld+json"]').textContent()).url,
+    canonical,
+  )
+  assert.equal(await p.getAttribute('.links a', 'href'), 'https://github.com/jeantimex/showroom')
+  assert.ok(await p.locator('.links img').evaluate((img) => img.naturalWidth > 0))
+  await p.getByRole('button', { name: 'About the showroom' }).click()
+  assert.equal(await p.locator('#about a:visible').count(), 4)
+  await p.keyboard.press('Escape')
+  console.log('Loaded Chiron 300+ in Alpine Hall')
+  // Keep the Model Y paint and door checks independent of the landing defaults.
+  await p.selectOption('#model', 'model-y')
   await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
   await p.waitForTimeout(1600)
   await snapshot(p, 'screenshots/test.png')

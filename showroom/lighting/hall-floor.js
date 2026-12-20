@@ -19,6 +19,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
     roughness: polished ? 0.235 : 0.39,
     metalness: 0,
   })
+  if (space === 'rotunda') mat.defines.OAK_ROTUNDA = 1
   if (baked) mat.defines.GARAGE_FLOOR = 1
   if (shadows) mat.defines.ALPINE_PIERS = 1
   mat.normalScale.setScalar(polished ? 0.04 : 0.12)
@@ -32,15 +33,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
       s.uniforms.sunSlope = { value: shadows.sun }
       s.uniforms.maskSpan = { value: shadows.span }
     }
-    for (const k of [
-      'carSize',
-      'rearAxle',
-      'tDiffuse',
-      'textureMatrix',
-      'hall',
-      'strength',
-      'dark',
-    ])
+    for (const k of ['carSize', 'rearAxle', 'tDiffuse', 'textureMatrix', 'strength', 'dark'])
       s.uniforms[k] = uniforms[k]
     s.vertexShader =
       'varying vec3 world;varying vec4 mirrorUV;uniform mat4 textureMatrix;\n' +
@@ -74,7 +67,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
         uniform float maskSpan;
       #endif
       uniform vec4 carSize;
-      uniform float rearAxle,hall,strength,dark;
+      uniform float rearAxle,strength,dark;
     ` + s.fragmentShader
     s.fragmentShader = s.fragmentShader
       .replace(
@@ -113,8 +106,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           shade*=1.-carShadow*(.31+.22*sun)*(1.-dark);
           shade*=.82+.18*smoothstep(.0,.85,10.75-max(p.x,p.y));
           tile=floorAlbedo*(1.-.19*seam);
-        #else
-        if(hall<2.5){
+        #elif defined(OAK_ROTUNDA)
           float a=atan(world.z,world.x);
           float pier=length(vec2(radius-8.25,8.25*sin(6.*a+1.5708)/6.));
           shade=(.48+.78*(1.-smoothstep(2.8,4.8,radius)))*(1.-.68*exp(-2.6*pier));
@@ -123,14 +115,12 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           float width=max(.004,.5*fwidth(radius));
           float coverage=clamp((.01+width-inlay)/(2.*width),0.,min(1.,.01/width));
           tile=mix(tile,vec3(.32,.145,.035),coverage);
-        }else{
+        #else
           tile=floorAlbedo*(1.-.39*seam);
           shade=.46+.5*exp(-.09*radius*radius)+.24*pow(.5+.5*cos(world.z*2.464),6.);
           vec2 foot=abs(vec2(p.x-7.02,mod(world.z+1.275,2.55)-1.275));
           shade*=1.-.86*exp(-13.*length(max(foot-vec2(.345,.28),0.)));
           tile+=vec3(.65,.11,.036)*(1.-smoothstep(.008,.026,abs(p.x-3.7)));
-        }
-
         #endif
         float patina=dot(diffuseColor.rgb,vec3(.18,.75,.07));
         diffuseColor.rgb=tile*clamp(.72+patina*5.,.75,1.25);
@@ -154,7 +144,13 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           vec3 ripple=inverseTransformDirection(normal,viewMatrix);
           vec2 resolution=vec2(textureSize(tDiffuse,0));
           float grazing=1.-clamp(normalize(cameraPosition-world).y,0.,1.);
-          float spread=hall<1.5?.85:(hall<2.5?.24:0.);
+          #ifdef ALPINE_PIERS
+            float spread=.85;
+          #elif defined(OAK_ROTUNDA)
+            float spread=.24;
+          #else
+            float spread=0.;
+          #endif
           float lod=material.roughness*9.+1.45*(1.-occlusion);
           // Size the filter in angular units so a change in device pixel
           // ratio doesn't change the apparent finish of the slabs.

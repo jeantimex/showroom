@@ -1,45 +1,230 @@
-# Virtual Showroom
+# Showroom
 
-Explore four vehicles across five halls in a Three.js WebGL showroom. Drag to orbit, scroll to zoom, or open [the Alpine Hall with the Model Y](http://localhost:5173/?car=model-y&hall=alpine) after starting Vite.
+[Open the interactive 3D car showroom](https://jeantimex.github.io/showroom/) · [Add a car](#add-a-car) · [Embed the viewer](#embed-the-viewer) · [Rendering guide](#how-the-renderer-works)
 
-## Get started
+![Black carbon Bugatti Chiron Super Sport 300+ in Alpine Hall, with the mountains visible through the glass](docs/chiron-alpine.jpg)
 
-Use Node.js 24 and npm. The browser tests use an installed copy of Google Chrome.
+Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag to orbit, pinch or scroll to zoom, and use the vertical swatches to compare finishes. The car stays in place while you change the room or switch between daylight and night lighting.
+
+**Try a lighting comparison.** Open the [Chiron in Alpine Hall](https://jeantimex.github.io/showroom/?car=bugatti&hall=alpine), keep Black Carbon selected, then switch to [Underground](https://jeantimex.github.io/showroom/?car=bugatti&hall=garage). Watch the wide skylight reflection across the hood turn into narrow strips. The paint parameters stay the same. The room, reflections and overview camera change.
+
+![The same Chiron under white fluorescent tubes in the underground garage](docs/chiron-garage.jpg)
+
+## Explore the collection
+
+| Vehicle                         | View                                                                             | What to look for                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Bugatti Chiron Super Sport 300+ | [Underground](https://jeantimex.github.io/showroom/?car=bugatti&hall=garage)     | White light strips tracing the fender and carbon weave under the clearcoat |
+| Lamborghini Aventador SVJ       | [Alpine Hall](https://jeantimex.github.io/showroom/?car=aventador&hall=alpine)   | Skylight reflections, tire contact and shadows beneath the front splitter  |
+| Lamborghini Centenario Roadster | [Oak Rotunda](https://jeantimex.github.io/showroom/?car=centenario&hall=rotunda) | Warm rings of light sweeping over blue paint                               |
+| Tesla Model Y Performance       | [Light Tunnel](https://jeantimex.github.io/showroom/?car=model-y&hall=vector)    | Switch to night and follow the neon reflections across adjacent panels     |
+
+![Showroom interface with the vehicle and hall selectors, paint swatches and camera presets](docs/showroom-controls.jpg)
+
+Use **Detail** to inspect the lamps or **Roof** to look straight down. The sliders button opens the rendering controls. Toggle one effect at a time with the camera stationary to see what it contributes. Add `#roof` to a shared URL to open the top view.
+
+## Run locally
+
+Use Node.js 24, npm and a WebGL 2 browser. The automated browser tests and documentation captures use an installed copy of Google Chrome.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. Use `/embed.html` to try a local GLB and identify paint materials. For a production build, run `npm run build` followed by `npm run preview`.
+Open the address printed by Vite. The [local GLB preview](http://localhost:5173/embed.html) accepts a self-contained model from your computer. For a production preview, run `npm run build` followed by `npm run preview`.
 
-## Where to make changes
+## How the renderer works
 
-| Area                  | Responsibility                                                       |
-| --------------------- | -------------------------------------------------------------------- |
-| `app/`                | Page controls, navigation, model credits and local GLB preview       |
-| `vehicles/catalog.js` | Selectable IDs, attribution and links to model presets               |
-| `showroom/index.js`   | Public package exports                                               |
-| `showroom/core/`      | Model loading, viewer state, animation loop and disposal             |
-| `showroom/camera/`    | Preset framing, orbit controls and inertia                           |
-| `showroom/halls/`     | Room builders, material palette, fixtures and asset cache            |
-| `showroom/lighting/`  | Studio lights, environment capture, ground shadows and reflections   |
-| `showroom/vehicle/`   | Shared vehicle preparation, paint, glass and side mirrors            |
-| `showroom/render/`    | Refraction, occlusion, bloom and antialiasing                        |
-| `tools/`              | Offline Blender exports, vertex occlusion baking and manual captures |
-| `tests/`              | Playwright browser suites and production preview runner              |
+The image combines physically based materials, precomputed lighting and a few deliberate approximations. The renderer uses rasterization. It captures the room for indirect lighting, renders separate views for planar reflections and uses screen-space data for small optical effects. Each technique solves a different problem.
 
-To add a car, place its files in `public/models/`, create a preset under `vehicles/`, then register its ID and credits in the catalog. Keep mesh-specific corrections in that preset. Rebuild the occlusion data if the vertex order changes.
+### 1. Give the bodywork something to reflect
 
-The renderer can be installed separately with `npm pack`. The [integration guide and asset credits](showroom/README.md) cover the API, required static files and model licenses. The bundled Model Y is for noncommercial use under CC BY-NC 4.0.
+![Orange Aventador with the Alpine Hall roof grid reflected across its windshield and hood](docs/aventador-alpine.jpg)
 
-## Development checks
+A polished hood reads as curved because a straight beam bends in its reflection. A uniformly bright environment can flatten that cue. Alpine Hall has bright glazing separated by dark mullions, a roof grid and concrete supports. A broad highlight reveals the panel shape, while a narrow seam exposes mistakes in the normals.
 
-Run `npm run verify` for ESLint, Prettier checks, a production build and all browser suites. It starts and closes its own preview server.
+The lighting pipeline has three stages.
 
-- `npm run lint` reports errors. `npm run lint:fix` applies available fixes.
-- `npm run format` formats JavaScript, HTML, CSS, JSON and Markdown. `npm run format:check` checks without writing.
-- With Vite running, use `npm test`, `npm run test:vehicles` or `npm run test:halls` for a single suite. Set `SHOWROOM_URL` if the server is elsewhere.
-- Pixel checks run in memory. With Vite running, `npm run visual` saves optional captures under the ignored `screenshots/` folder.
+1. **Light the architecture.** [The hall library](showroom/halls/library.js) loads a 1K HDR panorama for daylight. Alpine Hall also uses a separate 8K-wide mountain panorama for the visible view through the glass. This keeps distant landscape detail independent of the texture used to light rough surfaces. Night mode uses a [shared set of softboxes](showroom/lighting/softboxes.js).
+2. **Capture the room from the car.** [The room probe](showroom/lighting/probe.js) temporarily offsets the architecture so the capture point sits one metre above the floor. It includes a simplified ground surface with reduced bounce under the car. Three.js prefilters this capture with PMREM, which lets rough materials sample a blurrier version of the same surroundings.
+3. **Reuse the capture.** [The lighting controller](showroom/lighting/lighting.js) rebuilds the probe when the room or day/night state changes. Orbiting and changing paint reuse it. Rebuilding on every frame would add work without moving the capture point.
 
-The optional Python tools use Ruff. Run `uvx ruff check tools` and `uvx ruff format --check tools` when editing the asset exporters or baker.
+In the garage, a ceiling tube is close enough that a reflection sampled from the centre of the car can look misplaced on the door. [The vehicle shader](showroom/vehicle/materials.js) intersects the reflected ray with approximate room bounds and samples from the probe toward that hit point. The correction fades as roughness increases. If you resize the garage, update those bounds too.
+
+### 2. Separate pigment, flakes and clearcoat
+
+![Blue Centenario Roadster in Oak Rotunda under warm circular lighting](docs/centenario-rotunda.jpg)
+
+[The vehicle adapter](showroom/vehicle/vehicle.js) upgrades matched body materials to Three.js physical materials. [The paint shader](showroom/vehicle/materials.js) modifies specific shader chunks so the body can keep its original texture information while responding to the selected finish.
+
+- **Base color and roughness** control the broad response. At grazing angles a tint adjustment darkens the pigment. A height-based reduction in indirect light keeps low rocker panels from receiving as much fill as the roof.
+- **Metallic flakes** use a perturbed normal for a second environment lookup. Metalness and viewing angle control its contribution. The flake response sits underneath a separate, smoother clearcoat.
+- **Clearcoat** carries the sharp reflection of the room. A small procedural normal variation mimics orange peel. Screen-space derivatives fade the variation and grain when a pixel covers too much surface to resolve them.
+- **Panel edges** can use [an optional shader bevel](showroom/vehicle/bevel.js). It blends toward a neighboring normal over about 1.65 mm and fades out when the bevel is too small on screen. This rounds a highlight but leaves the silhouette unchanged.
+- **Material-specific details** stay with the model. The [Chiron](vehicles/bugatti/chiron/index.js) retains weave contrast when recolored. The [Model Y](vehicles/tesla/model-y/panel-normals.js) refines selected panels and window seals before shading.
+
+If a reflected tube zigzags across a door, inspect vertex normals, shared edges and the silhouette first. Raising roughness can conceal the kink at the cost of every other reflection.
+
+### 3. Keep glass clear and lamps legible
+
+![Close view of the Chiron headlight elements, glass cover, grille and skylight reflections](docs/chiron-lamps.jpg)
+
+[Glazing](showroom/vehicle/glazing.js) separates the light reflected by the pane from the background transmitted through it. A Fresnel term increases reflection toward grazing angles. In simplified form the blend is `reflection + background × transmission × (1 − Fresnel)`. This lets the windshield reflect a bright window while preserving cabin detail.
+
+When floating-point color buffers are available, [the cabin pass](showroom/render/refraction.js) copies the scene behind the windows, including view depth. It approximates a 5 mm parallel glass pane, shifts the sample by at most five pixels and suppresses offsets near depth discontinuities and screen edges. It cannot recover objects outside the frame. A mesh that mixes opaque trim with glass stays in the main pass, so split the panes before export.
+
+Lamp covers, emissive elements and cabin glass are separate roles. Turn **Headlamp glass** and **Lamp emission** off independently to spot an incorrectly assigned mesh. [Bloom](showroom/render/effects.js) thresholds bright HDR samples before filtering so a narrow luminous strip can glow without turning the entire housing white.
+
+### 4. Anchor the tires and control reflected light
+
+![Aventador front wheel with visible tire tread, machined brake disc, caliper and floor contact shadow](docs/aventador-wheel.jpg)
+
+A car can appear to float even when its lowest vertex touches the floor. Check all four tires before tuning shadow strength. The [Centenario correction](vehicles/lamborghini/centenario/roadster.js) rotates the car around its rear contact line to correct the source model's rake.
+
+| Technique               | What it contributes                                                | Where to look                                                                                  |
+| ----------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Baked vertex visibility | Persistent darkening inside recesses and around trim               | [Offline baker](tools/bake.py) and [material hook](showroom/vehicle/materials.js)              |
+| Half-resolution GTAO    | View-dependent detail where nearby surfaces meet                   | [Effects](showroom/render/effects.js) and [depth-aware composite](showroom/render/pipeline.js) |
+| Projected masks         | Contact under the chassis and a directional shadow in Alpine Hall  | [Car shadow](showroom/lighting/car-shadow.js) and [pier projection](showroom/halls/alpine.js)  |
+| Part-specific materials | Rubber grain, alloy, enamel and circular machining marks on rotors | [Finish roles](showroom/vehicle/finishes.js)                                                   |
+
+The [floor reflector](showroom/lighting/reflector.js) renders a mirrored view with four samples and power-of-two texture dimensions. [The floor material](showroom/lighting/hall-floor.js) filters the mip chain according to roughness, occlusion, texture resolution and the room. This keeps a thin light from alternating between bright and dark rows as the camera moves. The side mirrors use [separate reflected cameras](showroom/vehicle/side-mirrors.js) fitted to each glass plane. They skip recursive mirror reflections and retain the floor shadows.
+
+### 5. Keep motion responsive and still images clean
+
+![Silver Tesla Model Y under cyan and pink neon arches with colored reflections on the tunnel floor](docs/model-y-tunnel.jpg)
+
+[The frame loop](showroom/core/showroom.js) caps the drawing buffer at twice CSS resolution and about 4.2 million pixels. The camera uses [time-based inertia](showroom/camera/orbit.js). During motion the renderer displays the central sample. Once the view stops changing, [the resolve pass](showroom/render/resolve.js) averages nine subpixel positions, including the centre. Any visual change starts the sequence over.
+
+The composite combines occlusion and bloom in linear color, rolls off highlights with a film curve and applies display color conversion at the end. When the final sample is complete the viewer skips further draws until something changes. For a screenshot, wait for `viewer.settled` after `viewer.ready`. The model can be loaded several frames before the final edges are clean.
+
+## Add a car
+
+A new car needs a model and one definition file. [Vite discovers definitions](vehicles/catalog.js) at build time. [The registry](vehicles/registry.js) checks the metadata and resolves paths under `public/models/`. Only the selected car's model and textures are requested at runtime.
+
+### 1. Inspect the asset
+
+- Start with a **self-contained GLB** in `/embed.html`. Try the orientation control and the material list before writing a preset. For a multi-file glTF, keep the mesh, buffers and texture files together and test through a URL. Meshopt is configured. Draco and KTX2 need additional decoders.
+- Use **Y up, +Z forward**. The adapter scales the Z extent to the specified length in metres and places the lowest vertex at ground level. Remove turntables, detached parts, hidden floor meshes and stray vertices that distort the bounds.
+- Separate painted panels, cabin panes, lamp lenses, emitters, tire rubber, brake discs, rims and mirror glass. Check normals under a long reflected line. Preserve intentional creases and UV seams.
+- Keep texture filenames and letter case identical to the exported references. A mismatch can work on a Windows checkout and fail on the deployed site.
+- Record the artist, source URL, license and modifications. Check whether the model and textures may be distributed as downloadable web assets before publishing them.
+
+### 2. Add a definition
+
+Put the model at `public/models/example-coupe/car.glb`. Create `vehicles/example/coupe/index.js`. Replace the example credit fields and material names with values from your export.
+
+```js
+export default {
+  id: 'example-coupe',
+  brand: 'Example',
+  model: 'Coupe',
+  artist: 'Original artist',
+  source: 'https://example.org/model',
+  license: 'License name',
+  spec: {
+    url: 'example-coupe/car.glb',
+    length: 4.6,
+    paint: ['BodyPaint'],
+    finishes: [
+      // Label, sRGB color, metalness, roughness
+      ['Blue', '#2065b9', 0.79, 0.32],
+      ['White', '#e6e6e8', 0.62, 0.32],
+    ],
+    windows: ['CabinGlass'],
+    glass: ['LampCover'],
+    mirrorGlass: 'MirrorSurface',
+    lights: {
+      // Emission color, daytime intensity, nighttime intensity
+      DaytimeRunningLight: [0xf5faff, 2, 10],
+    },
+  },
+}
+```
+
+For the first load, you can omit everything inside `spec` except `url` and `length`. Add paint switching after verifying the material names. Run `npm run test:catalog` and open `/?car=example-coupe&hall=alpine`. The default export is discovered automatically. Keep its ID stable so existing links keep working.
+
+| Setting                          | When to use it                                                                                                                                                          |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`, `trim`, `year`, `order` | Customize the dropdown and title. Lower order values appear first.                                                                                                      |
+| `licenseUrl`                     | Link to the actual terms when they live separately from the model page. Source and license links use HTTPS.                                                             |
+| `spec.yaw`                       | Use radians. Try `Math.PI` when the car faces backwards.                                                                                                                |
+| `spec.wheels`                    | Supply half-track, front axle distance and rear axle distance from the centre, all in metres. These locate the floor shading. The mesh determines actual wheel contact. |
+| `spec.windows`                   | Omit for automatic detection, or use an empty array to disable it. Adjust `windowTransmission` for tint.                                                                |
+| `spec.mirrorGlass`               | Name the mirror surface only. Both exterior panes must be present. Their planes are fitted at load time and assume fixed housings.                                      |
+| `spec.bevel`                     | Enable for hard static body edges. Expanded geometry takes extra memory. Check distant highlights as well as close-ups.                                                 |
+| `spec.tune(root)`                | Make export-specific material or geometry corrections after shared material matching. See [Lamborghini finishes](vehicles/lamborghini/shared.js).                       |
+| `adapt(preset)`                  | Wrap preparation when a model needs work before matching or after preparation. See [Model Y](vehicles/tesla/model-y/index.js).                                          |
+
+### 3. Bake optional occlusion
+
+The [Node exporter](tools/bake.mjs) traverses meshes in viewer order. The [Python tracer](tools/bake.py) samples 128 directions by default and writes one visibility byte per vertex. Nearby obstructions contribute more than distant ones. Run these commands on trusted local models with normals and static triangle geometry.
+
+```sh
+python -m pip install numpy embreex
+node tools/bake.mjs public/models/example-coupe/car.glb public/models/example-coupe/car.ao
+```
+
+Set `spec.aoUrl` to `example-coupe/car.ao`. Rebuild it after any change to mesh order, subdivision or vertex layout. Matching byte counts cannot detect vertices that were reordered. If a tuning hook changes topology, reproduce that step in the baker. The Model Y uses its own `--model-y` path and 384 directions. Omit `aoUrl` while diagnosing a new mesh to isolate live occlusion.
+
+### 4. Review the car in motion
+
+| Symptom                                         | First check                                                                                                                  |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Paint changes also recolor trim                 | Split shared materials before matching. Check whether a source color or roughness map still encodes the old finish.          |
+| Roof highlights look jagged                     | Orbit in Light Tunnel. Look for coarse geometry, a hard normal seam or overlapping surfaces along the bend.                  |
+| Glass is cloudy or very dark                    | Check for duplicated panes, an opaque interior shell or lamp covers included in `windows`. Compare with refraction disabled. |
+| One tire floats                                 | Inspect the actual minimum Y of each tire in world space. A global offset cannot correct unequal axle heights.               |
+| Small dark triangles appear after re-export     | Disable the baked map and check vertex order. Inspect winding and coincident surfaces next.                                  |
+| Lights shimmer on the floor                     | Compare a stationary frame with a slow drag. Inspect reflection texture filtering and subpixel light widths.                 |
+| A shader stops working after upgrading Three.js | Check the `onBeforeCompile` replacement points against the new shader chunks. A missing match can silently skip an effect.   |
+
+## Embed the viewer
+
+Run `npm pack` in this repository and install the resulting tarball in a Vite app. The package exports the renderer. Host the model yourself and copy `public/halls/` to the consuming app's public directory. Give the canvas a nonzero CSS height.
+
+```js
+import { createShowroom, vehicle } from 'virtual-showroom'
+
+const base = import.meta.env.BASE_URL
+const viewer = createShowroom(document.querySelector('canvas'), {
+  vehicle: vehicle({ url: base + 'models/example-coupe/car.glb', length: 4.6 }),
+  hallAssets: base + 'halls/',
+  initialHall: 'alpine',
+})
+
+if (await viewer.ready) {
+  viewer.view('profile')
+  viewer.setEffects({ night: true })
+}
+
+// Call viewer.dispose() on unmount or before reusing the canvas.
+```
+
+Use `viewer.setHall('rotunda')` to change rooms while preserving the vehicle. Use `viewer.setColor(index)` only when the preset defines finishes. See the [API and asset notes](showroom/README.md) and the [model integration guide](vehicles/README.md).
+
+## Development and deployment
+
+| Command                                                   | What it checks or creates                                                                                              |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `npm run verify`                                          | ESLint, formatting, catalog checks, production build and browser suites on a temporary preview server                  |
+| `npm run test:catalog`                                    | Model discovery, required credits, duplicate IDs and asset paths                                                       |
+| `npm test`, `npm run test:vehicles`, `npm run test:halls` | Individual browser suites with Vite running. Override the server with `SHOWROOM_URL`, including a trailing slash.      |
+| `npm run docs:shots`                                      | Rebuild and refresh the eight 1600 × 900 JPEGs in [docs](docs/) using [the camera definitions](tools/readme-shots.mjs) |
+| `npm run visual`                                          | Save optional regression captures under the ignored `screenshots/` directory with Vite running                         |
+| `npm run format`, `npm run lint:fix`                      | Apply Prettier formatting and available ESLint fixes                                                                   |
+| `uvx ruff check tools`, `uvx ruff format --check tools`   | Check the optional Python exporter and baking scripts                                                                  |
+| `npm run build:pages`                                     | Build with the GitHub Pages base path `/showroom/`                                                                     |
+
+[The GitHub Actions workflow](.github/workflows/pages.yml) checks pushes to `main`, builds the site and publishes only `dist/` to [GitHub Pages](https://jeantimex.github.io/showroom/). Everything under `public/` is included in the deployment. Keep source Blender files, credentials and unpublished assets outside that directory. If the deployment URL changes, update the Vite base, canonical URL, social cards, structured data and [sitemap](public/sitemap.xml) together.
+
+## Credits and reuse
+
+The screenshots are browser captures of the rendered models with adapted materials, lighting and camera framing. Each model's source and license are linked in the viewer.
+
+- [Bugatti Chiron Super Sport 300+ and garage](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) by vasu30122009. The preset records the CGTrader RF license with a no-AI restriction.
+- [Lamborghini Aventador SVJ](https://sketchfab.com/3d-models/lamborghini-aventador-svj-sdc-free-784e4656aca649cca55d6b18740a19b2) and [Centenario Roadster](https://sketchfab.com/3d-models/lamborghini-centenario-roadster-sdc-938d3e3642cf4ea895c62c2a4bf6fc08) by SDC Performance, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [2026 Tesla Model Y Performance](https://sketchfab.com/3d-models/2026-tesla-model-y-performance-8a0bc252f9da4015a02a7bd99efd4847) by BloxBloger, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). **The bundled Model Y is for noncommercial use.**
+- [Hall textures, HDR environments and model provenance](showroom/README.md#切换展厅) include links to the Poly Haven assets and intermediate model sources.
+- The GitHub mark comes from [Primer Octicons](https://github.com/primer/octicons) under its [MIT license](public/octicons-license.txt).

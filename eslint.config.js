@@ -16,7 +16,7 @@ export default defineConfig([
     languageOptions: { globals: globals.node },
   },
   {
-    files: ['tests/**/*.mjs', 'tools/materials.mjs'],
+    files: ['tests/**/*.mjs', 'tools/materials.mjs', 'tools/readme-shots.mjs'],
     languageOptions: { globals: globals.browser },
   },
   prettier,

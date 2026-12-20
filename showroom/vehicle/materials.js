@@ -118,6 +118,8 @@ export function metallicPaint(mat, height) {
 }
 
 export function applyBake(root, bytes, strength) {
+  // tools/bake.mjs writes one normalized byte per vertex in traversal order.
+  // Transparent meshes still consume their bytes even though they skip shading.
   let offset = 0
   const materials = new Set()
   root.traverse((node) => {
@@ -163,7 +165,8 @@ export function applyBake(root, bytes, strength) {
 }
 
 export function studioReflections(car) {
-  // The reference flags reflections that travel away from the camera across the studio.
+  // Several meshes can share one material. Wrap its existing compile hook once
+  // so the paint and AO patches survive the environment shader changes.
   const seen = new Set()
   car.traverse(({ material }) => {
     for (const mat of [material].flat()) apply(mat)

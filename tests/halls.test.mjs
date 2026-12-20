@@ -36,6 +36,14 @@ try {
     assert(dark > 1000 && bright > 1000, 'Missing light or shadow in frame')
     return data
   }
+  // Old bookmarks must keep the requested car and open the default room.
+  await p.goto(base + '?capture=1&car=aventador&hall=studio')
+  await settle('alpine')
+  assert.equal(await p.inputValue('#model'), 'aventador')
+  assert.deepEqual(
+    await p.locator('#hall option').evaluateAll((options) => options.map((option) => option.value)),
+    ['alpine', 'rotunda', 'vector', 'garage'],
+  )
   // Low three-quarter cameras for comparison with the London and Geneva photos.
   for (const [car, position] of [
     ['bugatti', [3.7, 0.57, 5.7]],
@@ -64,15 +72,15 @@ try {
           if (Math.min(detail[i], detail[i + 1], detail[i + 2]) > 235) leds++
         }
       assert(leds > 150, 'Missing Chiron running lights')
-      await switchTo('studio')
+      await switchTo('rotunda')
       await p.evaluate(() =>
         window.__app.applyShot({
           state: { id: 'catalog', night: false },
           camera: { position: [3.7, 0.65, 5.7], target: [0, 0.58, 0.46], fov: 23 },
         }),
       )
-      await settle('studio')
-      await capture('screenshots/bugatti-studio.png')
+      await settle('rotunda')
+      await capture('screenshots/bugatti-rotunda.png')
       await switchTo('garage')
       await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: false } }))
       await settle('garage')
@@ -219,7 +227,7 @@ try {
       await switchTo(hall)
       await capture()
     }
-    await switchTo('studio')
+    await switchTo('garage')
     await capture()
     assert.deepEqual(errors, [])
     console.log(car, 'passed')
@@ -235,7 +243,7 @@ try {
       ),
     )
   const closed = await doorPose()
-  for (const hall of ['alpine', 'studio']) {
+  for (const hall of ['alpine', 'rotunda']) {
     await switchTo(hall)
     await p.evaluate(() => {
       window.__app.applyShot({ state: { id: 'profile', night: false } })

@@ -1,7 +1,6 @@
-// Bake independent day, night and neutral environments once per viewer. The temporary lighting
-// stage can then be released.
+// Daylight comes from each hall. Bake the shared night lights and neutral fallback once.
 import * as T from 'three'
-export function studioMaps(renderer, lowProfile, hdr) {
+export function lightingMaps(renderer, lowProfile) {
   // A separate reflection stage keeps the softboxes out of the camera shot.
   const stage = new T.Scene()
   stage.background = new T.Color(0.027, 0.029, 0.034)
@@ -49,7 +48,7 @@ export function studioMaps(renderer, lowProfile, hdr) {
     panel(0, 0.7, 10 * s, 7.5, lowProfile ? 0.94 : 1.7, s > 0 ? 3.2 : 2.56, undefined, 0.35)
     for (const z of [-7.1, 7.1]) panel(6.4 * s, 4, z, 6.4, 3.8, 3.2, undefined, 0.035, 0.08, 0.2)
   }
-  if (hdr) {
+  {
     panel(0, 2.6, -6, 7.5, 0.58, 5.8, undefined, 0.3, 0.15, 0.4)
     panel(0, 5.4, -6, 8.6, 2.6, 5.1, [1, 0.97, 0.92], 0.32, 0.16, 0.7)
     // Black flags break up the side strip. A small kicker catches the shoulder.
@@ -59,7 +58,8 @@ export function studioMaps(renderer, lowProfile, hdr) {
       panel(4 * s, 2.9, 1.2, 6.2, 0.28, 5.2, undefined, 0.24, 0.12, 0.5)
     }
   }
-  const dayCards = stage.children.length
+  // Dim the broad fill panels before adding the narrow blue night strips.
+  for (const panel of stage.children) panel.material.uniforms.radiance.value.multiplyScalar(0.043)
   const blue = [0.8, 0.89, 1]
   panel(0, 4.2, 0.3, 0.42, 13, 4.1, blue, 0.14)
   for (const s of [-1, 1]) {
@@ -67,58 +67,31 @@ export function studioMaps(renderer, lowProfile, hdr) {
     panel(2.9 * s, 2.7, 0.2, 14, 0.17, 5.6, blue, 0.2)
     panel(0, -0.1, 11 * s, 9, 0.6, s > 0 ? 0.8 : 1.1, blue, 0.3)
   }
-  const levels = stage.children.map((m) => m.material.uniforms.radiance.value.clone())
-  function illuminate(dark) {
-    stage.children.forEach((m, i) =>
-      m.material.uniforms.radiance.value
-        .copy(levels[i])
-        .multiplyScalar(i < dayCards ? (dark ? 0.043 : hdr ? 0.62 : 1) : Number(dark)),
-    )
-  }
-  // Reflect the cyclorama and the floor as seen from the probe at y=1.
   const enclosure = new T.Mesh(
     new T.SphereGeometry(40, 48, 24),
     new T.ShaderMaterial({
       side: T.BackSide,
-      uniforms: { night: { value: 0 }, panorama: { value: hdr } },
-      defines: hdr ? { STUDIO_HDR: 1 } : {},
       vertexShader: `varying vec3 dir;
       void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 dir;uniform float night;
-      #ifdef STUDIO_HDR
-        uniform sampler2D panorama;
-      #endif
+      fragmentShader: `varying vec3 dir;
       void main(){
         vec3 r=normalize(dir);
         float elevation=r.y/max(length(r.xz),.0001);
         float height=1.+42.*elevation;
         float key=.62+.38*dot(normalize(r.xz+1.e-6),vec2(.7833,.6216));
-        vec3 wall=vec3(.006,.0065,.008)*mix(1.,.25,night)
-          +key*exp(-pow(max(0.,height/2.4),1.35))*mix(vec3(.36,.396,.45),vec3(.015,.027,.06),night);
+        vec3 wall=vec3(.006,.0065,.008)*.25
+          +key*exp(-pow(max(0.,height/2.4),1.35))*vec3(.015,.027,.06);
         vec2 p=abs(r.xz)/max(-r.y,.001);
         float falloff=pow(1.+dot(p*vec2(1.,.6),p*vec2(1.,.6))/36.,-1.3);
         float strip=(1.-smoothstep(5.5,9.5,p.y))/(1.+pow(abs(p.x-2.9)/1.15,2.));
-        vec3 ground=vec3(.024,.0245,.026)*mix(1.84*falloff+.135,.12*falloff+.02+1.34*strip,night);
+        vec3 ground=vec3(.024,.0245,.026)*(.12*falloff+.02+1.34*strip);
         vec3 env=height<0.?ground:wall;
-        #ifdef STUDIO_HDR
-          // Keep the dark floor and the night rig. Only bake the panorama into the day probe.
-          vec2 uv=vec2(fract(atan(r.z,r.x)*.15915494+.56),asin(clamp(r.y,-1.,1.))*.31830989+.5);
-          vec3 light=texture2D(panorama,uv).rgb;
-          light*=.85/(1.+dot(light,vec3(.2126,.7152,.0722))*.075);
-          env+=light*smoothstep(-.2,.22,r.y)*(1.-night);
-        #endif
         gl_FragColor=vec4(env,1.);
       }`,
     }),
   )
-  illuminate(false)
   stage.add(enclosure)
   const pmrem = new T.PMREMGenerator(renderer)
-  const lights = pmrem.fromScene(stage, 0, 0.1, 50, { size: 512 })
-  stage.remove(enclosure)
-  illuminate(true)
-  enclosure.material.uniforms.night.value = 1
-  stage.add(enclosure)
   const evening = pmrem.fromScene(stage, 0, 0.1, 50, { size: 512 })
   const neutral = new T.Scene()
   neutral.background = new T.Color(0.52, 0.52, 0.52)
@@ -129,5 +102,5 @@ export function studioMaps(renderer, lowProfile, hdr) {
     m.material.dispose()
   })
 
-  return { lights, evening, flat }
+  return { evening, flat }
 }

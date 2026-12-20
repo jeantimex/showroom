@@ -92,7 +92,6 @@ export function hallLibrary(base) {
   }
   return {
     async get(id) {
-      if (id === 'studio') return
       const [floor, metal, stone, wood, sky, light, garage] = await Promise.all([
         maps('floor'),
         id !== 'rotunda' && maps('metal'),

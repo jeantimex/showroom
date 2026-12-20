@@ -6,7 +6,15 @@ import { studioReflections, applyBake, metallicPaint } from './materials.js'
 import * as T from 'three'
 import { glazing } from './glazing.js'
 
-// Standard vehicle space is Y-up, nose towards +Z, centred on the floor.
+/**
+ * Describe a vehicle from a glTF URL or a factory that returns a fresh Object3D.
+ * Set yaw in radians to point the nose along +Z before measuring length in metres.
+ * The lowest vertex rests on Y = 0, so exclude showroom floors from the export.
+ *
+ * Material names match the source asset exactly. Use windows for cabin panes
+ * and glass for switchable lamp covers. Omitting windows enables detection,
+ * while an empty array explicitly disables it.
+ */
 export function vehicle({
   url,
   create,
@@ -23,7 +31,6 @@ export function vehicle({
   lights = {},
   tune,
   aoUrl,
-  hdrUrl,
   bevel = false,
 }) {
   if (!url && !create) throw Error('Provide a vehicle URL or create() factory')
@@ -35,7 +42,6 @@ export function vehicle({
     mirrorGlass,
     finishes,
     aoUrl,
-    hdrUrl,
     prepare(root, bake) {
       const bounds = new T.Box3().setFromObject(root, true)
       const center = bounds.getCenter(new T.Vector3())
@@ -85,6 +91,8 @@ export function vehicle({
       })
       if (finishes.length && !paints.size)
         throw Error('No paint material matched the vehicle finishes')
+      // Match the offline baker's vertex order. Apply model-specific subdivisions
+      // before attaching AO, then let bevel expansion duplicate the AO attributes.
       tune?.(root)
       const strength = { value: 1 }
       for (const paint of paints.values()) metallicPaint(paint, size.y)
@@ -101,6 +109,8 @@ export function vehicle({
           for (const mat of windows.values()) mat.visible = lenses
         },
         lowProfile: size.y / length < 0.29,
+        // Floor shader layout in metres: shadow half-width, half-length, half-track,
+        // front axle distance and optional rear axle distance from the centre.
         footprint: [size.x * 0.34, length * 0.37, ...(wheels ?? [size.x * 0.41, length * 0.29])],
         pose: defaultPose(size),
         color(i) {
@@ -131,6 +141,8 @@ function defaultPose({ x: w, y: h, z: l }) {
     if (id === 'roof') {
       const distance =
         2.35 * Math.max(l / Math.max(1, aspect), ((open ? 2 : 1) * w) / Math.min(1, aspect)) + h
+      // A tiny horizontal offset fixes the azimuth at the pole so the roof view
+      // has a predictable orientation in portrait and landscape.
       pos.set(aspect < 1 ? 0 : 0.0001, distance, aspect < 1 ? -0.0001 : 0)
     } else if (id === 'detail') {
       target.set(w * 0.2, h * 0.48, l * 0.44)

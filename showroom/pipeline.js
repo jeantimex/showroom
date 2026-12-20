@@ -63,7 +63,7 @@ export function pipeline(renderer){
         gl_FragColor=vec4(film(max(c,0.)),sampleWeight);
       }`
   }))
-  return (scene,camera,ao,night,index)=>{
+  const render=(scene,camera,ao,night,index)=>{
     renderer.getDrawingBufferSize(size)
     jitter(camera,size,index)
     target.setSize(size.x,size.y)
@@ -77,4 +77,9 @@ export function pipeline(renderer){
     jitter(camera,size,0)
     finish(renderer,pass,size,index)
   }
+  render.dispose=()=>{
+    target.dispose();pass.material.dispose();pass.dispose()
+    finish.dispose();gtao.dispose();bloom.dispose()
+  }
+  return render
 }

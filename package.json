@@ -1,24 +1,33 @@
 {
   "name": "virtual-showroom",
   "version": "1.0.0",
-  "description": "",
+  "description": "Embeddable Three.js vehicle showroom with optional model adapters",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node check.mjs",
     "reference": "node shots.mjs --reference",
-    "visual": "node shots.mjs && node metrics.mjs"
+    "visual": "node shots.mjs && node metrics.mjs",
+    "test:vehicles": "node vehicles.test.mjs"
   },
   "keywords": [],
   "type": "module",
   "dependencies": {
-    "lucide": "^1.94.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "playwright": "^1.66.1",
     "pngjs": "^7.0.0",
-    "vite": "^8.4.4"
-  }
+    "vite": "^8.4.4",
+    "lucide": "^1.94.0"
+  },
+  "exports": {
+    ".": "./showroom/index.js",
+    "./outlander": "./vehicles/outlander/index.js"
+  },
+  "files": [
+    "showroom",
+    "vehicles/outlander"
+  ]
 }

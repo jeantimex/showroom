@@ -1,4 +1,4 @@
-﻿import * as T from 'three'
+import * as T from 'three'
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js'
 
 // A balanced, rotated subpixel pattern. The central sample also serves as
@@ -49,7 +49,7 @@ export function resolve(type){
         #include <colorspace_fragment>
       }`
   }))
-  return function(renderer,grade,size,index){
+  const render=function(renderer,grade,size,index){
     history.setSize(size.x,size.y)
     grade.material.uniforms.sampleWeight.value=1/(index+1)
     renderer.setRenderTarget(history)
@@ -63,4 +63,8 @@ export function resolve(type){
     output.material.uniforms.amount.value=index===0 ? .18 : Math.pow(2,-.9)
     output.render(renderer)
   }
+  render.dispose=()=>{
+    history.dispose();output.material.dispose();output.dispose()
+  }
+  return render
 }

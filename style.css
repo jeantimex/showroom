@@ -63,3 +63,11 @@ nav button{padding:0 10px}#doors{margin:0}#doors span,.brand span{display:none}
 .title{text-shadow:0 2px 20px #0005}
 @media(max-width:390px){.brand{font-size:12px}.brand svg{width:28px}.tools button{width:32px;height:32px}}
 @media(min-width:711px) and (max-width:1000px) and (min-height:551px){nav{margin:0 auto;flex-basis:100%;justify-content:center}footer{flex-wrap:wrap}#doors{margin-left:0}}
+
+[hidden]{display:none!important}
+#model{pointer-events:auto;cursor:pointer;max-width:32vw;color:white;background:#191b20;border:1px solid #ffffff38;border-radius:22px;padding:9px 12px;font:500 13px Arial;letter-spacing:0}
+#model:focus-visible{outline:2px solid var(--accent)}
+#credit{font:12px Arial;opacity:.82}
+#credit a{pointer-events:auto;color:inherit;text-underline-offset:3px}
+@media(max-width:850px){.brand{font-size:0;letter-spacing:0}.brand span{display:none}#model{font-size:12px;padding:8px}}
+@media(max-width:420px){.brand svg{display:none}#model{max-width:41vw}}

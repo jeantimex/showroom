@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 
-export function studio(renderer, scene) {
+export function studio(renderer, scene, footprint, lowProfile=false) {
   // A separate reflection stage keeps the softboxes out of the camera shot.
   const stage = new T.Scene()
   stage.background = new T.Color(0.027,0.029,0.034)
@@ -19,20 +19,25 @@ export function studio(renderer, scene) {
         }`
     }))
     mesh.position.set(x,y,z)
-    if(x===0 && y>4)mesh.rotation.x=Math.PI/2
+    if(y>4 && Math.abs(x)<1)mesh.rotation.x=Math.PI/2
     else if(Math.abs(x)===6.4 && z!==0)mesh.lookAt(.9*Math.sign(x),.3,.8*Math.sign(z))
     else if(Math.abs(x)===7.6)mesh.lookAt(0,y,0)
     else if(x===0)mesh.lookAt(0,y>.1?-.2:y,0)
     else mesh.lookAt(0,y>3?.3:y<2?-.1:0,z)
     stage.add(mesh)
   }
-  panel(0,4.4,.3,4.6,10.8,3.6,[1,.985,.96],.05,1,.55)
+  // Narrow ceiling strips leave dark separation on a shallow hood.
+  if(lowProfile){
+    for(const s of [-1,1]){
+      panel(.98*s,4.8,.3,1.42,10,3.8,[1,.985,.96],.18,.14,.72)
+    }
+  }else panel(0,4.4,.3,4.6,10.8,3.6,[1,.985,.96],.05,1,.55)
   panel(0,8,0,24,30,.2,[.92,.95,1],.3)
   for(const s of [-1,1]){
-    panel(6.4*s,1.5,0,15,.9,6.5,undefined,.1,1,.3)
+    panel(6.4*s,1.5,0,15,lowProfile ? .58 : .9,6.5,undefined,.1,1,.3)
     panel(5.6*s,3.7,0,19,1.5,5.85,undefined,.05,.05,.2)
     panel(7.6*s,-.02,0,19,1.5,3.4,undefined,.06,1,.25)
-    panel(0,.7,10*s,7.5,1.7,s>0?3.2:2.56,undefined,.35)
+    panel(0,.7,10*s,7.5,lowProfile ? .94 : 1.7,s>0?3.2:2.56,undefined,.35)
     for(const z of [-7.1,7.1])panel(6.4*s,4,z,6.4,3.8,3.2,undefined,.035,.08,.2)
   }
   const dayCards=stage.children.length
@@ -71,15 +76,15 @@ export function studio(renderer, scene) {
   illuminate(false)
   stage.add(enclosure)
   const pmrem = new T.PMREMGenerator(renderer)
-  const lights=pmrem.fromScene(stage,0,.1,50,{size:512}).texture
+  const lights=pmrem.fromScene(stage,0,.1,50,{size:512})
   stage.remove(enclosure)
   illuminate(true)
   enclosure.material.uniforms.night.value=1
   stage.add(enclosure)
-  const evening=pmrem.fromScene(stage,0,.1,50,{size:512}).texture
+  const evening=pmrem.fromScene(stage,0,.1,50,{size:512})
   const neutral=new T.Scene()
   neutral.background=new T.Color(.52,.52,.52)
-  const flat=pmrem.fromScene(neutral,0,.1,50,{size:64}).texture
+  const flat=pmrem.fromScene(neutral,0,.1,50,{size:64})
   pmrem.dispose()
   stage.children.forEach(m=>{m.geometry.dispose();m.material.dispose()})
 
@@ -110,11 +115,15 @@ export function studio(renderer, scene) {
   scene.add(lines)
   const shader = {...Reflector.ReflectorShader,uniforms:{
     ...Reflector.ReflectorShader.uniforms,
+    carSize:{value:new T.Vector4(...footprint.slice(0,4))},
+    rearAxle:{value:footprint[4]??footprint[3]},
     mirrorDepth:{value:null},inverseMirror:{value:new T.Matrix4()},
     dark:{value:0},strength:{value:1}, horizon:{value:new T.Color()}
   }}
   shader.vertexShader='varying vec3 world;\n'+shader.vertexShader.replace('vUv =','world=(modelMatrix*vec4(position,1.)).xyz; vUv =')
   shader.fragmentShader=`
+    uniform vec4 carSize;
+    uniform float rearAxle;
     uniform sampler2D tDiffuse,mirrorDepth;
     uniform mat4 inverseMirror,projectionMatrix;
     uniform vec3 color,horizon;uniform float strength,dark;
@@ -122,9 +131,10 @@ export function studio(renderer, scene) {
     varying vec3 world;
     void main(){
       vec2 p=abs(world.xz);
-      float tire=length((p-vec2(.786,1.353))*vec2(1.,.89));
+      vec2 wheel=vec2(carSize.z,world.z<0.?rearAxle:carSize.w);
+      float tire=length((p-wheel)*vec2(1.,.89));
       float contact=exp(-18.*max(0.,tire-.11));
-      float d=length(max(p-vec2(.65,1.76),0.));
+      float d=length(max(p-carSize.xy,0.));
       float shadow=(1.-.93*exp(-d*d*3.8))*(1.-contact);
       vec2 st=vUv.xy/vUv.w;
       // The reflected camera clips on the ground. Invert that oblique
@@ -133,10 +143,10 @@ export function studio(renderer, scene) {
       vec4 point=inverseMirror*vec4(vec3(st,z)*2.-1.,1.);
       float travel=length(cameraPosition-world);
       float extra=max(0.,length(point.xyz/max(point.w,1.e-6))-travel);
-      float rough=.034+.3*pow(1.-shadow,2.);
+      float rough=${lowProfile?'.078':'.034'}+.3*pow(1.-shadow,2.);
       float footprint=rough*rough*2.4*extra/(travel+extra)*projectionMatrix[1][1]
         *float(textureSize(tDiffuse,0).y)*.5;
-      float level=clamp(log2(max(footprint,1.)),0.,6.5);
+      float level=clamp(log2(max(footprint,${lowProfile?'2.3':'1.'})),0.,6.5);
       vec3 reflection=min(vec3(10.),textureLod(tDiffuse,st,level).rgb);
       reflection*=1.-.4*clamp((extra-.25)/2.15,0.,1.);
       float nv=normalize(cameraPosition-world).y;
@@ -146,7 +156,7 @@ export function studio(renderer, scene) {
       float pools=exp(-pow(max(p.y-4.5,0.)*.52,2.)-pow(abs(p.x-.8),2.)) * smoothstep(2.2,4.,world.z);
       float illumination=mix(1.84*bank+.135,.12*bank+.02+1.34*strip+3.1*pools,dark);
       vec3 base=color*illumination*(1.-fresnel);
-      vec3 floorLight=base*shadow+reflection*fresnel*strength;
+      vec3 floorLight=base*shadow+reflection*fresnel*strength${lowProfile?'*.73':''};
       vec3 edge=vec3(.006,.0065,.008)*mix(1.,.55,dark)+horizon*(.62+.38*dot(normalize(world.xz+1e-5),vec2(.7833,.6216)));
       gl_FragColor=vec4(mix(floorLight,edge,smoothstep(13.,40.,length(p))),1.);
       #include <tonemapping_fragment>
@@ -172,9 +182,9 @@ export function studio(renderer, scene) {
   floor.rotation.x=-Math.PI/2
   floor.position.y=-.004
   scene.add(floor)
-  return (night,boxes,mirror)=>{
+  function update(night,boxes,mirror){
     lines.visible=night && boxes
-    scene.environment=boxes?(night?evening:lights):flat
+    scene.environment=(boxes?(night?evening:lights):flat).texture
     floor.material.uniforms.dark.value=Number(night)
     floor.material.uniforms.strength.value=Number(mirror)
     floor.material.uniforms.horizon.value.setRGB(...(night?[.034,.06,.135]:[.36,.396,.45]))
@@ -182,4 +192,9 @@ export function studio(renderer, scene) {
     floor.material.uniforms.color.value.setRGB(...(night?[.055,.059,.065]:[.024,.0245,.026]))
     scene.environmentIntensity=night ? 2.27 : 1
   }
+  update.dispose=()=>{
+    for(const target of [lights,evening,flat,mirror])target.dispose()
+    scene.environment=null
+  }
+  return update
 }

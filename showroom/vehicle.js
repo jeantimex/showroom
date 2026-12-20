@@ -1,0 +1,90 @@
+import {studioReflections,applyBake,metallicPaint} from './materials.js'
+import * as T from 'three'
+import {glazing} from './glazing.js'
+
+// Standard vehicle space is Y-up, nose towards +Z, centred on the floor.
+export function vehicle({url,create,yaw=0,length=4.7,paint=[],glass=[],finishes=[],wheels,pose,lights={},tune,aoUrl}){
+  if(!url && !create)throw Error('Provide a vehicle URL or create() factory')
+  if(!Number.isFinite(length)||length<=0)throw Error('Expected a positive display length')
+  return {
+    url,create,pose,finishes,aoUrl,
+    prepare(root,bake){
+      const bounds=new T.Box3().setFromObject(root,true)
+      const center=bounds.getCenter(new T.Vector3())
+      const size=bounds.getSize(new T.Vector3())
+      if(!size.z||!size.x||!size.y)throw Error('Vehicle has empty bounds')
+      const scale=length/size.z
+      root.scale.setScalar(scale)
+      root.position.set(-center.x,-bounds.min.y,-center.z).multiplyScalar(scale)
+      size.multiplyScalar(scale)
+      const paints=new Map(),windows=new Map(),lamps=new Set()
+      function replace(mat){
+        if(glass.includes(mat.name)){
+          if(!windows.has(mat))windows.set(mat,glazing(.86))
+          return windows.get(mat)
+        }
+        if(mat.emissive && Object.hasOwn(lights,mat.name))lamps.add(mat)
+        if(!paint.includes(mat.name))return mat
+        if(!paints.has(mat)){
+          const body=new T.MeshPhysicalMaterial()
+          if(mat.isMeshStandardMaterial)T.MeshStandardMaterial.prototype.copy.call(body,mat)
+          else body.color.copy(mat.color)
+          body.clearcoat=1
+          body.clearcoatRoughness=.028
+          paints.set(mat,body)
+        }
+        return paints.get(mat)
+      }
+      root.traverse(node=>{
+        if(node.isMesh)node.material=Array.isArray(node.material)?node.material.map(replace):replace(node.material)
+      })
+      if(finishes.length&&!paints.size)throw Error('No paint material matched the vehicle finishes')
+      tune?.(root)
+      const strength={value:1}
+      for(const paint of paints.values())metallicPaint(paint,size.y)
+      if(bake)applyBake(root,bake,strength)
+      studioReflections(root)
+      return {
+        optics(night,lenses,emit){
+          for(const mat of lamps){
+            const [hex,day,power]=lights[mat.name]
+            mat.emissive.set(hex)
+            mat.emissiveIntensity=emit?(night?power:day):0
+          }
+          for(const mat of windows.values())mat.visible=lenses
+        },
+        lowProfile:size.y/length<.29,
+        footprint:[size.x*.34,length*.37,...(wheels??[size.x*.41,length*.29])],
+        pose:defaultPose(size),
+        color(i){
+          const [,hex,metal=.85,rough=.36]=finishes[i]
+          for(const m of paints.values()){m.color.set(hex);m.metalness=metal;m.roughness=rough}
+        },
+        effects(coat,ao){
+          strength.value=Number(ao)
+          for(const m of paints.values()){m.clearcoat=Number(coat);m.needsUpdate=true}
+        }
+      }
+    },
+    yaw
+  }
+}
+
+function defaultPose({x:w,y:h,z:l}){
+  return (id,aspect,open)=>{
+    const target=new T.Vector3(0,h*.5,0)
+    const pos=new T.Vector3()
+    if(id==='roof'){
+      const distance=2.35*Math.max(l/Math.max(1,aspect),(open?2:1)*w/Math.min(1,aspect))+h
+      pos.set(aspect<1?0:.0001,distance,aspect<1?-.0001:0)
+    }else if(id==='detail'){
+      target.set(w*.2,h*.48,l*.44)
+      pos.copy(target).add(new T.Vector3(0,.12,l*.3/Math.min(1,aspect)))
+    }else{
+      const angle={overview:.78,profile:Math.PI/2,rear:2.39}[id]
+      const radius=Math.max(2.1*h+l*.6,1.7*l,2.25*Math.hypot(w,l)/aspect)
+      pos.set(Math.sin(angle)*radius,h*.92,Math.cos(angle)*radius)
+    }
+    return {pos,target,minDistance:id==='detail' ? .5 : Math.min(l*.55,2.6)}
+  }
+}

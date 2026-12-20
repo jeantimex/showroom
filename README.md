@@ -4,9 +4,13 @@ An independent Three.js WebGL showroom study of [Neotix’s Outlander demo](http
 
 ![Studio overview](test.png)
 
+## Reuse
+
+See [the integration guide](showroom/README.md) for the package API, model setup, attribution and tests. Open [the standalone example](embed.html) to try a local GLB. The top-left selector switches models.
+
 ## Asset dependency
 
-The viewer loads [the processed Outlander](public/models/outlander.glb) locally. Vite includes it in dist/models during the build. No external server is needed at runtime. The original file came from [the demo](https://hpe-testdrive-demo.vercel.app/models/outlander.glb). Both the site credits and file metadata identify [Mitsubishi Outlander PHEV (2026) by geyges](https://sketchfab.com/3d-models/mitsubishi-outlander-phev-2026-e41b50e2ab774b59834b1c3859f31123) under Sketchfab Standard. Before publishing, secure rights for the model and any processed derivative, and host your own authorized version. To override the bundled asset, set `VITE_CAR_URL` in `.env.local` and restart Vite. The viewer expects the demo’s Car root, door metadata, material names, meter scale and _AO attributes. A stock Sketchfab export may need preparation.
+The viewer loads [the processed Outlander](public/models/outlander.glb) locally. Vite includes it in dist/models during the build. No external server is needed at runtime. The original file came from [the demo](https://hpe-testdrive-demo.vercel.app/models/outlander.glb). Both the site credits and file metadata identify [Mitsubishi Outlander PHEV (2026) by geyges](https://sketchfab.com/3d-models/mitsubishi-outlander-phev-2026-e41b50e2ab774b59834b1c3859f31123) under Sketchfab Standard. Before publishing, secure rights for the model and any processed derivative, and host your own authorized version. To override the bundled asset, set `VITE_CAR_URL` in `.env.local` and restart Vite. The Outlander adapter expects the demo’s Car root, door metadata, material names, meter scale and _AO attributes. A stock Sketchfab export may need preparation.
 
 ## What the reference does
 
@@ -14,7 +18,7 @@ Evidence comes from the [deployed module](https://hpe-testdrive-demo.vercel.app/
 
 | Area | Evidence and interpretation | Implementation here |
 | --- | --- | --- |
-| Geometry | GLB JSON lists 320 nodes, 303 mesh primitives, 1,114,923 triangles, 69 materials and five images in 10,737,908 bytes. Meshopt compression and quantization help delivery. | GLTFLoader and MeshoptDecoder in main.js. The doors interpolate from identity to their authored 60° rotations. There are no animation clips. |
+| Geometry | GLB JSON lists 320 nodes, 303 mesh primitives, 1,114,923 triangles, 69 materials and five images in 10,737,908 bytes. Meshopt compression and quantization help delivery. | GLTFLoader and MeshoptDecoder in showroom/index.js. The doors interpolate from identity to their authored 60° rotations. There are no animation clips. |
 | Studio | Near 1,359,432 the studio builds a 42 m radius backdrop and feathered light cards. A 4.6 × 10.8 m overhead bank at 5.4 m and two 15 × 0.9 m strips flank the car. Near 1,398,480 the renderer captures lighting without the car and prepares day and night maps. | studio.js builds a separate lighting scene. PMREM prefilters it for different material roughness levels. Separate day and night maps preserve the unlit strips as dark shapes in the daytime reflections. |
 | Paint | Near 1,257,120 the Moonstone preset pairs #6a7d93 with metalness 0.92 and roughness 0.38. The outer coat has strength 1 and roughness 0.028. Fine flake and broader orange-peel perturbations affect separate normals. Screen derivatives fade fine detail at distance. | car.js modifies MeshPhysicalMaterial with GLSL. A rough base spreads the reflections, while the smoother coat keeps a sharp white highlight. The noise functions and paint selection are approximations. |
 | Occlusion | Every primitive stores a normalized 8-bit _AO value per vertex. Only 22 primitives have UV0. The dW material setup adjusts occlusion when doors open and when the camera moves inside. | car.js multiplies indirect diffuse, specular and coat lighting by interpolated vertex occlusion. As doors open, the shader reduces cabin shading and raises the baked minimum to 0.42. |

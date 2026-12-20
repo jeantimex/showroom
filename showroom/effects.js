@@ -18,6 +18,7 @@ export function occlusionPass(depth){
   }))
   return {
     texture:buffer.texture,
+    dispose(){buffer.dispose();u.tNoise.value.dispose();quad.material.dispose();quad.dispose()},
     render(renderer,camera,size){
       const w=Math.ceil(size.x/2),h=Math.ceil(size.y/2)
       buffer.setSize(w,h)
@@ -81,6 +82,10 @@ export function bloomPass(type){
     }`)
   return {
     texture:up[0].texture,
+    dispose(){
+      for(const rt of [...down,...up])rt.dispose()
+      for(const pass of [reduce,expand]){pass.material.dispose();pass.dispose()}
+    },
     render(renderer,input,night){
       uniforms.threshold.value=night?1.6:1.4
       let source=input

@@ -8,7 +8,7 @@
 <body>
 <canvas aria-label="Outlander 3D view. Drag to orbit and scroll to zoom."></canvas>
 <header>
-<div class="brand"><svg width="36" height="25" viewBox="0 0 36 25" fill="currentColor"><path d="M0 24 13 1H35L31 8H18L9 24ZM13 24 21 10H30L22 24Z"/></svg>FORMA<span>STUDIO</span></div>
+<div class="brand"><svg width="36" height="25" viewBox="0 0 36 25" fill="currentColor"><path d="M0 24 13 1H35L31 8H18L9 24ZM13 24 21 10H30L22 24Z"/></svg>FORMA<span>STUDIO</span><select id="model" aria-label="Vehicle"></select></div>
 <div class="tools">
 <button id="lab" aria-label="Shader controls" title="Shader controls" popovertarget="effects"><i data-lucide="sliders-horizontal"></i></button>
 <div popover id="effects">
@@ -28,6 +28,7 @@
 <section class="title">
 <div class="label">Mitsubishi <b>/</b> 2026</div>
 <h1>Outlander <span>PHEV</span></h1>
+<div id="credit"></div>
 </section>
 <div id="loading" role="status">Preparing studio…</div>
 <footer>

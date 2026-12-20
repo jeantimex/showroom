@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forma Studio · 跑车材质对比</title>
+<style>
+*{box-sizing:border-box}
+body{background:#101114;color:#eee;max-width:1160px;margin:4vh auto;padding:0 24px;font:14px system-ui}
+header,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justify-content:space-between}
+h1{font-size:22px}button{font:inherit;color:white;background:#25282b;border:none;border-radius:20px;padding:9px 14px;cursor:pointer}
+button[aria-pressed=true]{color:#111;background:#dcfc76}
+figure{position:relative;width:100%;max-width:1100px;margin:20px 0;aspect-ratio:1100/680;--x:50%;overflow:hidden;border-radius:12px}
+img,input{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#stock{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+input{cursor:ew-resize;opacity:0}i{position:absolute;left:var(--x);border-left:2px solid #dcfc76;height:100%;pointer-events:none}
+b{position:absolute;top:4%;left:3%;pointer-events:none}b+b{left:auto;right:3%}a{color:#dcfc76}p{color:#b7bbc4}
+</style>
+<header><h1>跑车材质对比</h1><a>打开实时展厅 ↗</a></header>
+<nav>
+<button value="aventador">Aventador SVJ</button><button value="centenario">Centenario Roadster</button>
+<button value="overview">全景</button><button value="detail">前灯特写</button><button value="rear">车尾</button>
+</nav>
+<figure>
+<img id="current" alt="优化后"><img id="stock" alt="优化前"><i></i><b>优化前</b><b>优化后</b>
+<input type="range" aria-label="对比位置">
+</figure>
+<p>向左拖动查看新版。两侧相机相同，右侧调整了车漆颜色和反射、灯光、地面倒影，并加入了烘焙遮蔽。</p>
+<script>
+const cars=['aventador','centenario']
+let car=location.hash==='#centenario'?'centenario':'aventador',view='overview'
+const $=s=>document.querySelector(s)
+function show(){
+  $('a').href='../?car='+car
+  for(const key of ['stock','current'])$('#'+key).src=car+'-'+view+'-'+key+'.png'
+  document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',[car,view].includes(b.value)))
+  history.replaceState(null,'','#'+car)
+}
+for(const b of document.querySelectorAll('button'))b.onclick=()=>{
+  if(cars.includes(b.value))car=b.value
+  else view=b.value
+  show()
+}
+$('input').oninput=e=>$('figure').style.setProperty('--x',e.target.value+'%')
+show()
+</script>
+</html>

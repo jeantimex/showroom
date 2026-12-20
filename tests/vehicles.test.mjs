@@ -21,10 +21,10 @@ try {
   const settle = () => p.waitForFunction(() => window.__app?.settled, null, { timeout: 20000 })
   await settle()
   const cars = Object.keys(catalog)
-  // These four exports have calibrated tyre, material and glass assertions below.
-  const calibrated = ['aventador', 'centenario', 'bugatti', 'model-y']
+  // These exports have calibrated tyre, material and glass assertions below.
+  const calibrated = ['aventador', 'centenario', 'model-y']
   for (const id of calibrated) assert.ok(catalog[id], 'Missing baseline vehicle ' + id)
-  assert.equal(await p.inputValue('#model'), 'bugatti')
+  assert.equal(await p.inputValue('#model'), 'aventador')
   assert.deepEqual(
     await p.locator('#model option').evaluateAll((opts) => opts.map((o) => o.value)),
     cars,
@@ -37,6 +37,11 @@ try {
     }, id)
     await settle()
     const entry = catalog[id]
+    const expectedPaint = { aventador: 'Rosso', 'model-y': 'Pearl White Multi-Coat' }[id]
+    if (expectedPaint) {
+      assert.equal(await p.locator('#finish').textContent(), expectedPaint)
+      assert.equal(await p.getAttribute('#colors [aria-pressed=true]', 'title'), expectedPaint)
+    }
     assert.equal(await p.locator('#artist').textContent(), entry.artist)
     assert.equal(await p.getAttribute('#artist', 'href'), entry.source)
     assert.equal(await p.locator('#license').textContent(), entry.license)
@@ -111,7 +116,7 @@ try {
     // New cars can ship with a fixed finish. Exercise switching whenever a second finish exists.
     if (calibrated.includes(id) || entry.vehicle.finishes.length > 1) {
       const before = await pixels(p)
-      await p.evaluate(() => document.querySelector('#colors button:nth-child(2)').click())
+      await p.evaluate(() => document.querySelector('#colors button[aria-pressed=false]').click())
       await settle()
       const after = await pixels(p)
       let changed = 0
@@ -134,6 +139,8 @@ try {
   await p.setViewportSize({ width: 760, height: 430 })
   await p.goto(base + '?capture=1&car=model-y&hall=vector')
   await settle()
+  // The cyan reflection threshold was calibrated on silver paint.
+  await p.getByTitle('Quicksilver').evaluate((b) => b.click())
   await p.evaluate(() =>
     window.__app.applyShot({
       state: { id: 'panel', night: false },
@@ -260,33 +267,35 @@ try {
     bent > 500 && bent < on.width * on.height * 0.12,
     'Unexpected window refraction coverage ' + bent,
   )
-  // Catch one-pixel glints on the upper Chiron seal as the camera moves.
-  await p.setViewportSize({ width: 900, height: 320 })
-  await p.goto(base + '?capture=1&car=bugatti&hall=alpine')
-  await settle()
-  for (const dy of [0, 0.002, 0.004]) {
-    await p.evaluate(
-      (dy) =>
-        window.__app.applyShot({
-          state: { id: 'seal', night: false },
-          camera: { position: [2.43, 1.09 + dy, -0.26], target: [0.8, 0.961, -0.26], fov: 21 },
-        }),
-      dy,
-    )
+  if (cars.includes('bugatti')) {
+    // Catch one-pixel glints on the upper Chiron seal as the camera moves.
+    await p.setViewportSize({ width: 900, height: 320 })
+    await p.goto(base + '?capture=1&car=bugatti&hall=alpine')
     await settle()
-    const { data, width } = await pixels(p, dy ? undefined : 'screenshots/bugatti-seal.png')
-    const brightness = (x, y) => {
-      const i = 4 * (y * width + x)
-      return (data[i] + data[i + 1] + data[i + 2]) / 3
-    }
-    let spikes = 0
-    for (let x = 180; x < 440; x++)
-      for (let y = 102; y < 120; y++) {
-        if (brightness(x, y) > Math.max(brightness(x, y - 1), brightness(x, y + 1)) + 20) spikes++
+    for (const dy of [0, 0.002, 0.004]) {
+      await p.evaluate(
+        (dy) =>
+          window.__app.applyShot({
+            state: { id: 'seal', night: false },
+            camera: { position: [2.43, 1.09 + dy, -0.26], target: [0.8, 0.961, -0.26], fov: 21 },
+          }),
+        dy,
+      )
+      await settle()
+      const { data, width } = await pixels(p, dy ? undefined : 'screenshots/bugatti-seal.png')
+      const brightness = (x, y) => {
+        const i = 4 * (y * width + x)
+        return (data[i] + data[i + 1] + data[i + 2]) / 3
       }
-    assert(spikes < 3, 'Chiron window seal glints: ' + spikes)
-    assert(brightness(310, 185) > 100, 'Missing glass reflection')
-    console.log('Chiron seal brightness spikes', dy, spikes)
+      let spikes = 0
+      for (let x = 180; x < 440; x++)
+        for (let y = 102; y < 120; y++) {
+          if (brightness(x, y) > Math.max(brightness(x, y - 1), brightness(x, y + 1)) + 20) spikes++
+        }
+      assert(spikes < 3, 'Chiron window seal glints: ' + spikes)
+      assert(brightness(310, 185) > 100, 'Missing glass reflection')
+      console.log('Chiron seal brightness spikes', dy, spikes)
+    }
   }
   // A grazing angle used to turn the thin bevel into a dotted white line.
   await p.setViewportSize({ width: 740, height: 390 })
@@ -346,7 +355,7 @@ try {
     ['model-y', 0.97, 1.16, 0.623],
     ['aventador', 1.15, 0.94, 0.53],
     ['centenario', 1.02, 0.84, 0.64],
-    ['bugatti', 0.99, 0.86, 0.68],
+    ...(cars.includes('bugatti') ? [['bugatti', 0.99, 0.86, 0.68]] : []),
   ]) {
     await p.goto(base + '?capture=1&car=' + id + '&hall=alpine')
     await settle()

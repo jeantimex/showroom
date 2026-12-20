@@ -9,7 +9,8 @@ export async function loadModel({ vehicle, scene, assets, isDisposed, onProgress
     ? await vehicle.create()
     : (
         await loader.loadAsync(vehicle.url, (e) => {
-          if (!isDisposed() && e.total) onProgress?.(e.loaded / e.total)
+          const total = vehicle.modelBytes ?? e.total
+          if (!isDisposed() && total > 0) onProgress?.(Math.min(1, e.loaded / total))
         })
       ).scene
   assets.track(model)

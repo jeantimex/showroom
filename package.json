@@ -1,9 +1,11 @@
 {
   "name": "virtual-showroom",
   "version": "1.0.0",
+  "license": "MIT",
   "description": "Embeddable Three.js vehicle showroom",
   "scripts": {
     "dev": "vite",
+    "dev:local": "vite --mode private-demo",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node tests/smoke.mjs",
@@ -39,6 +41,8 @@
     ".": "./showroom/index.js"
   },
   "files": [
-    "showroom"
+    "showroom",
+    "ASSETS.md",
+    "THIRD_PARTY_NOTICES.md"
   ]
 }

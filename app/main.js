@@ -1,7 +1,16 @@
 // Mount one viewer per selected car. Keep history navigation and hall changes independent so
 // switching rooms preserves the current finish.
+import { beginLoading, showError } from './loading.js'
 import { enableCapture } from './capture.js'
-import { $, buttons, controls, showVehicle, showFinishes, updateControls } from './ui.js'
+import {
+  $,
+  buttons,
+  controls,
+  showVehicle,
+  showFinishes,
+  updateControls,
+  setupToolbar,
+} from './ui.js'
 import {
   createIcons,
   SlidersHorizontal,
@@ -11,6 +20,7 @@ import {
   CarFront,
   Warehouse,
   ChevronDown,
+  Ellipsis,
   Info,
   X,
 } from 'lucide'
@@ -18,33 +28,54 @@ import { createShowroom, views, halls, defaultHall } from '../showroom/index.js'
 import { catalog } from '../vehicles/catalog.js'
 
 createIcons({
-  icons: { SlidersHorizontal, Rotate3d, Moon, Maximize, CarFront, Warehouse, ChevronDown, Info, X },
+  icons: {
+    SlidersHorizontal,
+    Rotate3d,
+    Moon,
+    Maximize,
+    CarFront,
+    Warehouse,
+    ChevronDown,
+    Ellipsis,
+    Info,
+    X,
+  },
 })
 const initialView = () => (location.hash === '#roof' ? 'roof' : 'overview')
 let app
 const hallPicker = $('#hall')
+if (import.meta.env.LOCAL_DEMO) hallPicker.add(new Option('Underground', 'garage'))
+const availableHalls = halls.filter((id) => id !== 'garage' || import.meta.env.LOCAL_DEMO)
 // Resolve the hall independently so older links keep their selected vehicle.
 function selectedHall() {
   const id = new URL(location.href).searchParams.get('hall')
-  return halls.includes(id) ? id : defaultHall
+  return availableHalls.includes(id) ? id : defaultHall
 }
-hallPicker.onchange = async () => {
+async function changeHall() {
+  // While the first room is pending, ready still owns the vehicle overlay.
+  const transition = app.hall && beginLoading('hall', hallPicker.selectedOptions[0].text)
+  try {
+    await app.setHall(hallPicker.value)
+  } finally {
+    transition?.finish()
+  }
+}
+hallPicker.onchange = () => {
   const url = new URL(location.href)
   url.searchParams.set('hall', hallPicker.value)
   history.pushState(null, '', url)
-  await app.setHall(hallPicker.value)
+  changeHall()
 }
 const picker = $('#model')
 for (const [id, item] of Object.entries(catalog)) picker.add(new Option(item.label, id))
-const loading = $('#loading')
+setupToolbar(picker, catalog)
 function mount(id) {
+  const loading = beginLoading(app ? 'vehicle' : 'intro', catalog[id].label)
   app?.dispose()
   picker.value = id
   hallPicker.value = selectedHall()
-  const { vehicle, model } = catalog[id]
+  const { vehicle } = catalog[id]
   showVehicle(catalog[id])
-  loading.textContent = 'Loading ' + model
-  document.body.append(loading)
   app = createShowroom($('canvas'), {
     vehicle,
     initialView: initialView(),
@@ -58,15 +89,9 @@ function mount(id) {
       const url = new URL(location.href)
       url.searchParams.set('hall', current)
       history.replaceState(null, '', url)
-      const message = document.createElement('div')
-      message.setAttribute('role', 'status')
-      message.className = 'hall-error'
-      message.textContent = 'Hall unavailable. Please try again.'
-      document.body.append(message)
-      setTimeout(() => message.remove(), 3500)
+      showError('Hall unavailable. Please try again.')
     },
-    onProgress: (value) =>
-      (loading.textContent = 'Loading ' + model + ' · ' + Math.round(100 * value) + '%'),
+    onProgress: loading.progress,
     onChange: (state) => updateControls(app, state),
   })
   showFinishes(app)
@@ -76,19 +101,19 @@ function mount(id) {
   app.ready
     .then((ok) => {
       if (!ok || app !== mounted) return
-      loading.remove()
+      loading.finish()
       $('#doors').hidden = !app.hasDoors
     })
     .catch((error) => {
       if (app !== mounted) return
       console.error(error)
-      loading.textContent = 'Model unavailable. Select another vehicle.'
+      loading.fail()
     })
   enableCapture(app)
 }
 function selected() {
   const key = new URL(location.href).searchParams.get('car')
-  return Object.hasOwn(catalog, key) ? key : 'bugatti'
+  return Object.hasOwn(catalog, key) ? key : catalog.bugatti ? 'bugatti' : 'aventador'
 }
 picker.onchange = () => {
   const url = new URL(location.href)
@@ -101,7 +126,7 @@ window.addEventListener('popstate', () => {
   if (picker.value !== selected()) mount(selected())
   else if (hallPicker.value !== selectedHall()) {
     hallPicker.value = selectedHall()
-    app.setHall(hallPicker.value)
+    changeHall()
   }
 })
 mount(selected())

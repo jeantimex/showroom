@@ -97,7 +97,7 @@ await viewer.setHall('rotunda')
 
 地下车库用 `viewer.setHall('garage')` 加载。墙面涂鸦和地面光照由 Cycles 离线渲染，实时渲染器负责车身遮蔽、地面镜像和灯管反射。车身反射按灯管高度和房间边界校正视差。相机升至车顶上方时会隐藏遮挡车辆的顶部结构。
 
-重新导出车库需要在项目根目录使用 Blender 5.2 和原始场景文件。生成的三份文件放在 `public/halls`，文件名为 `garage.glb`、`garage-wall.jpg` 和 `garage-floor.jpg`。
+重新导出车库需要在项目根目录使用 Blender 5.2 和原始场景文件。生成的三份文件放在 `local-assets/halls`，文件名为 `garage.glb`、`garage-wall.jpg` 和 `garage-floor.jpg`。
 
 ```sh
 blender -b --factory-startup --disable-autoexec "<scene.blend>" --python-exit-code 1 -P tools/export-garage.py -- "<absolute-output-directory>"
@@ -115,5 +115,5 @@ Model Y 模型来自 [jamesalmeida 的 Tesla Infotainment](https://github.com/ja
 
 以下两款模型的随附许可文件或 glTF 元数据标注 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。展示时修改了车漆、灯光、玻璃和轮胎等材质，生成了单独的顶点遮蔽数据。
 
-- [Lamborghini Aventador SVJ SDC ( FREE )](https://sketchfab.com/3d-models/lamborghini-aventador-svj-sdc-free-784e4656aca649cca55d6b18740a19b2) by [SDC](https://sketchfab.com/3Duae)，来自 [threejslambo](https://github.com/apuroop-busetty/threejslambo)，保留了原始 license.txt。
+- [Lamborghini Gallardo 2010](https://sketchfab.com/3d-models/lamborghini-gallardo-2010-ff0eb2242d0e42eb8b7034b4db639e56) by [Artem P](https://sketchfab.com/temp0.crazy)，来自 [threejslambo](https://github.com/apuroop-busetty/threejslambo)。原包的 license.txt 标注另一款车，现按 scene.gltf 内嵌元数据署名，保留旧链接参数 `aventador`。
 - [Lamborghini Centenario Roadster SDC](https://sketchfab.com/3d-models/lamborghini-centenario-roadster-sdc-938d3e3642cf4ea895c62c2a4bf6fc08) by [SDC Performance](https://sketchfab.com/Lambo_SC04)，来自 [Lamborghini-3D-Landing](https://github.com/LynnT-2003/Lamborghini-3D-Landing/tree/main/public/models)。

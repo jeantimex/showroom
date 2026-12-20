@@ -23,11 +23,11 @@ try {
     return route.abort()
   })
   const model = p.waitForResponse(
-    (r) => r.url() === new URL('models/bugatti.glb', base).href && r.ok(),
+    (r) => r.url() === new URL('models/aventador/scene.gltf', base).href && r.ok(),
   )
   await Promise.all([p.goto(base), model])
   await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
-  assert.equal(await p.inputValue('#model'), 'bugatti')
+  assert.equal(await p.inputValue('#model'), 'aventador')
   assert.equal(await p.inputValue('#hall'), 'alpine')
   assert.ok(await p.locator('body.alpine').count())
   const canonical = 'https://jeantimex.github.io/showroom/'
@@ -39,11 +39,21 @@ try {
   assert.equal(await p.getAttribute('.links a', 'href'), 'https://github.com/jeantimex/showroom')
   assert.ok(await p.locator('.links img').evaluate((img) => img.naturalWidth > 0))
   await p.getByRole('button', { name: 'About the showroom' }).click()
-  assert.equal(await p.locator('#about a:visible').count(), 4)
+  assert.equal(await p.locator('#asset-credits li').count(), 3)
+  assert.equal(await p.locator('#asset-credits a').count(), 6)
+  for (const path of ['LICENSE.txt', 'ASSETS.md.txt', 'THIRD_PARTY_NOTICES.md.txt']) {
+    const response = await p.request.get(new URL(path, base).href)
+    assert.ok(response.ok() && (await response.text()).includes('MIT'), path)
+  }
   await p.keyboard.press('Escape')
-  console.log('Loaded Chiron 300+ in Alpine Hall')
+  console.log('Loaded Gallardo in Alpine Hall')
   // Keep the Model Y paint and door checks independent of the landing defaults.
+  // A vehicle selection supersedes an in-flight room transition.
+  await p.selectOption('#hall', 'rotunda')
+  assert.equal(await p.getAttribute('#loading', 'data-mode'), 'hall')
+  await p.selectOption('#hall', 'alpine')
   await p.selectOption('#model', 'model-y')
+  assert.equal(await p.getAttribute('#loading', 'data-mode'), 'vehicle')
   await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
   await p.waitForTimeout(1600)
   await snapshot(p, 'screenshots/test.png')
@@ -58,6 +68,26 @@ try {
   await p.getByText('Rear').click()
   await p.waitForTimeout(2000)
   await snapshot(p, 'screenshots/rear.png')
+  for (const viewport of [
+    { width: 393, height: 659 },
+    { width: 734, height: 343 },
+  ]) {
+    await p.setViewportSize(viewport)
+    await p.click('#tool-toggle')
+    await p.click('#lab')
+    await p.waitForSelector('#effects:popover-open')
+    await p.keyboard.press('Escape')
+    assert(await p.locator('#viewer-tools').isHidden())
+    const layout = await p.evaluate(() => {
+      const rect = (selector) => document.querySelector(selector).getBoundingClientRect()
+      return (
+        rect('.selectors').right <= rect('#tool-toggle').left &&
+        rect('#colors').bottom <= rect('nav').top &&
+        rect('nav').bottom <= innerHeight
+      )
+    })
+    assert(layout, 'Overlapping controls at width ' + viewport.width)
+  }
   await p.setViewportSize({ width: 390, height: 844 })
   await p.getByText('Roof').click()
   await p.waitForTimeout(1450)

@@ -49,3 +49,38 @@ export function showFinishes(app) {
     $('#colors').append(b)
   })
 }
+
+// Reuse the desktop controls so switching orientation preserves the active toggles.
+// Native popovers handle dismissal, focus return and outside taps.
+export function setupToolbar(picker, catalog) {
+  // The same catalog supplies both the selected car footer and the full credits.
+  for (const { model, artist, source, license, licenseUrl } of Object.values(catalog)) {
+    const row = document.createElement('li')
+    const link = (textContent, href) =>
+      Object.assign(document.createElement('a'), {
+        textContent,
+        href,
+        target: '_blank',
+        rel: 'noopener',
+      })
+    row.append(link(model + ' by ' + artist, source), ' / ', link(license, licenseUrl))
+    $('#asset-credits').append(row)
+  }
+  const compact = matchMedia('(max-width: 740px), (max-height: 570px)')
+  const tools = $('#viewer-tools')
+  const sync = () => {
+    for (const option of picker.options) {
+      const item = catalog[option.value]
+      option.text = compact.matches ? (item.compactLabel ?? item.label) : item.label
+    }
+    if (tools.matches(':popover-open')) tools.hidePopover()
+    if (compact.matches) tools.setAttribute('popover', 'auto')
+    else tools.removeAttribute('popover')
+  }
+  sync()
+  compact.addEventListener('change', sync)
+  tools.addEventListener('click', (event) => {
+    if (event.target.closest('button') && tools.matches(':popover-open')) tools.hidePopover()
+  })
+  $('#full').hidden = !document.fullscreenEnabled
+}

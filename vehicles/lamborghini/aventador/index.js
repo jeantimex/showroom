@@ -2,15 +2,15 @@
 import { finishes, tune } from '../shared.js'
 
 export default {
+  // Preserve shared URLs. The glTF asset metadata identifies the mesh as Artem P's Gallardo.
   id: 'aventador',
   order: 30,
   brand: 'Lamborghini',
-  model: 'Aventador',
-  trim: 'SVJ',
-  year: 'Coupé',
-  artist: 'SDC Performance',
+  model: 'Gallardo',
+  year: '2010',
+  artist: 'Artem P',
   source:
-    'https://sketchfab.com/3d-models/lamborghini-aventador-svj-sdc-free-784e4656aca649cca55d6b18740a19b2',
+    'https://sketchfab.com/3d-models/lamborghini-gallardo-2010-ff0eb2242d0e42eb8b7034b4db639e56',
   license: 'CC BY 4.0',
   licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
   spec: {
@@ -24,6 +24,7 @@ export default {
     windows: ['glass'],
     glass: ['glass_trans', 'glass_lens'],
     finishes,
+    defaultFinish: 'Rosso',
     tune,
     lights: { emission_1: [0xf5faff, 2, 10], light_glow_back: [0xff1305, 0.6, 4] },
   },

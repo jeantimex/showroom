@@ -4,7 +4,8 @@ import * as T from 'three'
 import { stone, metal, light, glass, dark, ash, white, silver, tau } from './palette.js'
 const { sin, cos } = Math
 // Project the static piers once along the same sun ray as the ceiling grid.
-// A single soft mask keeps the shadows fixed while the camera moves.
+// Store two blur radii in one world-space mask so the floor can widen the
+// penumbra away from the base without extra texture reads during a drag.
 function projectPiers(piers, sun) {
   const size = 1536,
     span = 24
@@ -31,8 +32,17 @@ function projectPiers(piers, sun) {
       path.closePath()
     }
   }
-  ctx.filter = 'blur(4px)'
-  ctx.fill(path)
+  ctx.fillStyle = 'black'
+  ctx.fillRect(0, 0, size, size)
+  ctx.globalCompositeOperation = 'lighter'
+  for (const [channel, metres] of [
+    ['#f00', 0.075],
+    ['#0f0', 0.21],
+  ]) {
+    ctx.fillStyle = channel
+    ctx.filter = `blur(${(metres * size) / span}px)`
+    ctx.fill(path)
+  }
   const texture = new T.CanvasTexture(canvas)
   texture.flipY = false
   texture.anisotropy = 4

@@ -4,3 +4,6 @@ dist/
 /screenshots/
 .venv/
 .ruff_cache/
+
+# Optional, separately licensed development assets
+/local-assets/

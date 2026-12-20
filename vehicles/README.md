@@ -41,6 +41,7 @@ const options = {
 }
 ```
 
+- Set `spec.defaultFinish` to a finish name to select it on load without changing swatch order. If omitted, the first finish is selected.
 - Omit `windows` for automatic cabin glass detection. An empty array disables detection.
 - Each hall supplies its own lighting. Set `aoUrl` relative to `public/models/` for a baked occlusion map. Rebuild the AO data if vertex order changes.
 - Use `spec.tune(root)` for material or geometry corrections. For work before material matching, see the [Model Y adapter](tesla/model-y/index.js). Keep related helpers beside the definition.

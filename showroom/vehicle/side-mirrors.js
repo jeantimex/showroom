@@ -3,7 +3,7 @@
 import { CABIN_GLASS_LAYER } from '../core/layers.js'
 import * as T from 'three'
 
-// Fit z = ax + by + c to each exterior pane. The two Aventador mirrors share
+// Fit z = ax + by + c to each exterior pane. The two Gallardo mirrors share
 // one mesh, while the Chiron uses the same finish on its interior mirror.
 function pane(points) {
   const center = new T.Vector3()

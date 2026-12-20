@@ -26,6 +26,8 @@ export function vehicle({
   windows: windowNames,
   windowTransmission = 0.65,
   finishes = [],
+  defaultFinish,
+  modelBytes,
   wheels,
   pose,
   lights = {},
@@ -35,8 +37,14 @@ export function vehicle({
 }) {
   if (!url && !create) throw Error('Provide a vehicle URL or create() factory')
   if (!Number.isFinite(length) || length <= 0) throw Error('Expected a positive display length')
+  // Resolve by name so changing the default never reorders swatches or shared palettes.
+  const initialFinish =
+    defaultFinish === undefined ? 0 : finishes.findIndex(([name]) => name === defaultFinish)
+  if (initialFinish < 0) throw Error('Unknown default finish: ' + defaultFinish)
   return {
     url,
+    modelBytes,
+    initialFinish,
     create,
     pose,
     mirrorGlass,

@@ -1,0 +1,127 @@
+/* The initial silhouette is available before the module graph loads. Subsequent
+   transitions cover the canvas only, leaving both pickers available. */
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, #060a12e6, #090d1399);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: white;
+}
+#loading[data-mode='intro'] {
+  z-index: 3;
+  background: radial-gradient(ellipse 54% 39% at 50% 50%, #20282f, #080b10);
+  pointer-events: auto;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.load-panel {
+  width: min(65vw, 32vh, 320px);
+}
+[data-mode='intro'] .load-panel {
+  width: min(82vw, 86vh, 540px);
+}
+#loading .brand {
+  justify-content: center;
+  letter-spacing: 0.23em;
+  margin-bottom: min(6vh, 56px);
+}
+#loading:not([data-mode='intro']) .brand,
+#loading[data-mode='hall'] .load-car,
+#loading:not([data-mode='hall']) .load-hall {
+  display: none;
+}
+.load-art {
+  display: block;
+  width: 100%;
+  color: #a1acb7;
+  stroke-linejoin: round;
+}
+.trace {
+  color: #fff;
+  stroke-dasharray: 92 480;
+  animation: trace 2.6s linear infinite;
+}
+.beam {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 4px #d9fc78);
+  animation: light 1.5s ease-in-out infinite alternate;
+}
+.load-info {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 14px 0 10px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #e4e8ec;
+}
+.load-value {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.load-track {
+  height: 2px;
+  background: #ffffff26;
+  overflow: hidden;
+}
+.load-track:before {
+  content: '';
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transform: scaleX(var(--progress, 1));
+  transition: transform 0.15s;
+}
+#loading:where(:not([data-measured])) .load-track:before {
+  width: 38%;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: travel 1.35s ease-in-out infinite;
+}
+@keyframes travel {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(265%);
+  }
+}
+@keyframes trace {
+  to {
+    stroke-dashoffset: -572;
+  }
+}
+@keyframes light {
+  from {
+    opacity: 0.56;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-height: 570px) {
+  #loading:not([data-mode='intro']) .load-panel {
+    width: min(42vw, 240px);
+  }
+  .load-info {
+    margin: 4px 0 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading .trace,
+  #loading .beam,
+  #loading .load-track:before {
+    animation: none;
+    transition: none;
+  }
+}
+@media (scripting: none) {
+  #loading {
+    display: none;
+  }
+}

@@ -2,11 +2,12 @@
 // validate the same definitions that populate the showroom.
 import { vehicle } from '../showroom/index.js'
 
-export function createCatalog(definitions, base) {
+export function createCatalog(definitions, base, modelBytes = {}, includeLocal = false) {
   const catalog = Object.create(null)
   // Leave gaps in the order values so a new entry can sit between existing cars.
   const sorted = [...definitions].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity))
   for (const definition of sorted) {
+    if (definition.localOnly && !includeLocal) continue
     const {
       id,
       spec,
@@ -37,6 +38,7 @@ export function createCatalog(definitions, base) {
     }
     const preset = vehicle({
       ...spec,
+      modelBytes: modelBytes[url] ?? spec.modelBytes,
       url: url && base + url,
       aoUrl: aoUrl && base + aoUrl,
     })

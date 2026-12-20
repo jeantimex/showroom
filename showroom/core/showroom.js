@@ -100,7 +100,7 @@ export function createShowroom(
     else notify()
   }
   let open = false,
-    finish = 0
+    finish = vehicle.initialFinish ?? 0
   let last = 0,
     t = 0,
     sample = 0,

@@ -56,6 +56,7 @@ export default {
     url: 'model-y.glb',
     aoUrl: 'model-y.ao',
     finishes,
+    defaultFinish: 'Pearl White Multi-Coat',
     yaw: Math.PI,
     length: 4.79,
     mirrorGlass: 'mirror',

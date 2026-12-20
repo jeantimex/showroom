@@ -96,11 +96,12 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           // Project the skylight grid across pale stone slabs.
           vec2 mask=abs(fract((world.xz+4.78*sunSlope)/1.8+.5)-.5);
           float sun=smoothstep(.025,.12,min(mask.x,mask.y));
-          float pierShadow=texture2D(pierMask,world.xz/maskSpan+.5).a;
+          vec2 pierMasks=texture2D(pierMask,world.xz/maskSpan+.5).rg;
           vec2 pier=vec2(max(p.x,p.y)-8.4,min(p.x,p.y));
           pier.y-=5.4*step(2.7,pier.y);
           float gap=length(max(abs(pier)-vec2(.345,.32),0.));
-          float baseAO=1.-.68*exp(-16.*gap)-.28*exp(-2.8*gap);
+          float pierShadow=mix(pierMasks.r,pierMasks.g,smoothstep(0.,2.4,gap));
+          float baseAO=1.-.62*exp(-12.*gap)-.31*exp(-2.8*gap);
           shade=mix(.54+(.19+.25*sun)*(1.-pierShadow),.855,dark)*baseAO;
           float carShadow=mix(textureLod(castMask,uvCar,3.).r,textureLod(castMask,uvCar,4.65).r,.55);
           shade*=1.-carShadow*(.31+.22*sun)*(1.-dark);

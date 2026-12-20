@@ -40,13 +40,14 @@ try {
   await p.goto(base + '?capture=1&car=aventador&hall=studio')
   await settle('alpine')
   assert.equal(await p.inputValue('#model'), 'aventador')
+  const local = Boolean(await p.locator('#model option[value=bugatti]').count())
   assert.deepEqual(
     await p.locator('#hall option').evaluateAll((options) => options.map((option) => option.value)),
-    ['alpine', 'rotunda', 'vector', 'garage'],
+    ['alpine', 'rotunda', 'vector', ...(local ? ['garage'] : [])],
   )
   // Low three-quarter cameras for comparison with the London and Geneva photos.
   for (const [car, position] of [
-    ['bugatti', [3.7, 0.57, 5.7]],
+    ...(local ? [['bugatti', [3.7, 0.57, 5.7]]] : []),
     ['aventador', [4.65, 0.89, 5.3]],
   ]) {
     await p.goto(base + '?capture=1&car=' + car + '&hall=alpine')
@@ -140,7 +141,8 @@ try {
       const probe = scene.environment,
         intensity = scene.environmentIntensity
       const colors = [...document.querySelectorAll('#colors button')]
-      for (const button of [...colors.slice(1), colors[0]]) {
+      const original = colors.find((button) => button.getAttribute('aria-pressed') === 'true')
+      for (const button of [...colors.filter((button) => button !== original), original]) {
         button.click()
         await new Promise(requestAnimationFrame)
         if (scene.environment !== probe || scene.environmentIntensity !== intensity)
@@ -227,8 +229,10 @@ try {
       await switchTo(hall)
       await capture()
     }
-    await switchTo('garage')
-    await capture()
+    if (local) {
+      await switchTo('garage')
+      await capture()
+    }
     assert.deepEqual(errors, [])
     console.log(car, 'passed')
   }

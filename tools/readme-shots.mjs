@@ -6,13 +6,6 @@ import { mkdir } from 'node:fs/promises'
 
 const shots = [
   {
-    name: 'chiron-alpine',
-    car: 'bugatti',
-    hall: 'alpine',
-    camera: { position: [3.7, 0.57, 5.7], target: [0, 0.58, 0.46], fov: 25 },
-  },
-  { name: 'chiron-garage', car: 'bugatti', hall: 'garage' },
-  {
     name: 'aventador-alpine',
     car: 'aventador',
     hall: 'alpine',
@@ -31,14 +24,13 @@ const shots = [
     night: true,
     camera: { position: [3.4, 0.96, 6.3], target: [0, 0.89, 0.35], fov: 33 },
   },
-  { name: 'chiron-lamps', car: 'bugatti', hall: 'alpine', view: 'detail' },
   {
     name: 'aventador-wheel',
     car: 'aventador',
     hall: 'alpine',
     camera: { position: [2.45, 0.53, 2.12], target: [0.9, 0.37, 1.24], fov: 31 },
   },
-  { name: 'showroom-controls', car: 'bugatti', hall: 'alpine', ui: true },
+  { name: 'showroom-controls', car: 'aventador', hall: 'alpine', ui: true },
 ]
 await mkdir('docs', { recursive: true })
 const server = await preview({ preview: { host: '127.0.0.1', open: false } })

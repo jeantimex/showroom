@@ -106,6 +106,7 @@ function tune(root) {
 
 export default {
   id: 'bugatti',
+  localOnly: true,
   order: 20,
   brand: 'Bugatti',
   label: 'Chiron 300+',
@@ -114,6 +115,7 @@ export default {
   year: '2021',
   artist: 'vasu30122009',
   license: 'CGTrader RF (no AI)',
+  licenseUrl: 'https://www.cgtrader.com/pages/terms-and-conditions',
   source: 'https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300',
   spec: {
     url: 'bugatti.glb',

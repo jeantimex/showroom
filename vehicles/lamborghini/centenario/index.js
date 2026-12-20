@@ -7,6 +7,7 @@ export default {
   order: 40,
   brand: 'Lamborghini',
   model: 'Centenario',
+  compactLabel: 'Centenario',
   trim: 'Roadster',
   year: '',
   artist: 'SDC Performance',

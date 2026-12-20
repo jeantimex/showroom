@@ -2,26 +2,33 @@
 
 [Open the interactive 3D car showroom](https://jeantimex.github.io/showroom/) · [Add a car](#add-a-car) · [Embed the viewer](#embed-the-viewer) · [Rendering guide](#how-the-renderer-works)
 
-![Black carbon Bugatti Chiron Super Sport 300+ in Alpine Hall, with the mountains visible through the glass](docs/chiron-alpine.jpg)
+**[MIT engine](LICENSE)** ? [Demo asset licenses](ASSETS.md) ? [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+![Red Gallardo in Alpine Hall](docs/aventador-alpine.jpg)
 
 Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag to orbit, pinch or scroll to zoom, and use the vertical swatches to compare finishes. The car stays in place while you change the room or switch between daylight and night lighting.
 
-**Try a lighting comparison.** Open the [Chiron in Alpine Hall](https://jeantimex.github.io/showroom/?car=bugatti&hall=alpine), keep Black Carbon selected, then switch to [Underground](https://jeantimex.github.io/showroom/?car=bugatti&hall=garage). Watch the wide skylight reflection across the hood turn into narrow strips. The paint parameters stay the same. The room, reflections and overview camera change.
-
-![The same Chiron under white fluorescent tubes in the underground garage](docs/chiron-garage.jpg)
+**Try a lighting comparison.** Switch the Gallardo from Alpine Hall to Light Tunnel and follow the change from broad skylight reflections to narrow neon strips across the same paint.
 
 ## Explore the collection
 
-| Vehicle                         | View                                                                             | What to look for                                                           |
-| ------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Bugatti Chiron Super Sport 300+ | [Underground](https://jeantimex.github.io/showroom/?car=bugatti&hall=garage)     | White light strips tracing the fender and carbon weave under the clearcoat |
-| Lamborghini Aventador SVJ       | [Alpine Hall](https://jeantimex.github.io/showroom/?car=aventador&hall=alpine)   | Skylight reflections, tire contact and shadows beneath the front splitter  |
-| Lamborghini Centenario Roadster | [Oak Rotunda](https://jeantimex.github.io/showroom/?car=centenario&hall=rotunda) | Warm rings of light sweeping over blue paint                               |
-| Tesla Model Y Performance       | [Light Tunnel](https://jeantimex.github.io/showroom/?car=model-y&hall=vector)    | Switch to night and follow the neon reflections across adjacent panels     |
+| Vehicle                         | View                                                                             | What to look for                                                          |
+| ------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Lamborghini Gallardo 2010       | [Alpine Hall](https://jeantimex.github.io/showroom/?car=aventador&hall=alpine)   | Skylight reflections, tire contact and shadows beneath the front splitter |
+| Lamborghini Centenario Roadster | [Oak Rotunda](https://jeantimex.github.io/showroom/?car=centenario&hall=rotunda) | Warm rings of light sweeping over blue paint                              |
+| Tesla Model Y Performance       | [Light Tunnel](https://jeantimex.github.io/showroom/?car=model-y&hall=vector)    | Switch to night and follow the neon reflections across adjacent panels    |
 
 ![Showroom interface with the vehicle and hall selectors, paint swatches and camera presets](docs/showroom-controls.jpg)
 
 Use **Detail** to inspect the lamps or **Roof** to look straight down. The sliders button opens the rendering controls. Toggle one effect at a time with the camera stationary to see what it contributes. Add `#roof` to a shared URL to open the top view.
+
+### Chiron render gallery
+
+The interactive Chiron and Underground Garage presets run locally with separately licensed assets. These stills show [vasu30122009's model and scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) with adapted materials, lighting and baked occlusion. See [asset terms](ASSETS.md).
+
+![Chiron under the skylights in Alpine Hall](docs/chiron-alpine.jpg)
+![Chiron under fluorescent tubes in the Underground Garage](docs/chiron-garage.jpg)
+![Chiron headlamp glass and grille](docs/chiron-lamps.jpg)
 
 ## Run locally
 
@@ -40,8 +47,6 @@ The image combines physically based materials, precomputed lighting and a few de
 
 ### 1. Give the bodywork something to reflect
 
-![Orange Aventador with the Alpine Hall roof grid reflected across its windshield and hood](docs/aventador-alpine.jpg)
-
 A polished hood reads as curved because a straight beam bends in its reflection. A uniformly bright environment can flatten that cue. Alpine Hall has bright glazing separated by dark mullions, a roof grid and concrete supports. A broad highlight reveals the panel shape, while a narrow seam exposes mistakes in the normals.
 
 The lighting pipeline has three stages.
@@ -50,7 +55,7 @@ The lighting pipeline has three stages.
 2. **Capture the room from the car.** [The room probe](showroom/lighting/probe.js) temporarily offsets the architecture so the capture point sits one metre above the floor. It includes a simplified ground surface with reduced bounce under the car. Three.js prefilters this capture with PMREM, which lets rough materials sample a blurrier version of the same surroundings.
 3. **Reuse the capture.** [The lighting controller](showroom/lighting/lighting.js) rebuilds the probe when the room or day/night state changes. Orbiting and changing paint reuse it. Rebuilding on every frame would add work without moving the capture point.
 
-In the garage, a ceiling tube is close enough that a reflection sampled from the centre of the car can look misplaced on the door. [The vehicle shader](showroom/vehicle/materials.js) intersects the reflected ray with approximate room bounds and samples from the probe toward that hit point. The correction fades as roughness increases. If you resize the garage, update those bounds too.
+In the optional local garage, a ceiling tube is close enough that a reflection sampled from the centre of the car can look misplaced on the door. [The vehicle shader](showroom/vehicle/materials.js) intersects the reflected ray with approximate room bounds and samples from the probe toward that hit point. The correction fades as roughness increases. If you resize the garage, update those bounds too.
 
 ### 2. Separate pigment, flakes and clearcoat
 
@@ -68,8 +73,6 @@ If a reflected tube zigzags across a door, inspect vertex normals, shared edges 
 
 ### 3. Keep glass clear and lamps legible
 
-![Close view of the Chiron headlight elements, glass cover, grille and skylight reflections](docs/chiron-lamps.jpg)
-
 [Glazing](showroom/vehicle/glazing.js) separates the light reflected by the pane from the background transmitted through it. A Fresnel term increases reflection toward grazing angles. In simplified form the blend is `reflection + background × transmission × (1 − Fresnel)`. This lets the windshield reflect a bright window while preserving cabin detail.
 
 When floating-point color buffers are available, [the cabin pass](showroom/render/refraction.js) copies the scene behind the windows, including view depth. It approximates a 5 mm parallel glass pane, shifts the sample by at most five pixels and suppresses offsets near depth discontinuities and screen edges. It cannot recover objects outside the frame. A mesh that mixes opaque trim with glass stays in the main pass, so split the panes before export.
@@ -78,7 +81,7 @@ Lamp covers, emissive elements and cabin glass are separate roles. Turn **Headla
 
 ### 4. Anchor the tires and control reflected light
 
-![Aventador front wheel with visible tire tread, machined brake disc, caliper and floor contact shadow](docs/aventador-wheel.jpg)
+![Gallardo front wheel with visible tire tread, machined brake disc, caliper and floor contact shadow](docs/aventador-wheel.jpg)
 
 A car can appear to float even when its lowest vertex touches the floor. Check all four tires before tuning shadow strength. The [Centenario correction](vehicles/lamborghini/centenario/roadster.js) rotates the car around its rear contact line to correct the source model's rake.
 
@@ -93,7 +96,7 @@ The [floor reflector](showroom/lighting/reflector.js) renders a mirrored view wi
 
 ### 5. Keep motion responsive and still images clean
 
-![Silver Tesla Model Y under cyan and pink neon arches with colored reflections on the tunnel floor](docs/model-y-tunnel.jpg)
+![Pearl white Tesla Model Y under cyan and pink neon arches with colored reflections on the tunnel floor](docs/model-y-tunnel.jpg)
 
 [The frame loop](showroom/core/showroom.js) caps the drawing buffer at twice CSS resolution and about 4.2 million pixels. The camera uses [time-based inertia](showroom/camera/orbit.js). During motion the renderer displays the central sample. Once the view stops changing, [the resolve pass](showroom/render/resolve.js) averages nine subpixel positions, including the centre. Any visual change starts the sequence over.
 
@@ -206,25 +209,23 @@ Use `viewer.setHall('rotunda')` to change rooms while preserving the vehicle. Us
 
 ## Development and deployment
 
-| Command                                                   | What it checks or creates                                                                                              |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `npm run verify`                                          | ESLint, formatting, catalog checks, production build and browser suites on a temporary preview server                  |
-| `npm run test:catalog`                                    | Model discovery, required credits, duplicate IDs and asset paths                                                       |
-| `npm test`, `npm run test:vehicles`, `npm run test:halls` | Individual browser suites with Vite running. Override the server with `SHOWROOM_URL`, including a trailing slash.      |
-| `npm run docs:shots`                                      | Rebuild and refresh the eight 1600 × 900 JPEGs in [docs](docs/) using [the camera definitions](tools/readme-shots.mjs) |
-| `npm run visual`                                          | Save optional regression captures under the ignored `screenshots/` directory with Vite running                         |
-| `npm run format`, `npm run lint:fix`                      | Apply Prettier formatting and available ESLint fixes                                                                   |
-| `uvx ruff check tools`, `uvx ruff format --check tools`   | Check the optional Python exporter and baking scripts                                                                  |
-| `npm run build:pages`                                     | Build with the GitHub Pages base path `/showroom/`                                                                     |
+| Command                                                   | What it checks or creates                                                                                             |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `npm run verify`                                          | ESLint, formatting, catalog checks, production build and browser suites on a temporary preview server                 |
+| `npm run test:catalog`                                    | Model discovery, required credits, duplicate IDs and asset paths                                                      |
+| `npm test`, `npm run test:vehicles`, `npm run test:halls` | Individual browser suites with Vite running. Override the server with `SHOWROOM_URL`, including a trailing slash.     |
+| `npm run docs:shots`                                      | Rebuild and refresh the five 1600 × 900 JPEGs in [docs](docs/) using [the camera definitions](tools/readme-shots.mjs) |
+| `npm run visual`                                          | Save optional regression captures under the ignored `screenshots/` directory with Vite running                        |
+| `npm run format`, `npm run lint:fix`                      | Apply Prettier formatting and available ESLint fixes                                                                  |
+| `uvx ruff check tools`, `uvx ruff format --check tools`   | Check the optional Python exporter and baking scripts                                                                 |
+| `npm run build:pages`                                     | Build with the GitHub Pages base path `/showroom/`                                                                    |
 
 [The GitHub Actions workflow](.github/workflows/pages.yml) checks pushes to `main`, builds the site and publishes only `dist/` to [GitHub Pages](https://jeantimex.github.io/showroom/). Everything under `public/` is included in the deployment. Keep source Blender files, credentials and unpublished assets outside that directory. If the deployment URL changes, update the Vite base, canonical URL, social cards, structured data and [sitemap](public/sitemap.xml) together.
 
-## Credits and reuse
+## License
 
-The screenshots are browser captures of the rendered models with adapted materials, lighting and camera framing. Each model's source and license are linked in the viewer.
+The original renderer, shaders, controls, procedural room code and development tools are available under the [MIT License](LICENSE). Keep the copyright and permission notices when distributing the software.
 
-- [Bugatti Chiron Super Sport 300+ and garage](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) by vasu30122009. The preset records the CGTrader RF license with a no-AI restriction.
-- [Lamborghini Aventador SVJ](https://sketchfab.com/3d-models/lamborghini-aventador-svj-sdc-free-784e4656aca649cca55d6b18740a19b2) and [Centenario Roadster](https://sketchfab.com/3d-models/lamborghini-centenario-roadster-sdc-938d3e3642cf4ea895c62c2a4bf6fc08) by SDC Performance, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- [2026 Tesla Model Y Performance](https://sketchfab.com/3d-models/2026-tesla-model-y-performance-8a0bc252f9da4015a02a7bd99efd4847) by BloxBloger, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). **The bundled Model Y is for noncommercial use.**
-- [Hall textures, HDR environments and model provenance](showroom/README.md#切换展厅) include links to the Poly Haven assets and intermediate model sources.
-- The GitHub mark comes from [Primer Octicons](https://github.com/primer/octicons) under its [MIT license](public/octicons-license.txt).
+Models, textures, environment maps, screenshots and brand marks have separate terms. See [asset credits and modifications](ASSETS.md) and [third-party software notices](THIRD_PARTY_NOTICES.md). **The Model Y is for noncommercial use only.** The npm package contains the renderer and documentation without demo assets.
+
+The public demo defaults to the Gallardo in Alpine Hall. Chiron and Underground Garage require independently licensed files. For local development only, put bugatti.glb and bugatti.ao in local-assets/models/ and garage.glb, garage-floor.jpg and garage-wall.jpg in local-assets/halls/. Run `npm run dev:local` on a trusted machine. Keep the development server private. Production builds omit these files even when present.

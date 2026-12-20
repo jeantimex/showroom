@@ -1,0 +1,4 @@
+# Keep offline scripts independent of the viewer's Node dependencies.
+line-length = 100
+[lint]
+extend-select = ["I", "B"]

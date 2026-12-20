@@ -1,0 +1,6 @@
+public/
+dist/
+screenshots/
+package-lock.json
+.venv/
+.ruff_cache/

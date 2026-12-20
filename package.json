@@ -1,16 +1,20 @@
 {
   "name": "virtual-showroom",
   "version": "1.0.0",
-  "description": "Embeddable Three.js vehicle showroom with optional model adapters",
+  "description": "Embeddable Three.js vehicle showroom",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node check.mjs",
-    "reference": "node shots.mjs --reference",
-    "visual": "node shots.mjs && node metrics.mjs",
-    "test:halls": "node halls.test.mjs",
-    "test:vehicles": "node vehicles.test.mjs"
+    "test": "node tests/smoke.mjs",
+    "visual": "node tests/vehicles.test.mjs --save-images && node tests/halls.test.mjs --save-images",
+    "test:halls": "node tests/halls.test.mjs",
+    "test:vehicles": "node tests/vehicles.test.mjs",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "verify": "npm run lint && npm run format:check && npm run build && node tests/preview.mjs"
   },
   "keywords": [],
   "type": "module",
@@ -18,17 +22,20 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "lucide": "^1.94.0",
     "playwright": "^1.66.1",
     "pngjs": "^7.0.0",
-    "vite": "^8.4.4",
-    "lucide": "^1.94.0"
+    "prettier": "^3.10.3",
+    "vite": "^8.4.4"
   },
   "exports": {
-    ".": "./showroom/index.js",
-    "./outlander": "./vehicles/outlander/index.js"
+    ".": "./showroom/index.js"
   },
   "files": [
-    "showroom",
-    "vehicles/outlander"
+    "showroom"
   ]
 }

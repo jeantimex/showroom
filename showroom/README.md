@@ -1,6 +1,6 @@
 # 把展厅用到其他项目
 
-在仓库根目录执行 `npm pack`，然后在目标项目执行 `npm install /path/to/virtual-showroom-1.0.0.tgz`。包内包含 ES 模块、通用渲染器和 Outlander 适配器。唯一运行时依赖为 Three.js。模型、示例 UI、截图和离线工具单独存放在仓库中。
+在仓库根目录执行 `npm pack`，然后在目标项目执行 `npm install /path/to/virtual-showroom-1.0.0.tgz`。包内包含 ES 模块、通用渲染器和车型适配接口。唯一运行时依赖为 Three.js。模型、示例 UI 和离线工具单独存放在仓库中。
 
 ## 嵌入现有页面
 
@@ -11,20 +11,23 @@
 ```
 
 ```js
-import {createShowroom, vehicle} from 'virtual-showroom'
+import { createShowroom, vehicle } from 'virtual-showroom'
 
 const model = vehicle({
   url: '/models/my-car.glb',
   length: 4.65,
   yaw: 0,
   paint: ['BodyPaint'],
-  finishes: [['Silver', '#aab2ba', .88, .36], ['Blue', '#25498b', .91, .38]]
+  finishes: [
+    ['Silver', '#aab2ba', 0.88, 0.36],
+    ['Blue', '#25498b', 0.91, 0.38],
+  ],
 })
-const viewer = createShowroom(document.querySelector('#car'), {vehicle: model})
+const viewer = createShowroom(document.querySelector('#car'), { vehicle: model })
 await viewer.ready
 viewer.setColor(1)
 viewer.view('profile')
-viewer.setEffects({night: true})
+viewer.setEffects({ night: true })
 // 组件卸载或切换车型时调用 viewer.dispose()
 ```
 
@@ -43,22 +46,21 @@ viewer.setEffects({night: true})
 - 在仓库的 `vehicles/catalog.js` 添加条目即可出现在下拉菜单。每条记录包含 brand、model、trim、year 和 vehicle，可选 source。使用 `?car=aventador` 或 `?car=centenario` 直达对应车型。
 - 通用适配器使用 Y 轴向上、车头朝 +Z 的坐标系。yaw 以弧度计，车头朝 −Z 时填 Math.PI。它会根据包围盒等比例缩放到 length 米、居中并落地。导出前去掉展台和地板。wheels 可指定半轮距、前轴和后轴到车身中心的绝对距离，单位为米。
 - paint 和 glass 是材质名称数组。glass 用于可开关的灯罩。finishes 每项依次为名称、十六进制颜色、金属度、粗糙度。lights 用材质名称映射到颜色、日间和夜间自发光强度。tune(root) 可修正车型专用的贴图或材质。pose(id, aspect, open) 可返回自定义的 Three.js 向量 pos、target 和数值 minDistance。
-- 也可以提供 create() 工厂代替 url，每次应返回独立的 Object3D 或 Promise。实例销毁时会释放其几何、材质和贴图。复杂车型可参考 `vehicles/outlander/index.js` 定义 prepare(root)，按需要实现 doors(t)、color(index)、optics(night, lenses, emit)、effects(coat, ao) 和 dispose()。自定义适配器需提供 pose 和地面阴影参数 footprint。
-- 复用原车适配器可从 `virtual-showroom/outlander` 导入 `outlander`，传入原车模型 URL。
+- 也可以提供 create() 工厂代替 url，每次应返回独立的 Object3D 或 Promise。实例销毁时会释放其几何、材质和贴图。复杂车型可参考 `vehicles/tesla/tesla.js` 定义 prepare(root, bake)，按需要实现 doors(t)、color(index)、optics(night, lenses, emit)、effects(coat, ao) 和 dispose()。自定义适配器需提供 pose 和地面阴影参数 footprint。
 
 ## 生命周期与控制
 
 创建时可传入 initialView、onProgress(0–1)、onChange(state)。下载总量已知时才有进度。ready 成功时返回 true，加载失败时拒绝，加载中已销毁时返回 false。先 dispose() 再在同一 canvas 创建下一实例。ready 后可使用以下方法。
 
-| API | 用途 |
-| --- | --- |
-| view(id, instant) | overview、profile、rear、detail、roof。第二参数为 true 可直接切换 |
-| setCamera({position,target,fov}) | 用两个三元素数组和垂直视场角设置自定义机位 |
-| setEffects(patch) | 按需赋值 night、boxes、mirror、coat、ao、lenses、refraction、emit |
-| setSpin(boolean) | 自动旋转 |
-| setColor(index) | 切换 finishes 中的配色 |
-| hasDoors、setDoors(boolean) | 检查并操作车型自带的车门 |
-| settled | 静止采样是否已完成 |
+| API                              | 用途                                                              |
+| -------------------------------- | ----------------------------------------------------------------- |
+| view(id, instant)                | overview、profile、rear、detail、roof。第二参数为 true 可直接切换 |
+| setCamera({position,target,fov}) | 用两个三元素数组和垂直视场角设置自定义机位                        |
+| setEffects(patch)                | 按需赋值 night、boxes、mirror、coat、ao、lenses、refraction、emit |
+| setSpin(boolean)                 | 自动旋转                                                          |
+| setColor(index)                  | 切换 finishes 中的配色                                            |
+| hasDoors、setDoors(boolean)      | 检查并操作车型自带的车门                                          |
+| settled                          | 静止采样是否已完成                                                |
 
 ## 可选的环境遮蔽烘焙
 
@@ -71,7 +73,7 @@ node tools/bake.mjs public/models/roadster.glb public/models/roadster.ao
 node tools/bake.mjs public/models/model-y.glb public/models/model-y.ao --model-y
 ```
 
-开发服务器运行时执行 `npm run test:vehicles` 检查切车、换色、机位、导入 GLB 和容器缩放。`npm run visual` 检查原车 19 个机位。`node materials.mjs` 更新两辆跑车的当前截图，[对比页](http://localhost:5173/screenshots/materials.html) 保留修改前的截图。
+开发服务器运行时执行 `npm run test:vehicles` 检查切车、换色、机位、导入 GLB 和容器缩放。`npm run visual` 会把车型和展厅测试的截图保存到 `screenshots/`。
 
 ## 切换展厅
 
@@ -80,19 +82,19 @@ node tools/bake.mjs public/models/model-y.glb public/models/model-y.ao --model-y
 默认的 `studio` 不加载其他厅的资源。要使用新厅，请把仓库里的 `public/halls/` 复制到目标网站的静态目录。npm 包只包含渲染代码和适配器。可以用 `hallAssets` 指定以斜杠结尾的资源路径。
 
 ```js
-const viewer = createShowroom(canvas, {vehicle, initialHall: 'alpine', hallAssets: '/halls/'})
+const viewer = createShowroom(canvas, { vehicle, initialHall: 'alpine', hallAssets: '/halls/' })
 await viewer.ready
 await viewer.setHall('rotunda')
 ```
 
-从模块导入 `halls` 可取得全部 ID。资源按需加载，切换时保留车型、颜色和日夜设置。加载失败默认抛出异常，传入 `onHallError(error, currentHall)` 可以保留当前厅并提示用户重试。开发服务器运行时执行 `npm run test:halls` 测试四辆车并生成各厅截图。
+从模块导入 `halls` 可取得全部 ID。资源按需加载，切换时保留车型、颜色和日夜设置。加载失败默认抛出异常，传入 `onHallError(error, currentHall)` 可以保留当前厅并提示用户重试。开发服务器运行时执行 `npm run test:halls` 检查展厅切换、灯光和反射。
 
-| ID | 建筑参考 | 白天的 HDR 环境 |
-| --- | --- | --- |
-| alpine | [BMW Center](https://www.archdaily.com/1014173/bmw-center-atelier-fcjz) | [Alps Field](https://polyhaven.com/a/alps_field) |
-| rotunda | [NIO House Hefei](https://www.archdaily.com/1016724/nio-house-hefei-xinqiao-industrial-park-shl) | [Wooden Lounge](https://polyhaven.com/a/wooden_lounge) |
-| vector | [Bugatti Geneva](https://www.artemide.com/en/projects/19/geneva-international-motorshow-bugatti) | [Parking Garage](https://polyhaven.com/a/parking_garage) |
-| garage | [Underground Garage Scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) 中的车库 | [Parking Garage](https://polyhaven.com/a/parking_garage) |
+| ID      | 建筑参考                                                                                                                   | 白天的 HDR 环境                                          |
+| ------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| alpine  | [BMW Center](https://www.archdaily.com/1014173/bmw-center-atelier-fcjz)                                                    | [Alps Field](https://polyhaven.com/a/alps_field)         |
+| rotunda | [NIO House Hefei](https://www.archdaily.com/1016724/nio-house-hefei-xinqiao-industrial-park-shl)                           | [Wooden Lounge](https://polyhaven.com/a/wooden_lounge)   |
+| vector  | [Bugatti Geneva](https://www.artemide.com/en/projects/19/geneva-international-motorshow-bugatti)                           | [Parking Garage](https://polyhaven.com/a/parking_garage) |
+| garage  | [Underground Garage Scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) 中的车库 | [Parking Garage](https://polyhaven.com/a/parking_garage) |
 
 地下车库用 `viewer.setHall('garage')` 加载。墙面涂鸦和地面光照由 Cycles 离线渲染，实时渲染器负责车身遮蔽、地面镜像和灯管反射。车身反射按灯管高度和房间边界校正视差。相机升至车顶上方时会隐藏遮挡车辆的顶部结构。
 
@@ -102,7 +104,7 @@ await viewer.setHall('rotunda')
 blender -b --factory-startup --disable-autoexec "<scene.blend>" --python-exit-code 1 -P tools/export-garage.py -- "<absolute-output-directory>"
 ```
 
-白天用 1K HDR 照亮建筑，夜间切到棚灯。两种模式都会从车位采集展厅环境并预过滤，供车身和地面使用。山景厅窗外另用同地点 8K 宽的全景裁片。材质贴图来自 Poly Haven 的 [Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008)、[White Oak Veneer](https://polyhaven.com/a/white_oak_veneer)?[Marble 01](https://polyhaven.com/a/marble_01)、[Metal Plate 02](https://polyhaven.com/a/metal_plate_02) 和 [Smooth Concrete Floor](https://polyhaven.com/a/smooth_concrete_floor)。每组包含基础色、OpenGL 法线和遮蔽度、粗糙度、金属度合并贴图。
+白天用 1K HDR 照亮建筑，夜间切到棚灯。两种模式都会从车位采集展厅环境并预过滤，供车身和地面使用。山景厅窗外另用同地点 8K 宽的全景裁片。材质贴图来自 Poly Haven 的 [Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008)、[White Oak Veneer](https://polyhaven.com/a/white_oak_veneer)、[Marble 01](https://polyhaven.com/a/marble_01)、[Metal Plate 02](https://polyhaven.com/a/metal_plate_02) 和 [Smooth Concrete Floor](https://polyhaven.com/a/smooth_concrete_floor)。每组包含基础色、OpenGL 法线和遮蔽度、粗糙度、金属度合并贴图。
 
 ## 示例模型来源
 

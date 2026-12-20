@@ -1,0 +1,189 @@
+// Combine the hall surface, projected shadows and filtered planar reflections in the same floor
+// coordinate system.
+import * as T from 'three'
+
+// Linear base reflectance, shared by the visible slabs and the room probe.
+export const floorAlbedo = {
+  alpine: new T.Color(0.42, 0.444, 0.46),
+  rotunda: new T.Color(0.41, 0.327, 0.246),
+  garage: new T.Color(0.21, 0.224, 0.23),
+  vector: new T.Color(0.036, 0.05, 0.078),
+}
+
+// Use the GGX material's normal, roughness and Fresnel response, substituting
+// the live reflected view for the distant specular environment on the floor.
+export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) {
+  const polished = space === 'vector'
+  const mat = new T.MeshPhysicalMaterial({
+    ...maps,
+    roughness: polished ? 0.235 : 0.39,
+    metalness: 0,
+  })
+  if (baked) mat.defines.GARAGE_FLOOR = 1
+  if (shadows) mat.defines.ALPINE_PIERS = 1
+  mat.normalScale.setScalar(polished ? 0.04 : 0.12)
+  mat.onBeforeCompile = (s) => {
+    if (baked) s.uniforms.bakedFloor = { value: baked }
+    s.uniforms.floorAlbedo = { value: floorAlbedo[space] }
+    s.uniforms.bodyMask = { value: contact.texture }
+    if (shadows) {
+      s.uniforms.castMask = { value: cast.texture }
+      s.uniforms.pierMask = { value: shadows.texture }
+      s.uniforms.sunSlope = { value: shadows.sun }
+      s.uniforms.maskSpan = { value: shadows.span }
+    }
+    for (const k of [
+      'carSize',
+      'rearAxle',
+      'tDiffuse',
+      'textureMatrix',
+      'hall',
+      'strength',
+      'dark',
+    ])
+      s.uniforms[k] = uniforms[k]
+    s.vertexShader =
+      'varying vec3 world;varying vec4 mirrorUV;uniform mat4 textureMatrix;\n' +
+      s.vertexShader
+        .replace(
+          '#include <begin_vertex>',
+          `
+        #include <begin_vertex>
+        world=(modelMatrix*vec4(position,1.)).xyz;
+        mirrorUV=textureMatrix*vec4(position,1.);
+      `,
+        )
+        .replace(
+          '#include <uv_vertex>',
+          `
+        #include <uv_vertex>
+        vMapUv=vNormalMapUv=vRoughnessMapUv=vAoMapUv=vMetalnessMapUv=position.xy/3.6;
+      `,
+        )
+    s.fragmentShader =
+      `
+      varying vec3 world;varying vec4 mirrorUV;
+      uniform sampler2D tDiffuse,bodyMask;
+      uniform vec3 floorAlbedo;
+      #ifdef GARAGE_FLOOR
+        uniform sampler2D bakedFloor;
+      #endif
+      #ifdef ALPINE_PIERS
+        uniform sampler2D pierMask,castMask;
+        uniform vec2 sunSlope;
+        uniform float maskSpan;
+      #endif
+      uniform vec4 carSize;
+      uniform float rearAxle,hall,strength,dark;
+    ` + s.fragmentShader
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <map_fragment>',
+        `
+        #include <map_fragment>
+        vec2 p=abs(world.xz);
+        vec2 wheel=vec2(carSize.z,world.z<0.?rearAxle:carSize.w);
+        float tire=length((p-wheel)*vec2(1.,.89));
+        float contact=exp(-18.*max(0.,tire-.11));
+        vec2 uvCar=world.xz*.125+.5;
+        float nearBody=textureLod(bodyMask,uvCar,3.2).r;
+        float broad=textureLod(bodyMask,uvCar,5.35).r;
+        float occlusion=(1.-.59*nearBody-.37*broad)*(1.-contact);
+        float radius=length(world.xz);
+        vec2 slab=world.xz/1.8;
+        vec2 joint=abs(fract(slab+.5)-.5)/max(fwidth(slab),vec2(.00001));
+        float seam=1.-smoothstep(0.,1.,min(joint.x,joint.y));
+        float shade=1.;
+        vec3 tile;
+        #ifdef GARAGE_FLOOR
+          vec2 sheet=world.xz*vec2(1.,-1.)/16.484+.5;
+          tile=texture2D(bakedFloor,1.-abs(mod(sheet,2.)-1.)).rgb;
+          shade=mix(1.24,.16,dark)*(1.-.96*smoothstep(5.,11.,radius));
+        #elif defined(ALPINE_PIERS)
+          // Project the skylight grid across pale stone slabs.
+          vec2 mask=abs(fract((world.xz+4.78*sunSlope)/1.8+.5)-.5);
+          float sun=smoothstep(.025,.12,min(mask.x,mask.y));
+          float pierShadow=texture2D(pierMask,world.xz/maskSpan+.5).a;
+          vec2 pier=vec2(max(p.x,p.y)-8.4,min(p.x,p.y));
+          pier.y-=5.4*step(2.7,pier.y);
+          float gap=length(max(abs(pier)-vec2(.345,.32),0.));
+          float baseAO=1.-.68*exp(-16.*gap)-.28*exp(-2.8*gap);
+          shade=mix(.54+(.19+.25*sun)*(1.-pierShadow),.855,dark)*baseAO;
+          float carShadow=mix(textureLod(castMask,uvCar,3.).r,textureLod(castMask,uvCar,4.65).r,.55);
+          shade*=1.-carShadow*(.31+.22*sun)*(1.-dark);
+          shade*=.82+.18*smoothstep(.0,.85,10.75-max(p.x,p.y));
+          tile=floorAlbedo*(1.-.19*seam);
+        #else
+        if(hall<2.5){
+          float a=atan(world.z,world.x);
+          float pier=length(vec2(radius-8.25,8.25*sin(6.*a+1.5708)/6.));
+          shade=(.48+.78*(1.-smoothstep(2.8,4.8,radius)))*(1.-.68*exp(-2.6*pier));
+          tile=floorAlbedo*(1.-.085*seam);
+          float inlay=min(abs(radius-3.6),abs(radius-3.67));
+          float width=max(.004,.5*fwidth(radius));
+          float coverage=clamp((.01+width-inlay)/(2.*width),0.,min(1.,.01/width));
+          tile=mix(tile,vec3(.32,.145,.035),coverage);
+        }else{
+          tile=floorAlbedo*(1.-.39*seam);
+          shade=.46+.5*exp(-.09*radius*radius)+.24*pow(.5+.5*cos(world.z*2.464),6.);
+          vec2 foot=abs(vec2(p.x-7.02,mod(world.z+1.275,2.55)-1.275));
+          shade*=1.-.86*exp(-13.*length(max(foot-vec2(.345,.28),0.)));
+          tile+=vec3(.65,.11,.036)*(1.-smoothstep(.008,.026,abs(p.x-3.7)));
+        }
+
+        #endif
+        float patina=dot(diffuseColor.rgb,vec3(.18,.75,.07));
+        diffuseColor.rgb=tile*clamp(.72+patina*5.,.75,1.25);
+      `,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `
+        #include <roughnessmap_fragment>
+        #ifdef GARAGE_FLOOR
+          roughnessFactor=clamp(.24+.38*patina+.2*tile.g,.2,.55);
+        #endif
+      `,
+      )
+      .replace(
+        '#include <lights_fragment_maps>',
+        `
+        #include <lights_fragment_maps>
+        #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_PMREM)
+          vec2 st=mirrorUV.xy/mirrorUV.w;
+          vec3 ripple=inverseTransformDirection(normal,viewMatrix);
+          vec2 resolution=vec2(textureSize(tDiffuse,0));
+          float grazing=1.-clamp(normalize(cameraPosition-world).y,0.,1.);
+          float spread=hall<1.5?.85:(hall<2.5?.24:0.);
+          float lod=material.roughness*9.+1.45*(1.-occlusion);
+          // Size the filter in angular units so a change in device pixel
+          // ratio doesn't change the apparent finish of the slabs.
+          float level=clamp(lod+spread*smoothstep(.55,1.,occlusion)
+            +log2(resolution.y/450.),.25,6.);
+          st+=ripple.xz*.009;
+          vec2 stepUV=exp2(level)*vec2(.43,.42+.22*grazing)/resolution;
+          vec3 localLight=vec3(0.);
+          for(int x=-1;x<=1;x+=2)for(int y=-1;y<=1;y+=2){
+            localLight+=.25*textureLod(tDiffuse,st+vec2(x,y)*stepUV,level).rgb;
+          }
+          // Compress the brightest lamps uniformly to retain their hue.
+          float peak=max(localLight.r,max(localLight.g,localLight.b));
+          radiance=localLight*(strength*.84)/(1.+.28*max(0.,peak-1.));
+        #endif
+      `,
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `
+        #include <aomap_fragment>
+        #ifdef GARAGE_FLOOR
+          reflectedLight.indirectDiffuse=tile*shade*occlusion;
+        #else
+          reflectedLight.indirectDiffuse*=shade*occlusion;
+        #endif
+        reflectedLight.indirectSpecular*=smoothstep(.0,.6,occlusion);
+      `,
+      )
+  }
+  return mat
+}

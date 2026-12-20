@@ -10,6 +10,7 @@ header,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justif
 h1{font-size:22px}button{font:inherit;color:white;background:#25282b;border:none;border-radius:20px;padding:9px 14px;cursor:pointer}
 button[aria-pressed=true]{color:#111;background:#dcfc76}
 figure.mirror{aspect-ratio:740/390;max-width:740px}
+figure.door{aspect-ratio:820/570;max-width:820px}
 figure{position:relative;width:100%;max-width:1100px;margin:20px 0;aspect-ratio:1100/680;--x:50%;overflow:hidden;border-radius:12px}
 img,input{position:absolute;inset:0;width:100%;height:100%;margin:0}
 #stock{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
@@ -21,6 +22,7 @@ b{position:absolute;top:4%;left:3%;pointer-events:none}b+b{left:auto;right:3%}a{
 <button value="aventador">Aventador SVJ</button><button value="centenario">Centenario Roadster</button>
 <button value="overview">全景</button><button value="detail">前灯特写</button><button value="rear">车尾</button>
 <button value="mirror">后视镜边缘</button>
+<button value="door">车门穿模</button>
 <button value="previous">对比上一版</button><button value="stock">对比初版</button>
 </nav>
 <figure>
@@ -34,18 +36,23 @@ let car=location.hash==='#centenario'?'centenario':'aventador',view='overview',b
 const $=s=>document.querySelector(s)
 const description=$('p').textContent
 if(new URLSearchParams(location.search).has('mirror'))view='mirror'
+if(new URLSearchParams(location.search).has('door'))view='door'
 function show(){
-  const mirror=view==='mirror'
-  if(mirror)baseline='previous'
+  if(view==='door' && car!=='centenario')view='overview'
+  const mirror=view==='mirror',door=view==='door'
+  if(mirror||door)baseline='previous'
   $('figure').classList.toggle('mirror',mirror)
-  $('button[value=stock]').hidden=mirror
+  $('figure').classList.toggle('door',door)
+  $('button[value=door]').hidden=car!=='centenario'
+  $('button[value=stock]').hidden=mirror||door
   $('p').textContent=mirror?'向右拖动查看修复前的镜壳下缘，向左拖动查看修复后。':description
+  if(door)$('p').textContent='向右拖动查看后视镜下方的黑点和进气口旁的黑杆，向左拖动查看修复后。'
   $('a').href='../?car='+car
   $('#stock').src=car+'-'+view+'-'+baseline+'.png'
   $('#current').src=car+'-'+view+'-current.png'
   $('b').textContent=baseline==='previous'?'上一版':'初版'
   document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',[car,view,baseline].includes(b.value)))
-  history.replaceState(null,'',location.pathname+(mirror?'?mirror':'')+'#'+car)
+  history.replaceState(null,'',location.pathname+(mirror||door?'?'+view:'')+'#'+car)
 }
 for(const b of document.querySelectorAll('button'))b.onclick=()=>{
   if(cars.includes(b.value))car=b.value

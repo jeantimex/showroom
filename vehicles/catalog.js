@@ -1,5 +1,6 @@
 import {vehicle} from '../showroom/index.js'
 import {outlander} from './outlander/index.js'
+import {fitRoadsterTrim} from './roadster.js'
 
 const base=import.meta.env.BASE_URL+'models/'
 const hdrUrl=base+'studio_small_09_1k.hdr'
@@ -43,7 +44,8 @@ export const catalog={
     source:'https://sketchfab.com/3d-models/lamborghini-centenario-roadster-sdc-938d3e3642cf4ea895c62c2a4bf6fc08',
     vehicle:vehicle({
       hdrUrl,bevel:true,url:base+'roadster.glb',aoUrl:base+'roadster.ao',length:4.98,wheels:[.94,1.23,1.47],
-      paint:['Carbon_R','Material'],windows:['material_32'],glass:['Glass'],finishes:[finishes[1],finishes[0],...finishes.slice(2)],tune,
+      paint:['Carbon_R','Material'],windows:['material_32'],glass:['Glass'],finishes:[finishes[1],finishes[0],...finishes.slice(2)],
+      tune(root){fitRoadsterTrim(root);tune(root)},
       lights:{LIGT_BLC:[0xf5faff,.64,8],LIGT_RED:[0xff1808,.5,4]}
     })
   }

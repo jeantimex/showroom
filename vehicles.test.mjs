@@ -61,6 +61,21 @@ try{
     console.log('Mirror edge brightness spikes',dx,spikes)
     assert(spikes<=2,'Specular aliasing on the lower mirror edge')
   }
+  // Interior trim used to pierce the blue panel below the mirror and above the intake.
+  await p.setViewportSize({width:820,height:570})
+  await p.evaluate(()=>window.__app.applyShot({
+    state:{id:'door',night:false},
+    camera:{target:[-.94,.555,.48],position:[-2.39,.695,.08],fov:29}
+  }))
+  await settle()
+  const door=PNG.sync.read(await p.screenshot())
+  for(const [x,y,w,h] of [[402,171,13,20],[475,311,52,45]]){
+    let black=0
+    for(let i=x;i<x+w;i++)for(let j=y;j<y+h;j++){
+      if(door.data[(j*door.width+i)*4+2]<25)black++
+    }
+    assert(black<3,'Exposed trim on Centenario door near '+x+','+y)
+  }
   await p.setViewportSize({width:1050,height:650})
   await p.goto(base+'embed.html')
   await p.waitForFunction(()=>!document.querySelector('[role=status]').textContent.includes('…'))

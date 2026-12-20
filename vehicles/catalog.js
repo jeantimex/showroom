@@ -7,5 +7,5 @@ export const catalog = createCatalog(
   Object.values(definitions),
   import.meta.env.BASE_URL + 'models/',
   import.meta.env.MODEL_BYTES,
-  import.meta.env.LOCAL_DEMO,
+  import.meta.env.HAS_CHIRON,
 )

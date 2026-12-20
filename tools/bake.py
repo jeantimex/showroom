@@ -18,6 +18,12 @@ weight = np.zeros(count)
 blocked = np.zeros(count)
 # Cosine-weight a spherical Fibonacci sequence. Distant panels cast less shadow.
 model_y = os.environ.get("BAKE_PROFILE") == "model-y"
+if model_y:
+    # A 2 mm origin offset jumps through the flush tailgate plaque. Keep
+    # the normal bias below its standoff in this small, dense patch.
+    x, y, z = points.T
+    badge = (z < -2.13) & (abs(x + 0.489) < 0.085) & (abs(y - 0.801) < 0.054)
+    origins[badge] = points[badge] + normals[badge] * 0.00025
 samples = 384 if model_y else 128
 for i in range(samples):
     z = 1 - 2 * (i + 0.5) / samples
@@ -35,7 +41,11 @@ if model_y:
     # At the light-bar seam the lip passes through the lamp by a few mm.
     # Filter visibility along connected surfaces, never through the lens.
     x, y, z = points.T
-    band = (z > 1.85) & (y > 0.704) & (y < 0.865)
+    # Smooth short-range sampling noise on the connected receiver around
+    # the rear badge, spoiler and both wing mirrors as well as the front lip.
+    spoiler = (z < -2.13) & (y > 1.145) & (y < 1.245)
+    mirrors = (abs(x) > 0.78) & (y > 0.91) & (y < 1.12) & (abs(z - 0.66) < 0.19)
+    band = ((z > 1.85) & (y > 0.704) & (y < 0.865)) | badge | spoiler | mirrors
     tri = faces[band[faces].all(axis=1)]
     a, b = tri.ravel(), np.roll(tri, 1, axis=1).ravel()
     d2 = ((points[a] - points[b]) ** 2).sum(axis=1)

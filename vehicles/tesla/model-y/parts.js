@@ -78,7 +78,7 @@ export function finishYPart(mesh) {
     m.roughness = 0.22
   }
   if (m.name === 'Y_Badge') {
-    // Replace the untextured rectangular decal with a small striped inlay.
+    // The Performance plaque has a dark enamel face and radial silver lines.
     const g = mesh.geometry,
       p = g.attributes.position
     const uv = new Float32BufferAttribute(new Float32Array(p.count * 2), 2)
@@ -92,20 +92,33 @@ export function finishYPart(mesh) {
     canvas.width = 384
     canvas.height = 168
     const ctx = canvas.getContext('2d')
-    for (let j = 0; j < 7; j++) {
-      ctx.fillStyle = j < 5 ? '#eeeeee' : '#f32e21'
+    ctx.fillStyle = '#151923'
+    ctx.fillRect(0, 0, 384, 168)
+    ctx.save()
+    ctx.translate(192, 84)
+    for (let i = 0; i < 136; i++) {
+      const angle = i * 2.39996323
+      const r = 5 + 34 * (0.5 + 0.5 * Math.sin(13 * i))
+      const length = i % 3 ? 235 : r + 40
+      ctx.save()
+      ctx.rotate(angle)
+      ctx.fillStyle = i % 4 === 0 ? '#f6fafc' : '#a7b1be'
+      const width = 0.55 + 2.4 * (0.5 + 0.5 * Math.sin(i * 23))
       ctx.beginPath()
-      ctx.moveTo(15 + j * 46, 134)
-      ctx.lineTo(49 + j * 46, 134)
-      ctx.lineTo(89 + j * 46, 34)
-      ctx.lineTo(55 + j * 46, 34)
+      ctx.moveTo(r, 0)
+      ctx.lineTo(length, -width)
+      ctx.lineTo(length, width)
       ctx.fill()
+      ctx.restore()
     }
+    ctx.restore()
+    ctx.lineWidth = 6
+    ctx.strokeStyle = '#e9edf2'
+    ctx.strokeRect(0, 0, 384, 168)
     m.map = new CanvasTexture(canvas)
     m.map.colorSpace = SRGBColorSpace
     m.color.set(0xffffff)
-    m.alphaTest = 0.42
-    m.metalness = 0.72
+    m.metalness = 0.44
     m.roughness = 0.32
   }
 }

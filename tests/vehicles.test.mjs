@@ -24,7 +24,7 @@ try {
   // These exports have calibrated tyre, material and glass assertions below.
   const calibrated = ['aventador', 'centenario', 'model-y']
   for (const id of calibrated) assert.ok(catalog[id], 'Missing baseline vehicle ' + id)
-  assert.equal(await p.inputValue('#model'), 'aventador')
+  assert.equal(await p.inputValue('#model'), catalog.bugatti ? 'bugatti' : 'aventador')
   assert.deepEqual(
     await p.locator('#model option').evaluateAll((opts) => opts.map((o) => o.value)),
     cars,
@@ -186,6 +186,35 @@ try {
   await p.getByTitle('Pearl White Multi-Coat').evaluate((b) => b.click())
   await settle()
   await snapshot(p, 'screenshots/model-y-pearl.png')
+  // Keep the close-up cameras fixed. A coarse AO triangle used to darken the
+  // paint below the plaque, and the lamp divider protruded through both LEDs.
+  await p.setViewportSize({ width: 520, height: 320 })
+  for (const [name, position, target, fov] of [
+    ['badge', [-0.68, 0.938, -3.3], [-0.49, 0.79, -2.269], 13],
+    ['left-drl', [1.53, 1.02, 2.91], [0.8, 0.809, 2.025], 9],
+    ['right-drl', [-1.53, 1.02, 2.91], [-0.8, 0.809, 2.025], 9],
+  ]) {
+    await p.evaluate(
+      (camera) => window.__app.applyShot({ state: { id: 'close', night: false }, camera }),
+      { position, target, fov },
+    )
+    await settle()
+    const img = await pixels(p, 'screenshots/model-y-' + name + '.png')
+    const greenAt = (x, y) => img.data[(y * img.width + x) * 4 + 1]
+    if (name === 'badge') {
+      for (let x = 180; x < 340; x++) {
+        assert(greenAt(x, 188) > greenAt(x, 214) - 12, 'Shadow spike below badge at ' + x)
+      }
+    } else {
+      for (let x = 260; x < 380; x += 4) {
+        const sampleX = name === 'left-drl' ? x : 519 - x
+        const y = Math.round(200 - x * 0.19)
+        let dark = 0
+        for (let row = y - 12; row <= y + 12; row++) if (greenAt(sampleX, row) < 152) dark++
+        assert(dark <= 4, 'Wide dark divider in ' + name + ' at ' + x)
+      }
+    }
+  }
   await p.setViewportSize({ width: 630, height: 435 })
   await p.evaluate(() =>
     window.__app.applyShot({

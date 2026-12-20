@@ -40,14 +40,15 @@ try {
   await p.goto(base + '?capture=1&car=aventador&hall=studio')
   await settle('alpine')
   assert.equal(await p.inputValue('#model'), 'aventador')
-  const local = Boolean(await p.locator('#model option[value=bugatti]').count())
+  const chiron = process.env.SHOWROOM_CHIRON === '1'
+  const local = process.env.SHOWROOM_GARAGE === '1'
   assert.deepEqual(
     await p.locator('#hall option').evaluateAll((options) => options.map((option) => option.value)),
     ['alpine', 'rotunda', 'vector', ...(local ? ['garage'] : [])],
   )
   // Low three-quarter cameras for comparison with the London and Geneva photos.
   for (const [car, position] of [
-    ...(local ? [['bugatti', [3.7, 0.57, 5.7]]] : []),
+    ...(chiron ? [['bugatti', [3.7, 0.57, 5.7]]] : []),
     ['aventador', [4.65, 0.89, 5.3]],
   ]) {
     await p.goto(base + '?capture=1&car=' + car + '&hall=alpine')
@@ -82,45 +83,52 @@ try {
       )
       await settle('rotunda')
       await capture('screenshots/bugatti-rotunda.png')
-      await switchTo('garage')
-      await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: false } }))
-      await settle('garage')
-      const garage = await capture('screenshots/hall-garage.png')
-      const projected = () =>
-        p.evaluate(() => {
-          let count = 0
-          window.__app.scene.traverse((o) => {
-            if (o.material?.defines?.GARAGE_PROBE) count++
+      if (local) {
+        await switchTo('garage')
+        await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: false } }))
+        await settle('garage')
+        const garage = await capture('screenshots/hall-garage.png')
+        const projected = () =>
+          p.evaluate(() => {
+            let count = 0
+            window.__app.scene.traverse((o) => {
+              if (o.material?.defines?.GARAGE_PROBE) count++
+            })
+            return count
           })
-          return count
-        })
-      assert((await projected()) > 0, 'Garage reflections not enabled')
-      await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: true } }))
-      await settle('garage')
-      const night = await capture('screenshots/hall-garage-night.png')
-      let darker = 0
-      for (let i = 1; i < garage.length; i += 4) if (garage[i] - night[i] > 25) darker++
-      assert(darker > 50000, 'Garage light switch has no effect')
-      for (const night of [true, false]) {
-        await p.evaluate(
-          (night) => window.__app.applyShot({ state: { id: 'profile', night } }),
-          night,
-        )
+        assert((await projected()) > 0, 'Garage reflections not enabled')
+        await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: true } }))
         await settle('garage')
-        const pixels = await capture('screenshots/garage-tubes' + (night ? '-night' : '') + '.png')
-        let white = 0
-        for (let i = 0; i < pixels.length / 3; i += 4) {
-          if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) > 245) white++
+        const night = await capture('screenshots/hall-garage-night.png')
+        let darker = 0
+        for (let i = 1; i < garage.length; i += 4) if (garage[i] - night[i] > 25) darker++
+        assert(darker > 50000, 'Garage light switch has no effect')
+        for (const night of [true, false]) {
+          await p.evaluate(
+            (night) => window.__app.applyShot({ state: { id: 'profile', night } }),
+            night,
+          )
+          await settle('garage')
+          const pixels = await capture(
+            'screenshots/garage-tubes' + (night ? '-night' : '') + '.png',
+          )
+          let white = 0
+          for (let i = 0; i < pixels.length / 3; i += 4) {
+            if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) > 245) white++
+          }
+          assert(
+            white > 5000,
+            'Garage tubes dim or tinted in ' + (night ? 'night' : 'day') + ' mode',
+          )
         }
-        assert(white > 5000, 'Garage tubes dim or tinted in ' + (night ? 'night' : 'day') + ' mode')
+        for (const id of ['rear', 'detail', 'roof']) {
+          await p.evaluate((id) => window.__app.applyShot({ state: { id, night: false } }), id)
+          await settle('garage')
+          await capture(id === 'detail' ? 'screenshots/garage-detail.png' : undefined)
+        }
+        await switchTo('rotunda')
+        assert.equal(await projected(), 0, 'Garage reflections leaked into rotunda')
       }
-      for (const id of ['rear', 'detail', 'roof']) {
-        await p.evaluate((id) => window.__app.applyShot({ state: { id, night: false } }), id)
-        await settle('garage')
-        await capture(id === 'detail' ? 'screenshots/garage-detail.png' : undefined)
-      }
-      await switchTo('rotunda')
-      assert.equal(await projected(), 0, 'Garage reflections leaked into rotunda')
       await switchTo('vector')
       await p.evaluate(() => window.__app.applyShot({ state: { id: 'rear', night: true } }))
       await settle('vector')

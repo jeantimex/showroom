@@ -22,12 +22,16 @@ try {
     process.exitCode = 1
     return route.abort()
   })
+  const chiron = process.env.SHOWROOM_CHIRON === '1'
+  const count = chiron ? 4 : 3
   const model = p.waitForResponse(
-    (r) => r.url() === new URL('models/aventador/scene.gltf', base).href && r.ok(),
+    (r) =>
+      r.url() ===
+        new URL(chiron ? 'models/bugatti.glb' : 'models/aventador/scene.gltf', base).href && r.ok(),
   )
   await Promise.all([p.goto(base), model])
   await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
-  assert.equal(await p.inputValue('#model'), 'aventador')
+  assert.equal(await p.inputValue('#model'), chiron ? 'bugatti' : 'aventador')
   assert.equal(await p.inputValue('#hall'), 'alpine')
   assert.ok(await p.locator('body.alpine').count())
   const canonical = 'https://jeantimex.github.io/showroom/'
@@ -39,14 +43,14 @@ try {
   assert.equal(await p.getAttribute('.links a', 'href'), 'https://github.com/jeantimex/showroom')
   assert.ok(await p.locator('.links img').evaluate((img) => img.naturalWidth > 0))
   await p.getByRole('button', { name: 'About the showroom' }).click()
-  assert.equal(await p.locator('#asset-credits li').count(), 3)
-  assert.equal(await p.locator('#asset-credits a').count(), 6)
+  assert.equal(await p.locator('#asset-credits li').count(), count)
+  assert.equal(await p.locator('#asset-credits a').count(), 2 * count)
   for (const path of ['LICENSE.txt', 'ASSETS.md.txt', 'THIRD_PARTY_NOTICES.md.txt']) {
     const response = await p.request.get(new URL(path, base).href)
     assert.ok(response.ok() && (await response.text()).includes('MIT'), path)
   }
   await p.keyboard.press('Escape')
-  console.log('Loaded Gallardo in Alpine Hall')
+  console.log('Loaded', await p.inputValue('#model'), 'in Alpine Hall')
   // Keep the Model Y paint and door checks independent of the landing defaults.
   // A vehicle selection supersedes an in-flight room transition.
   await p.selectOption('#hall', 'rotunda')

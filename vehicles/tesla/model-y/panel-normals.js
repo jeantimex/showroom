@@ -37,6 +37,23 @@ export function refineModelY(root) {
   root.updateMatrixWorld(true)
   root.traverse((mesh) => {
     if (!mesh.isMesh) return
+    // Seat the imported plaque parallel to the hatch. Its lower edge floated
+    // nearly 5 mm out while the upper edge cut through the paint.
+    if (mesh.name === 'boot_dummy_mesh_1') {
+      const src = mesh.geometry.attributes.position
+      const xyz = new Float32Array(src.count * 3)
+      const inv = mesh.matrixWorld.clone().invert()
+      const p = new Vector3()
+      for (let i = 0; i < src.count; i++) {
+        p.fromBufferAttribute(src, i).applyMatrix4(mesh.matrixWorld)
+        p.z += 0.00085 - 0.1 * (p.y - 0.8)
+        p.applyMatrix4(inv).toArray(xyz, 3 * i)
+      }
+      mesh.geometry.setAttribute('position', new Float32BufferAttribute(xyz, 3))
+      mesh.geometry.computeVertexNormals()
+      mesh.geometry.computeBoundingSphere()
+      mesh.geometry.computeBoundingBox()
+    }
     const trim = /^(body_mesh_1[12]|door_.._dummy_mesh_[345])$/.test(mesh.name)
     const lamps = mesh.name === 'body_mesh_4' || mesh.material.name === 'front_white_light'
     if (mesh.material.name === 'paint' || mesh.material.userData.pane || trim || lamps)
@@ -91,6 +108,17 @@ function refinePanel(mesh) {
     if (p.z < 2.04 || p.y > 0.81) return 0.046
     return Math.abs(p.x) < 0.31 && p.y > 0.29 && p.y < 0.64 ? 0.008 : 0.019
   }
+  // The rear emblem is only 49 mm tall. A single 46 mm triangle spreads its
+  // contact shadow onto the surrounding hatch. Sample the receiving paint
+  // more densely near small attachments, leaving broad panels unchanged.
+  function contactStep({ x, y, z }) {
+    if (z < -2.13) {
+      if (Math.abs(x + 0.489) < 0.081 && Math.abs(y - 0.801) < 0.05) return 0.0025
+      if (y > 1.145 && y < 1.245) return 0.008
+    }
+    if (Math.abs(x) > 0.78 && y > 0.91 && y < 1.12 && Math.abs(z - 0.66) < 0.19) return 0.009
+    return Infinity
+  }
   const pending = []
   function edge(a, b) {
     const p = world[a],
@@ -106,7 +134,7 @@ function refinePanel(mesh) {
     const lamp =
       front && Math.max(p.z, q.z) > 1.85 && Math.max(p.y, q.y) > 0.67 && Math.min(p.y, q.y) < 0.9
     if (!paint && !upper && !arch && !lamp) return 0
-    const limit = arch
+    const panelStep = arch
       ? 0.028
       : quarter
         ? 0.012
@@ -115,6 +143,7 @@ function refinePanel(mesh) {
           : bonnet
             ? 0.018
             : Math.min(bumperStep(p), bumperStep(q))
+    const limit = paint ? Math.min(panelStep, contactStep(p), contactStep(q)) : panelStep
     const length = points[a].distanceToSquared(points[b])
     return length > limit ** 2 ? length : 0
   }
@@ -216,7 +245,45 @@ function refinePanel(mesh) {
     split(a, m, c)
     split(m, b, c)
   }
-  const indices = src.index.array
+  // The original light strips fork into a wedge at the outer corners.
+  // Span the measured lower and upper rim with two continuous diffusers.
+  // Each pair references the unmodified GLB, ordered from grille to fender.
+  let indices = src.index.array
+  if (/^headlight_[lr]$/.test(mesh.name) && position.count === 69) {
+    // Leave the importer's black divider behind the lit surface. The cover
+    // sits 6-9 mm ahead of the diffuser at the outer corner.
+    for (let i = 0; i < points.length; i++) {
+      const lift = 0.0024 * MathUtils.smoothstep(Math.abs(world[i].x), 0.66, 0.78)
+      points[i].addScaledVector(forward, lift)
+      world[i].z += lift
+    }
+    const left = mesh.name === 'headlight_l'
+    const bottom = left
+      ? [38, 34, 32, 29, 26, 27, 28, 21, 19]
+      : [67, 68, 62, 30, 29, 26, 25, 22, 20]
+    const top = left ? [44, 47, 54, 55, 56, 57, 60, 62, 64] : [55, 51, 49, 48, 47, 46, 45, 43, 44]
+    indices = []
+    let previous
+    for (let i = 0; i < bottom.length; i++) {
+      const a = bottom[i],
+        b = top[i]
+      const halfGap = 0.00032 / points[a].distanceTo(points[b])
+      const row = [a]
+      for (const fraction of [0.56 - halfGap, 0.56 + halfGap]) {
+        row.push(points.length)
+        points.push(points[a].clone().lerp(points[b], fraction))
+        world.push(world[a].clone().lerp(world[b], fraction))
+        normals.push(normals[a].clone().lerp(normals[b], fraction).normalize())
+      }
+      row.push(b)
+      if (previous)
+        for (const j of [0, 2]) {
+          const quad = [previous[j], row[j], row[j + 1], previous[j], row[j + 1], previous[j + 1]]
+          indices.push(...(left ? quad : quad.reverse()))
+        }
+      previous = row
+    }
+  }
   for (let i = 0; i < indices.length; i += 3) split(indices[i], indices[i + 1], indices[i + 2])
 
   // Stitch any shared edges split only from the denser side of a patch.

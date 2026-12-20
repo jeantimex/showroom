@@ -8,26 +8,42 @@ const modelBytes = Object.fromEntries(
     statSync('public/models/' + file).size,
   ]),
 )
-// These files belong outside public/. Only a local development server can
-// mount an independently obtained copy, never a build or preview.
-const optional = [
-  'models/bugatti.glb',
-  'models/bugatti.ao',
-  'halls/garage.glb',
-  'halls/garage-floor.jpg',
-  'halls/garage-wall.jpg',
-]
+// The optional car and garage are independent. Only the explicitly licensed
+// Pages build may copy the car, and the garage always stays local.
+const chironFiles = ['models/bugatti.glb', 'models/bugatti.ao']
+const garageFiles = ['halls/garage.glb', 'halls/garage-floor.jpg', 'halls/garage-wall.jpg']
+const present = (path) => existsSync('local-assets/' + path)
+
 export default defineConfig(({ command, isPreview, mode }) => {
-  const local =
-    mode === 'private-demo' &&
-    command === 'serve' &&
-    !isPreview &&
-    optional.every((path) => existsSync('local-assets/' + path))
-  if (local) modelBytes['bugatti.glb'] = statSync('local-assets/models/bugatti.glb').size
+  const local = mode === 'private-demo' && command === 'serve' && !isPreview
+  const publish = mode === 'chiron-pages' && command === 'build'
+  const chiron = (local || publish) && chironFiles.every(present)
+  const garage = local && garageFiles.every(present)
+  if ((publish || local) && !chiron)
+    throw Error('Missing Chiron GLB or AO. See README.md for local setup.')
+  const optional = [...chironFiles, ...(garage ? garageFiles : [])]
+  const previewImage = chiron ? 'chiron-alpine.jpg' : 'aventador-alpine.jpg'
   return {
     define: {
-      'import.meta.env.LOCAL_DEMO': JSON.stringify(local),
-      'import.meta.env.MODEL_BYTES': JSON.stringify(modelBytes),
+      'import.meta.env.FEATURED_MAKE': JSON.stringify(chiron ? 'Bugatti' : 'Lamborghini'),
+      'import.meta.env.FEATURED_YEAR': JSON.stringify(chiron ? '2021' : '2010'),
+      'import.meta.env.FEATURED_MODEL': JSON.stringify(
+        chiron ? 'Chiron Super Sport 300+' : 'Gallardo',
+      ),
+      'import.meta.env.PREVIEW_IMAGE': JSON.stringify(previewImage),
+      'import.meta.env.FEATURED_CAR': JSON.stringify(
+        chiron ? 'Bugatti Chiron' : 'Lamborghini Gallardo',
+      ),
+      'import.meta.env.FEATURED_BRANDS': JSON.stringify(
+        chiron ? 'Bugatti, Lamborghini and Tesla' : 'Lamborghini and Tesla',
+      ),
+      'import.meta.env.HAS_CHIRON': JSON.stringify(chiron),
+      'import.meta.env.HAS_GARAGE': JSON.stringify(garage),
+      'import.meta.env.MODEL_BYTES': JSON.stringify(
+        chiron
+          ? { ...modelBytes, 'bugatti.glb': statSync('local-assets/models/bugatti.glb').size }
+          : modelBytes,
+      ),
     },
     plugins: [
       {
@@ -48,18 +64,26 @@ export default defineConfig(({ command, isPreview, mode }) => {
           })
         },
         generateBundle() {
-          for (const file of optional) {
+          for (const file of [...chironFiles, ...garageFiles]) {
             if (existsSync('public/' + file))
               this.error('Move restricted asset outside public/: ' + file)
           }
+          if (publish)
+            for (const fileName of chironFiles) {
+              this.emitFile({
+                type: 'asset',
+                fileName,
+                source: readFileSync('local-assets/' + fileName),
+              })
+            }
           for (const file of ['LICENSE', 'ASSETS.md', 'THIRD_PARTY_NOTICES.md']) {
             this.emitFile({ type: 'asset', fileName: file + '.txt', source: readFileSync(file) })
           }
           // Give social crawlers a stable image URL without duplicating the JPEG in Git.
           this.emitFile({
             type: 'asset',
-            fileName: 'aventador-alpine.jpg',
-            source: readFileSync('docs/aventador-alpine.jpg'),
+            fileName: previewImage,
+            source: readFileSync('docs/' + previewImage),
           })
         },
       },

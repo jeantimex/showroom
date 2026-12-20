@@ -7,4 +7,9 @@ const files = globSync('vehicles/*/*/index.js').sort()
 const cars = await Promise.all(
   files.map(async (file) => (await import(pathToFileURL(file))).default),
 )
-export const catalog = createCatalog(cars, 'public/models/')
+export const catalog = createCatalog(
+  cars,
+  'public/models/',
+  {},
+  process.env.SHOWROOM_CHIRON === '1',
+)

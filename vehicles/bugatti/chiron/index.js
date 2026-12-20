@@ -106,7 +106,7 @@ function tune(root) {
 
 export default {
   id: 'bugatti',
-  localOnly: true,
+  optionalAsset: true,
   order: 20,
   brand: 'Bugatti',
   label: 'Chiron 300+',

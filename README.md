@@ -2,7 +2,7 @@
 
 [Open the interactive 3D car showroom](https://jeantimex.github.io/showroom/) · [Add a car](#add-a-car) · [Embed the viewer](#embed-the-viewer) · [Rendering guide](#how-the-renderer-works)
 
-**[MIT engine](LICENSE)** ? [Demo asset licenses](ASSETS.md) ? [Third-party notices](THIRD_PARTY_NOTICES.md)
+**[MIT engine](LICENSE)** · [Demo asset licenses](ASSETS.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ![Red Gallardo in Alpine Hall](docs/aventador-alpine.jpg)
 
@@ -14,6 +14,7 @@ Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag t
 
 | Vehicle                         | View                                                                             | What to look for                                                          |
 | ------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Bugatti Chiron Super Sport 300+ | [Alpine Hall](https://jeantimex.github.io/showroom/?car=bugatti&hall=alpine)     | Carbon weave and the change in reflections around the front fenders       |
 | Lamborghini Gallardo 2010       | [Alpine Hall](https://jeantimex.github.io/showroom/?car=aventador&hall=alpine)   | Skylight reflections, tire contact and shadows beneath the front splitter |
 | Lamborghini Centenario Roadster | [Oak Rotunda](https://jeantimex.github.io/showroom/?car=centenario&hall=rotunda) | Warm rings of light sweeping over blue paint                              |
 | Tesla Model Y Performance       | [Light Tunnel](https://jeantimex.github.io/showroom/?car=model-y&hall=vector)    | Switch to night and follow the neon reflections across adjacent panels    |
@@ -24,7 +25,7 @@ Use **Detail** to inspect the lamps or **Roof** to look straight down. The slide
 
 ### Chiron render gallery
 
-The interactive Chiron and Underground Garage presets run locally with separately licensed assets. These stills show [vasu30122009's model and scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) with adapted materials, lighting and baked occlusion. See [asset terms](ASSETS.md).
+Open the [interactive Chiron](https://jeantimex.github.io/showroom/?car=bugatti&hall=alpine) or [set up the local model](#run-the-chiron-locally). Underground Garage is available locally with separate assets. These stills show [vasu30122009's model and scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) with adapted materials, lighting and baked occlusion. See [asset terms](ASSETS.md).
 
 ![Chiron under the skylights in Alpine Hall](docs/chiron-alpine.jpg)
 ![Chiron under fluorescent tubes in the Underground Garage](docs/chiron-garage.jpg)
@@ -40,6 +41,44 @@ npm run dev
 ```
 
 Open the address printed by Vite. The [local GLB preview](http://localhost:5173/embed.html) accepts a self-contained model from your computer. For a production preview, run `npm run build` followed by `npm run preview`.
+
+### Run the Chiron locally
+
+The current source tree and npm package omit the Chiron binaries. A standard checkout opens the Gallardo. To run the Chiron, obtain your own copy from [vasu30122009 on CGTrader](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300). Check the [license and reuse notes](ASSETS.md) before downloading or publishing.
+
+1. Sign in to CGTrader and download the **Underground Garage Scene** Blender file and **textures.zip**. The Blender file contains the car in its own collection. The separate FBX is unnecessary. Keep the downloads outside the repository.
+2. Install Blender 5.2, Python 3.12 and Node.js 24. Run the following from the project root. These PowerShell commands use the filenames from the download. Adjust the paths to match your machine.
+3. The exporter reads the car collection only. Pass the folder containing `Badge_diff.png` and `Carbon_Fiber_001_basecolor.jpg` directly. Bake the matching occlusion file after exporting.
+
+```powershell
+npm ci
+$downloads = Join-Path $HOME 'Downloads'
+$scene = Join-Path $downloads 'uploads_files_4478463_Underground+Garage+Scene.blend'
+$blender = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
+$out = Join-Path $PWD 'local-assets/models'
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+Expand-Archive -LiteralPath "$downloads/textures.zip" -DestinationPath "$PWD/local-assets/source"
+& $blender -b --factory-startup --disable-autoexec $scene --python-exit-code 1 -P tools/export-bugatti.py -- "$PWD/local-assets/source/textures" "$out/bugatti.glb"
+if ($LASTEXITCODE) { throw 'Chiron export failed' }
+python -m venv .venv
+$env:PYTHON = "$PWD/.venv/Scripts/python.exe"
+& $env:PYTHON -m pip install numpy embreex
+node tools/bake.mjs "$out/bugatti.glb" "$out/bugatti.ao"
+if ($LASTEXITCODE) { throw 'Occlusion bake failed' }
+npm run dev:local
+```
+
+On macOS or Linux, use the same Blender arguments with absolute paths. Activate a Python virtual environment with numpy and embreex installed and run the same Node bake command. The baker uses python on PATH unless PYTHON is set.
+
+Open the Vite URL with `?car=bugatti&hall=alpine`. If you already have a matching export, place **bugatti.glb** and **bugatti.ao** in **local-assets/models/** and run `npm run dev:local`. Restart Vite after adding files. Keep the development server private. To enable the optional garage, export its three files to **local-assets/halls/** with [the garage exporter](tools/export-garage.py). The car works without the garage.
+
+### GitHub Pages deployment
+
+The [Pages workflow](.github/workflows/pages.yml) builds the standard three-car demo for forks. The upstream site has permission to host the Chiron. Its build retrieves only the GLB and AO from a pinned historical revision, checks [both SHA-256 digests](.github/chiron.sha256) and runs `npm run build:pages:chiron`. The interactive demo defaults to Chiron in Alpine Hall. The garage stays out of both builds.
+
+This does not erase earlier Git history. Before rewriting that revision, move the approved files to durable asset storage and update the workflow download URLs. Update the hashes together when replacing the export. If a file fails verification, deployment stops.
+
+Pages serves the model as a publicly downloadable file. Git ignore rules only keep it out of new source commits. Other deployments need their own rights for distribution. Use `npm run build:pages` to omit the Chiron even if the local files exist.
 
 ## How the renderer works
 
@@ -227,5 +266,3 @@ Use `viewer.setHall('rotunda')` to change rooms while preserving the vehicle. Us
 The original renderer, shaders, controls, procedural room code and development tools are available under the [MIT License](LICENSE). Keep the copyright and permission notices when distributing the software.
 
 Models, textures, environment maps, screenshots and brand marks have separate terms. See [asset credits and modifications](ASSETS.md) and [third-party software notices](THIRD_PARTY_NOTICES.md). **The Model Y is for noncommercial use only.** The npm package contains the renderer and documentation without demo assets.
-
-The public demo defaults to the Gallardo in Alpine Hall. Chiron and Underground Garage require independently licensed files. For local development only, put bugatti.glb and bugatti.ao in local-assets/models/ and garage.glb, garage-floor.jpg and garage-wall.jpg in local-assets/halls/. Run `npm run dev:local` on a trusted machine. Keep the development server private. Production builds omit these files even when present.

@@ -27,7 +27,23 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run test:catalog
-      - run: npm run build:pages
+      # Only the upstream site has permission to host this export. A fork
+      # builds the standard demo without downloading either binary.
+      - name: Build licensed Chiron demo
+        if: github.repository == 'jeantimex/showroom'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p local-assets/models
+          base="https://raw.githubusercontent.com/jeantimex/showroom/563581478d6f4a9756932679ef407544631d51d3/public/models"
+          for file in bugatti.glb bugatti.ao; do
+            curl --fail --silent --show-error --retry 3 "$base/$file" -o "local-assets/models/$file"
+          done
+          sha256sum --check .github/chiron.sha256
+          npm run build:pages:chiron
+      - name: Build standard demo
+        if: github.repository != 'jeantimex/showroom'
+        run: npm run build:pages
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

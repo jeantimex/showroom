@@ -5,10 +5,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="icon" href="/showroom.svg" />
-    <title>Interactive 3D Car Showroom | Lamborghini &amp; Tesla</title>
+    <title>Interactive 3D Car Showroom | %FEATURED_BRANDS%</title>
     <meta
       name="description"
-      content="Explore the Lamborghini Gallardo and Centenario, and Tesla Model Y in 3D. Rotate each car, switch paint colors and compare day and night lighting."
+      content="Explore the %FEATURED_CAR%, Centenario Roadster and Tesla Model Y in 3D. Rotate each car, switch paint colors and compare day and night lighting."
     />
     <link rel="canonical" href="https://jeantimex.github.io/showroom/" />
     <meta name="robots" content="index,follow,max-image-preview:large" />
@@ -17,15 +17,12 @@
     <meta property="og:title" content="Interactive 3D Car Showroom" />
     <meta
       property="og:description"
-      content="Take a 360° look at Lamborghini and Tesla models in three interactive showrooms built with Three.js."
+      content="Take a 360° look at %FEATURED_BRANDS% models in three interactive showrooms built with Three.js."
     />
-    <meta property="og:image" content="https://jeantimex.github.io/showroom/aventador-alpine.jpg" />
+    <meta property="og:image" content="https://jeantimex.github.io/showroom/%PREVIEW_IMAGE%" />
     <meta property="og:image:width" content="1600" />
     <meta property="og:image:height" content="900" />
-    <meta
-      property="og:image:alt"
-      content="Red Lamborghini Gallardo in a glass hall overlooking the Alps"
-    />
+    <meta property="og:image:alt" content="%FEATURED_CAR% in a glass hall overlooking the Alps" />
     <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json">
       {
@@ -33,7 +30,7 @@
         "@type": "WebApplication",
         "name": "Interactive 3D Car Showroom",
         "url": "https://jeantimex.github.io/showroom/",
-        "image": "https://jeantimex.github.io/showroom/aventador-alpine.jpg",
+        "image": "https://jeantimex.github.io/showroom/%PREVIEW_IMAGE%",
         "description": "A Three.js car viewer with 360-degree camera controls, paint selection and three lighting environments.",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Any",
@@ -43,7 +40,7 @@
     <link rel="stylesheet" href="/app/style.css" />
   </head>
   <body>
-    <canvas aria-label="Gallardo 3D view. Drag to orbit and scroll to zoom."></canvas>
+    <canvas aria-label="%FEATURED_CAR% 3D view. Drag to orbit and scroll to zoom."></canvas>
     <div id="loading" data-mode="intro">
       <div class="load-panel">
         <div class="brand" aria-hidden="true">
@@ -146,8 +143,8 @@
     </div>
 
     <section class="title">
-      <div class="label">Lamborghini <b>/</b> 2010</div>
-      <h1>Gallardo</h1>
+      <div class="label">%FEATURED_MAKE% <b>/</b> %FEATURED_YEAR%</div>
+      <h1>%FEATURED_MODEL%</h1>
       <div id="finish" aria-live="polite"></div>
     </section>
     <noscript>
@@ -157,8 +154,8 @@
           Enable JavaScript in a WebGL 2 browser to rotate the cars and change paint and lighting.
         </p>
         <img
-          src="https://jeantimex.github.io/showroom/aventador-alpine.jpg"
-          alt="Lamborghini Gallardo in Alpine Hall"
+          src="https://jeantimex.github.io/showroom/%PREVIEW_IMAGE%"
+          alt="%FEATURED_CAR% in Alpine Hall"
         />
       </section>
     </noscript>

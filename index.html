@@ -1,0 +1,41 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>Forma Studio · Outlander PHEV</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<canvas aria-label="Outlander 3D view. Drag to orbit and scroll to zoom."></canvas>
+<header>
+<div class="brand"><svg width="36" height="25" viewBox="0 0 36 25" fill="currentColor"><path d="M0 24 13 1H35L31 8H18L9 24ZM13 24 21 10H30L22 24Z"/></svg>FORMA<span>STUDIO</span></div>
+<div class="tools">
+<button id="lab" aria-label="Shader controls" title="Shader controls" popovertarget="effects"><i data-lucide="sliders-horizontal"></i></button>
+<div popover id="effects">
+<strong>Shader controls</strong>
+<label>Softbox lighting<input id="boxes" type="checkbox" checked></label>
+<label>Clearcoat<input id="coat" type="checkbox" checked></label>
+<label>Ambient occlusion<input id="ao" type="checkbox" checked></label>
+<label>Headlamp glass<input id="lenses" type="checkbox" checked></label>
+<label>Lamp emission<input id="emit" type="checkbox" checked></label>
+<label>Floor reflection<input id="mirror" type="checkbox" checked></label>
+</div>
+<button id="spin" aria-label="Auto rotate" title="Auto rotate"><i data-lucide="rotate-3d"></i></button>
+<button id="night" aria-label="Night lighting" title="Night lighting"><i data-lucide="moon"></i></button>
+<button id="full" aria-label="Toggle fullscreen" title="Toggle fullscreen"><i data-lucide="maximize"></i></button>
+</div>
+</header>
+<section class="title">
+<div class="label">Mitsubishi <b>/</b> 2026</div>
+<h1>Outlander <span>PHEV</span></h1>
+</section>
+<div id="loading" role="status">Preparing studio…</div>
+<footer>
+<section class="paint"><div id="finish"></div><div id="colors"></div></section>
+<nav aria-label="Camera views">
+<button>Overview</button><button>Profile</button><button>Rear</button><button>Detail</button>
+</nav>
+<button id="doors" aria-label="Toggle doors and tailgate"><i data-lucide="car-front"></i><span>Open doors</span></button>
+</footer>
+<script type="module" src="/main.js"></script>
+</body></html>

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env.local
+lab.png
+rear.png
+mobile.png
+detail.png
+before.png
+after.png
+closeup.png

@@ -1,0 +1,86 @@
+[
+  {
+    "id": "back",
+    "mae": 3.95,
+    "ssim": 0.9497,
+    "pct": 5.07
+  },
+  {
+    "id": "badge",
+    "mae": 5.19,
+    "ssim": 0.9435,
+    "pct": 5.76
+  },
+  {
+    "id": "detail",
+    "mae": 7.9,
+    "ssim": 0.9061,
+    "pct": 9.15
+  },
+  {
+    "id": "front",
+    "mae": 3.42,
+    "ssim": 0.9535,
+    "pct": 3.23
+  },
+  {
+    "id": "front-right",
+    "mae": 3.92,
+    "ssim": 0.9476,
+    "pct": 4.67
+  },
+  {
+    "id": "high",
+    "mae": 3.32,
+    "ssim": 0.9603,
+    "pct": 5.23
+  },
+  {
+    "id": "lamp",
+    "mae": 11.56,
+    "ssim": 0.8769,
+    "pct": 23.26
+  },
+  {
+    "id": "night-lamp",
+    "mae": 7.55,
+    "ssim": 0.8839,
+    "pct": 9.88
+  },
+  {
+    "id": "night",
+    "mae": 5.19,
+    "ssim": 0.9124,
+    "pct": 7.03
+  },
+  {
+    "id": "overview",
+    "mae": 3.56,
+    "ssim": 0.9481,
+    "pct": 4.04
+  },
+  {
+    "id": "profile",
+    "mae": 3.98,
+    "ssim": 0.9331,
+    "pct": 5.86
+  },
+  {
+    "id": "rear",
+    "mae": 3.78,
+    "ssim": 0.9491,
+    "pct": 4.56
+  },
+  {
+    "id": "rear-right",
+    "mae": 4.07,
+    "ssim": 0.9483,
+    "pct": 5.78
+  },
+  {
+    "id": "right",
+    "mae": 4.53,
+    "ssim": 0.9298,
+    "pct": 7.87
+  }
+]

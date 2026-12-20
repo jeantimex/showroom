@@ -41,7 +41,12 @@ export function metallicPaint(mat,height){
         #include <normal_fragment_maps>
         vec3 bevel=vec3(0.);
         #ifdef PANEL_BEVEL
-          bevel=crease.xyz*faceDirection*(1.-smoothstep(0.,.00165,crease.w));
+          // A subpixel bevel can turn a single sample into a full-strength
+          // highlight. Fade the normal offset as its projected width shrinks.
+          const float bevelWidth=.00165;
+          float pixels=bevelWidth/max(fwidth(crease.w),1.e-6);
+          float resolved=smoothstep(.75,2.75,pixels);
+          bevel=crease.xyz*faceDirection*(1.-smoothstep(0.,bevelWidth,crease.w))*resolved;
           normal=normalize(normal+bevel);
         #endif
         vec3 cell=floor(paintPoint*1850.);

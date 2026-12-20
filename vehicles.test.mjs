@@ -37,6 +37,31 @@ try{
     }
     console.log(id,'paint pixels changed',changed)
   }
+  // A grazing angle used to turn the thin bevel into a dotted white line.
+  await p.setViewportSize({width:740,height:390})
+  await p.goto(base+'?capture=1&car=centenario')
+  await settle()
+  for(const dx of [-.004,0,.004]){
+    await p.evaluate(dx=>window.__app.applyShot({
+      state:{id:'mirror',night:false},
+      camera:{target:[1.025,.832,.666],position:[1.315+dx,.787,.956],fov:29}
+    }),dx)
+    await settle()
+    const {data,width}=PNG.sync.read(await p.screenshot())
+    // Count isolated bright pixels along the lower shell, above the window trim.
+    const luma=(x,y)=>{
+      const i=4*(y*width+x)
+      return .2126*data[i]+.7152*data[i+1]+.0722*data[i+2]
+    }
+    assert(luma(350,75)>luma(350,205)+15,'Expected the illuminated mirror shell')
+    let spikes=0
+    for(let x=330;x<410;x++)for(let y=244;y<261;y++){
+      if(luma(x,y)>Math.max(luma(x,y-1),luma(x,y+1))+25)spikes++
+    }
+    console.log('Mirror edge brightness spikes',dx,spikes)
+    assert(spikes<=2,'Specular aliasing on the lower mirror edge')
+  }
+  await p.setViewportSize({width:1050,height:650})
   await p.goto(base+'embed.html')
   await p.waitForFunction(()=>!document.querySelector('[role=status]').textContent.includes('…'))
   await p.setInputFiles('input[type=file]','public/models/roadster.glb')

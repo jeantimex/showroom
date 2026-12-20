@@ -9,6 +9,7 @@ body{background:#101114;color:#eee;max-width:1160px;margin:4vh auto;padding:0 24
 header,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justify-content:space-between}
 h1{font-size:22px}button{font:inherit;color:white;background:#25282b;border:none;border-radius:20px;padding:9px 14px;cursor:pointer}
 button[aria-pressed=true]{color:#111;background:#dcfc76}
+figure.mirror{aspect-ratio:740/390;max-width:740px}
 figure{position:relative;width:100%;max-width:1100px;margin:20px 0;aspect-ratio:1100/680;--x:50%;overflow:hidden;border-radius:12px}
 img,input{position:absolute;inset:0;width:100%;height:100%;margin:0}
 #stock{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
@@ -19,6 +20,7 @@ b{position:absolute;top:4%;left:3%;pointer-events:none}b+b{left:auto;right:3%}a{
 <nav>
 <button value="aventador">Aventador SVJ</button><button value="centenario">Centenario Roadster</button>
 <button value="overview">全景</button><button value="detail">前灯特写</button><button value="rear">车尾</button>
+<button value="mirror">后视镜边缘</button>
 <button value="previous">对比上一版</button><button value="stock">对比初版</button>
 </nav>
 <figure>
@@ -30,13 +32,20 @@ b{position:absolute;top:4%;left:3%;pointer-events:none}b+b{left:auto;right:3%}a{
 const cars=['aventador','centenario']
 let car=location.hash==='#centenario'?'centenario':'aventador',view='overview',baseline='previous'
 const $=s=>document.querySelector(s)
+const description=$('p').textContent
+if(new URLSearchParams(location.search).has('mirror'))view='mirror'
 function show(){
+  const mirror=view==='mirror'
+  if(mirror)baseline='previous'
+  $('figure').classList.toggle('mirror',mirror)
+  $('button[value=stock]').hidden=mirror
+  $('p').textContent=mirror?'向右拖动查看修复前的镜壳下缘，向左拖动查看修复后。':description
   $('a').href='../?car='+car
   $('#stock').src=car+'-'+view+'-'+baseline+'.png'
   $('#current').src=car+'-'+view+'-current.png'
   $('b').textContent=baseline==='previous'?'上一版':'初版'
   document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',[car,view,baseline].includes(b.value)))
-  history.replaceState(null,'','#'+car)
+  history.replaceState(null,'',location.pathname+(mirror?'?mirror':'')+'#'+car)
 }
 for(const b of document.querySelectorAll('button'))b.onclick=()=>{
   if(cars.includes(b.value))car=b.value

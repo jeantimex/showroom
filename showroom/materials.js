@@ -1,10 +1,16 @@
+import {finishShader} from './finishes.js'
 import * as T from 'three'
 
 export function metallicPaint(mat,height){
   mat.defines.SHOWROOM_PAINT=1
-  mat.clearcoatRoughness=.038
+  mat.clearcoatRoughness=.064
   mat.onBeforeCompile=s=>{
     s.uniforms.carHeight={value:height}
+    // Keep the weave's relative contrast around the selected body colour.
+    if(mat.defines.CARBON_WEAVE)s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',`
+      float weave=texture2D(map,vMapUv).r;
+      diffuseColor.rgb*=clamp(.65+weave*18.,.65,1.6);
+    `)
     s.vertexShader=`
       varying vec3 paintPoint;
       #ifdef PANEL_BEVEL
@@ -51,11 +57,12 @@ export function metallicPaint(mat,height){
         #endif
         vec3 cell=floor(paintPoint*1850.);
         vec3 grain=paintNoise(cell);
+        #ifdef SMOOTH_PANEL
+          grain*=.44;
+        #endif
         float sampleSize=length(fwidth(paintPoint));
         float fade=1.-smoothstep(.00045,.003,sampleSize);
-        vec3 flakeNormal=normalize(normal+grain*.22*fade);
         float grazing=1.-saturate(dot(normal,normalize(vViewPosition)));
-        float flakeWeight=.24*metalnessFactor*(1.-grazing*grazing);
         // A longer path through tinted binder darkens the base at grazing angles.
         diffuseColor.rgb*=mix(vec3(1.),pow(max(diffuseColor.rgb,vec3(.001)),vec3(.18)),grazing*grazing);
       `).replace('#include <clearcoat_normal_fragment_maps>',`
@@ -63,20 +70,16 @@ export function metallicPaint(mat,height){
         #ifdef USE_CLEARCOAT
           float peelFade=1.-smoothstep(.001,.011,sampleSize);
           vec3 peel=peelNoise(paintPoint*385.);
-          clearcoatNormal=normalize(clearcoatNormal+bevel+.004*peel*peelFade);
+          #ifdef SMOOTH_PANEL
+            peel*=.38;
+          #endif
+          clearcoatNormal=normalize(clearcoatNormal+bevel+.003*peel*peelFade);
         #endif
       `).replace('#include <lights_physical_fragment>',`
         #include <lights_physical_fragment>
         vec3 f0=material.specularColorBlended;
         material.specularF90=.12+.78*max(f0.r,max(f0.g,f0.b));
         material.roughness+=.025*(1.-fade);
-      `).replace('#include <lights_fragment_maps>',`
-        #include <lights_fragment_maps>
-        #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_PMREM)
-          // Average the flakes into a wider reflection lobe in distant views.
-          vec3 flakes=getIBLRadiance(geometryViewDir,flakeNormal,mix(.205,.095,fade));
-          radiance=mix(radiance,flakes,flakeWeight);
-        #endif
       `).replace('#include <aomap_fragment>',`
         #include <aomap_fragment>
         float heightLight=mix(.64,1.,smoothstep(0.,.58,paintPoint.y/carHeight));
@@ -131,9 +134,39 @@ export function studioReflections(car){
     const compile=mat.onBeforeCompile
     mat.onBeforeCompile=function(s,renderer){
       compile.call(this,s,renderer)
+      finishShader(s,mat.defines)
+      if(mat.defines.GARAGE_PROBE){
+        // Intersect the reflected ray with the lamp plane or enclosing walls
+        // before looking back from the probe at (0,1,0).
+        s.vertexShader='varying vec3 garagePoint;\n'+s.vertexShader.replace('#include <project_vertex>',`
+          garagePoint=(modelMatrix*vec4(transformed,1.)).xyz;
+          #include <project_vertex>
+        `)
+        const chunk=T.ShaderChunk.envmap_physical_pars_fragment.replace('envMapRotation * reflectVec',`envMapRotation * garageRay(reflectVec,roughness)`)
+        s.fragmentShader=s.fragmentShader.replace('#include <envmap_physical_pars_fragment>',`
+          varying vec3 garagePoint;
+          vec3 garageRay(vec3 ray,float rough){
+            vec3 bounds=mix(vec3(-18.5,0.,-8.93),vec3(13.5,3.02,27.),step(vec3(0.),ray));
+            vec3 hit=abs(bounds-garagePoint)/max(abs(ray),vec3(.0001));
+            vec3 local=garagePoint+ray*min(hit.x,min(hit.y,hit.z))-vec3(0.,1.,0.);
+            return mix(normalize(local),ray,smoothstep(.15,.6,rough));
+          }
+          ${chunk}
+        `)
+      }
       s.fragmentShader=s.fragmentShader.replace('#include <lights_fragment_maps>',`
         #include <lights_fragment_maps>
         #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_PMREM)
+          #ifdef SHOWROOM_PAINT
+            // Blend oriented flakes into the pigment's broader reflection.
+            // Both lobes see the same light flags, under an independent clear coat.
+            float facing=saturate(dot(geometryViewDir,normal));
+            vec3 flakeNormal=normalize(normal+grain*.16*fade);
+            float width=mix(.19,.115,fade);
+            vec3 flakes=getIBLRadiance(geometryViewDir,flakeNormal,width);
+            float weight=metalnessFactor*mix(.09,.34,smoothstep(.04,.72,facing));
+            radiance=mix(radiance,flakes,weight);
+          #endif
           vec3 bounce=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
           float span=length(bounce.xz),range=length(cameraPosition.xz);
           float away=-dot(bounce.xz,cameraPosition.xz)/max(.0001,span*range);

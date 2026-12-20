@@ -1,9 +1,10 @@
-import {hallFloor} from './hall-floor.js'
+import {projectCar} from './car-shadow.js'
+import {hallFloor,floorAlbedo} from './hall-floor.js'
 import {architecture,halls} from './halls.js'
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 
-export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
+export function studio(renderer, scene, footprint, lowProfile,hdr,root,doors=[]) {
   // A separate reflection stage keeps the softboxes out of the camera shot.
   const stage = new T.Scene()
   stage.background = new T.Color(0.027,0.029,0.034)
@@ -139,7 +140,7 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
   scene.add(lines)
   const shader = {...Reflector.ReflectorShader,uniforms:{
     ...Reflector.ReflectorShader.uniforms,
-    hall:{value:0},
+    hall:{value:0},doorMask:{value:null},opening:{value:0},
     carSize:{value:new T.Vector4(...footprint.slice(0,4))},
     rearAxle:{value:footprint[4]??footprint[3]},
     mirrorDepth:{value:null},inverseMirror:{value:new T.Matrix4()},
@@ -148,7 +149,8 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
   shader.vertexShader='varying vec3 world;\n'+shader.vertexShader.replace('vUv =','world=(modelMatrix*vec4(position,1.)).xyz; vUv =')
   shader.fragmentShader=`
     uniform vec4 carSize;
-    uniform float rearAxle;
+    uniform float rearAxle,opening;
+    uniform sampler2D doorMask;
     uniform sampler2D tDiffuse,mirrorDepth;
     uniform mat4 inverseMirror,projectionMatrix;
     uniform vec3 color,horizon;uniform float strength,dark;
@@ -161,6 +163,11 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
       float contact=exp(-18.*max(0.,tire-.11));
       float d=length(max(p-carSize.xy,0.));
       float shadow=(1.-.93*exp(-d*d*3.8))*(1.-contact);
+      if(opening>0.){
+        vec2 uvDoor=world.xz*.125+.5;
+        float panel=mix(textureLod(doorMask,uvDoor,3.4).g,textureLod(doorMask,uvDoor,5.).g,.45);
+        shadow*=1.-.82*panel*smoothstep(0.,.15,opening);
+      }
       vec2 st=vUv.xy/vUv.w;
       // The reflected camera clips on the ground. Invert that oblique
       // projection to measure the extra path from the floor to the car.
@@ -209,17 +216,28 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
   mirror.texture.minFilter=T.LinearMipmapLinearFilter
   original.uniforms.mirrorDepth.value=mirror.depthTexture
   const reflect=floor.onBeforeRender
+  let reuseMirror=false
+  // Odd mip levels can drop alternating rows of narrow lamps. A power-of-two
+  // mirror gives every source texel the same weight in the filtered result.
+  function mirrorSize(n){
+    if(!hall)return Math.max(1,Math.floor(n*.5))
+    return Math.min(1024,T.MathUtils.ceilPowerOfTwo(Math.max(1,n*.375)))
+  }
   floor.onBeforeRender=function(renderer,scene,camera,...args){
-    if(original.uniforms.strength.value===0)return
-    const width=Math.max(1,Math.floor(renderer.domElement.width*.5))
-    const height=Math.max(1,Math.floor(renderer.domElement.height*.5))
+    if(reuseMirror||original.uniforms.strength.value===0)return
+    const width=mirrorSize(renderer.domElement.width)
+    const height=mirrorSize(renderer.domElement.height)
     mirror.setSize(width,height)
+    this.getReflectionCamera(camera).layers.enable(30)
     reflect.call(this,renderer,scene,camera,...args)
     original.uniforms.inverseMirror.value.copy(this.getReflectionCamera(camera).projectionMatrix).invert()
   }
   floor.rotation.x=-Math.PI/2
-  floor.position.y=-.004
+  // The vehicle adapters place the tread on y=0. A small overlap avoids a
+  // bright seam where the polygonal tread just grazes its reflection.
+  floor.position.y=.0005
   scene.add(floor)
+  let contact,cast
   let hall,space='studio',map,bakedNight
   function clearRoom(){
     if(hall){
@@ -238,13 +256,40 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
     // Illuminate the enclosure first, then capture its bounce and fixtures for the car.
     env.environment=night?evening.texture:hall.light
     if(space==='alpine'&&!night)env.environmentRotation.y=-.354*2*Math.PI
-    env.environmentIntensity=night ? .82 : ({alpine:1.25,rotunda:1.75,vector:.54})[space]
+    env.environmentIntensity=night ? .82 : ({alpine:1.25,rotunda:1.75,vector:.54,garage:.65})[space]
     env.add(group)
     group.position.y=-1
     hall.probe.value=1
-    // A neutral plinth closes the bottom hemisphere of the light probe.
-    const ground=new T.Mesh(new T.PlaneGeometry(60,60),new T.MeshBasicMaterial({
-      color:night?0x191b25:space==='vector'?0x252834:0x808080
+    // Capture the floor under the car as well as the room. The body blocks
+    // incident light near the tyres, so low panels reflect less fill than
+    // surfaces facing the ceiling. All finishes share this same probe.
+    const ground=new T.Mesh(new T.PlaneGeometry(60,60),new T.ShaderMaterial({
+      uniforms:{
+        garageFloor:{value:hall.floor},
+        footprint:{value:original.uniforms.carSize.value},
+        floorBounce:{value:floorAlbedo[space].clone().multiplyScalar(night ? .085 : .34)}
+      },
+      vertexShader:`
+        varying vec2 floorPoint;
+        void main(){
+          floorPoint=position.xy;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        varying vec2 floorPoint;
+        uniform vec4 footprint;
+        uniform vec3 floorBounce;
+        ${hall.floor?'uniform sampler2D garageFloor;':''}
+        void main(){
+          vec2 outside=max(abs(floorPoint)-footprint.xy,0.);
+          float visibility=.12+.88*smoothstep(0.,1.35,length(outside));
+          vec3 bounce=floorBounce;
+          ${hall.floor?`
+            vec3 baked=texture2D(garageFloor,floorPoint/16.484+.5).rgb;
+            bounce=baked*${night?'.16':'1.24'}*(1.-.96*smoothstep(5.,11.,length(floorPoint)));
+          `:''}
+          gl_FragColor=vec4(bounce*visibility,1.);
+        }`
     }))
     ground.rotation.x=-Math.PI/2
     ground.position.y=-1
@@ -252,7 +297,7 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
     const pm=new T.PMREMGenerator(renderer)
     try{
       map?.dispose()
-      map=pm.fromScene(env,0,.05,45,{size:256})
+      map=pm.fromScene(env,0,.05,45,{size:space==='garage'?512:256})
       bakedNight=night
     }finally{
       pm.dispose()
@@ -263,7 +308,22 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
       scene.add(group)
     }
   }
+  let localProbe=false
   function update(night,boxes,mirror){
+    const project=space==='garage' && boxes
+    if(localProbe!==project){
+      localProbe=project
+      const materials=new Set()
+      root.traverse(node=>{
+        if(node.isMesh)for(const mat of [node.material].flat())materials.add(mat)
+      })
+      for(const mat of materials){
+        if(!mat.isMeshStandardMaterial)continue
+        if(project)mat.defines.GARAGE_PROBE=1
+        else delete mat.defines.GARAGE_PROBE
+        mat.needsUpdate=true
+      }
+    }
     lines.visible=!hall && night && boxes
     wall.visible=!hall
     scene.environment=(boxes?(night?evening:lights):flat).texture
@@ -278,31 +338,54 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
       if(boxes){
         bakeRoom(night)
         scene.environment=map.texture
-        scene.environmentIntensity=({alpine:.93,rotunda:.94,vector:1.68})[space]*(night?1.78:1)
+        scene.environmentIntensity=({alpine:.93,rotunda:.94,vector:1.68,garage:.92})[space]*(night?1.78:1)
       }
     }
   }
+  // Hall reflections are already filtered. Keep the central sample and its
+  // projection together until the camera, vehicle or lighting changes.
+  // Preserve the floor and its shadows, without recursively reflecting the mirrors.
+  update.drawMirrors=(mirrors,camera)=>{
+    const strength=original.uniforms.strength
+    const previous=strength.value
+    strength.value=0
+    try{mirrors.draw(renderer,scene,camera)}finally{strength.value=previous}
+  }
+  update.beginSample=index=>{reuseMirror=space!=='studio' && index>0}
   update.setHall=(id,maps)=>{
     if(space===id)return
     const next=id==='studio'?null:architecture(id,maps)
     clearRoom()
     hall=next
     space=id
-    // The thin Alpine mullions and light strips can cover less than a pixel
+    // Thin mullions and recessed light strips can cover less than a pixel
     // in the half-size mirror. Resolve their coverage before generating mips.
-    const samples=id==='alpine'?4:0
+    const samples=hall?4:0
     if(mirror.samples!==samples){
       mirror.dispose()
       mirror.samples=samples
     }
     original.uniforms.hall.value=halls.indexOf(id)
     if(hall){
-      floor.material=hallFloor(maps.floor,original.uniforms)
+      update.refreshShadow(original.uniforms.opening.value)
+      floor.material=hallFloor(maps.floor,original.uniforms,hall.shadows,id,contact,cast,maps.garage?.[2])
       scene.add(hall.room)
+    }
+  }
+  update.refreshShadow=opening=>{
+    original.uniforms.opening.value=opening
+    contact??=projectCar(renderer,root,doors)
+    contact.refresh()
+    original.uniforms.doorMask.value=contact.texture
+    if(hall?.shadows){
+      cast??=projectCar(renderer,root,doors,hall.shadows.sun)
+      cast.refresh()
     }
   }
   update.dispose=()=>{
     clearRoom()
+    contact?.dispose()
+    cast?.dispose()
     for(const target of [lights,evening,flat,mirror])target.dispose()
     scene.environment=null
   }

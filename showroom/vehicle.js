@@ -1,14 +1,15 @@
 import {bevelPanels} from './bevel.js'
+import {physicalBase} from './finishes.js'
 import {studioReflections,applyBake,metallicPaint} from './materials.js'
 import * as T from 'three'
 import {glazing} from './glazing.js'
 
 // Standard vehicle space is Y-up, nose towards +Z, centred on the floor.
-export function vehicle({url,create,yaw=0,length=4.7,paint=[],glass=[],windows:windowNames=[],finishes=[],wheels,pose,lights={},tune,aoUrl,hdrUrl,bevel=false}){
+export function vehicle({url,create,yaw=0,length=4.7,mirrorGlass,paint=[],glass=[],windows:windowNames,windowTransmission=.65,finishes=[],wheels,pose,lights={},tune,aoUrl,hdrUrl,bevel=false}){
   if(!url && !create)throw Error('Provide a vehicle URL or create() factory')
   if(!Number.isFinite(length)||length<=0)throw Error('Expected a positive display length')
   return {
-    url,create,pose,finishes,aoUrl,hdrUrl,
+    url,create,pose,mirrorGlass,finishes,aoUrl,hdrUrl,
     prepare(root,bake){
       const bounds=new T.Box3().setFromObject(root,true)
       const center=bounds.getCenter(new T.Vector3())
@@ -19,10 +20,16 @@ export function vehicle({url,create,yaw=0,length=4.7,paint=[],glass=[],windows:w
       root.position.set(-center.x,-bounds.min.y,-center.z).multiplyScalar(scale)
       size.multiplyScalar(scale)
       const paints=new Map(),cabin=new Map(),windows=new Map(),lamps=new Set()
-      function replace(mat){
-        if(windowNames.includes(mat.name)){
+      function replace(mat,node){
+        const label=node.name+' '+mat.name
+        const isWindow=windowNames?windowNames.includes(mat.name):
+          !glass.includes(mat.name) && !paint.includes(mat.name) &&
+          !/light|lamp|mirror|lens|trim|frame|seal|wiper|rubber/i.test(label) &&
+          (/windscreen|windshield|side.?glass|rear.?glass|sunroof.?glass/i.test(label) ||
+           (/window|glass/i.test(label) && (mat.transparent||mat.transmission>0)))
+        if(isWindow){
           // Cabin glazing stays visible when the lamp cover control is off.
-          if(!cabin.has(mat))cabin.set(mat,glazing(.65,1.52,.9,true))
+          if(!cabin.has(mat))cabin.set(mat,glazing(windowTransmission,1.52,.9,true,.005))
           return cabin.get(mat)
         }
         if(glass.includes(mat.name)){
@@ -32,9 +39,7 @@ export function vehicle({url,create,yaw=0,length=4.7,paint=[],glass=[],windows:w
         if(mat.emissive && Object.hasOwn(lights,mat.name))lamps.add(mat)
         if(!paint.includes(mat.name))return mat
         if(!paints.has(mat)){
-          const body=new T.MeshPhysicalMaterial()
-          if(mat.isMeshStandardMaterial)T.MeshStandardMaterial.prototype.copy.call(body,mat)
-          else body.color.copy(mat.color)
+          const body=physicalBase(mat)
           body.clearcoat=1
           body.clearcoatRoughness=.028
           paints.set(mat,body)
@@ -42,7 +47,7 @@ export function vehicle({url,create,yaw=0,length=4.7,paint=[],glass=[],windows:w
         return paints.get(mat)
       }
       root.traverse(node=>{
-        if(node.isMesh)node.material=Array.isArray(node.material)?node.material.map(replace):replace(node.material)
+        if(node.isMesh)node.material=Array.isArray(node.material)?node.material.map(m=>replace(m,node)):replace(node.material,node)
       })
       if(finishes.length&&!paints.size)throw Error('No paint material matched the vehicle finishes')
       tune?.(root)

@@ -1,16 +1,18 @@
+import {cabinPass} from './refraction.js'
 import {bloomPass,occlusionPass} from './effects.js'
 import {jitter,resolve} from './resolve.js'
 import * as T from 'three'
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js'
 
 // Resolve the transparent optical layers before tone mapping and display conversion.
-export function pipeline(renderer){
+export function pipeline(renderer,root){
   const hdr=renderer.extensions.has('EXT_color_buffer_float')
   const target=new T.WebGLRenderTarget(1,1,{
     type:hdr?T.HalfFloatType:T.UnsignedByteType,
     samples:4,
     depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)
   })
+  const cabin=hdr&&cabinPass(root,target)
   const bloom=bloomPass(target.texture.type)
   const gtao=occlusionPass(target.depthTexture)
   const size=new T.Vector2()
@@ -52,7 +54,8 @@ export function pipeline(renderer){
         float lum=dot(c,vec3(.2126,.7152,.0722));
         if(ao>.5){
           float visibility=smoothstep(.25,.86,surface.a)*(1.-smoothstep(11.,17.,depth(v)));
-          c*=mix(1.,contact(),visibility*(1.-smoothstep(.4,1.3,lum)));
+          float weight=visibility*(1.-smoothstep(.4,1.3,lum));
+          if(weight>0.)c*=mix(1.,contact(),weight);
         }
         c+=texture2D(glow,v).rgb*.16;
         c*=mix(vec3(1.),vec3(.94,.98,1.08),night*(1.-smoothstep(0.,.3,lum)));
@@ -63,14 +66,16 @@ export function pipeline(renderer){
         gl_FragColor=vec4(film(max(c,0.)),sampleWeight);
       }`
   }))
-  const render=(scene,camera,ao,night,index)=>{
+  const render=(scene,camera,ao,night,index,refraction)=>{
     renderer.getDrawingBufferSize(size)
     jitter(camera,size,index)
     target.setSize(size.x,size.y)
     pass.material.uniforms.planes.value.set(camera.near,camera.far)
     pass.material.uniforms.ao.value=Number(ao)
     renderer.setRenderTarget(target)
+    if(cabin){if(refraction)camera.layers.disable(30);else camera.layers.enable(30)}
     renderer.render(scene,camera)
+    if(cabin&&refraction)cabin.draw(renderer,scene,camera)
     if(ao)gtao.render(renderer,camera,size)
     bloom.render(renderer,target,night)
     pass.material.uniforms.night.value=Number(night)
@@ -78,6 +83,7 @@ export function pipeline(renderer){
     finish(renderer,pass,size,index)
   }
   render.dispose=()=>{
+    if(cabin)cabin.dispose()
     target.dispose();pass.material.dispose();pass.dispose()
     finish.dispose();gtao.dispose();bloom.dispose()
   }

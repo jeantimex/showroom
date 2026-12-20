@@ -1,3 +1,4 @@
+import {finishParts} from '../../showroom/finishes.js'
 import {studioReflections} from '../../showroom/materials.js'
 import {optics,plate} from './optics.js'
 import * as T from 'three'
@@ -15,6 +16,7 @@ function createSurface(){
   const doorOpening={value:0}
   const occlusionStrength={value:1}
   function surface(material, paint=false){
+    if(paint)material.defines.SHOWROOM_PAINT=1
     material.customProgramCacheKey=()=>paint?'metallic-paint':'vertex-ao'
     material.onBeforeCompile=s=>{
       s.uniforms.opening=doorOpening
@@ -75,7 +77,7 @@ function createSurface(){
         vec3 cell=floor(localPos*1900.);
         vec3 grain=fract(sin(vec3(dot(cell,vec3(11.,72.,31.)),dot(cell,vec3(23.,43.,7.)),dot(cell,vec3(13.,5.,29.))))*4917.)-.5;
         float fade=1.-smoothstep(.0003,.002,length(fwidth(localPos)));
-        normal=normalize(normal+grain*.04*fade);
+        normal=normalize(normal+grain*.018*fade);
       `).replace('#include <clearcoat_normal_fragment_maps>',`
         #ifdef USE_CLEARCOAT
         clearcoatNormal=normalize(clearcoatNormal+.001*sin(localPos.yzx*617.)*fade);
@@ -93,6 +95,9 @@ export function prepare(car){
   const roof=surface(new T.MeshPhysicalMaterial({color:0x08090b,metalness:.32,roughness:.3,clearcoat:1,clearcoatRoughness:.04,side:T.FrontSide}),true)
   roof.defines.ROOF_CONTACT=1
   const lights=optics(surface)
+  const wheels=new Map([['Material_7255','rubber'],['Material_7315','alloy'],
+    ['Material_7245_no_UV','machined'],['Material_6949','rotor']])
+  finishParts(car,(name,mesh)=>mesh.name.startsWith('Wheel_') && wheels.get(name))
   car.traverse(m=>{
     if(!m.isMesh)return
     const mat=m.material, name=mat.name
@@ -104,13 +109,13 @@ export function prepare(car){
     else{
       if(mat.transmission){mat.transmission=0;mat.transparent=true;mat.opacity=.48}
       if(mat.transparent){mat.depthWrite=false;mat.side=T.FrontSide}
-      if(name==='Material_7255'){mat.color.set(0x171719);mat.roughness=.65;mat.metalness=0}
       if(mat.isMeshStandardMaterial)surface(mat)
     }
   })
   studioReflections(car)
   const hinges=car.userData.doors.map(d=>[car.getObjectByName(d.node),new T.Quaternion(...d.open).normalize()])
   return {
+    doorNodes:hinges.map(([node])=>node),
     optics:lights.configure,
     effects(coat,ao){
       paint.clearcoat=roof.clearcoat=Number(coat)

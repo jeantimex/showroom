@@ -16,26 +16,203 @@ try{
   await p.goto(base+'?capture=1')
   const settle=()=>p.waitForFunction(()=>window.__app?.settled,null,{timeout:20000})
   await settle()
-  for(const id of ['aventador','centenario','outlander']){
+  const cars=['aventador','centenario','bugatti','model-y']
+  assert.equal(await p.inputValue('#model'),'model-y')
+  assert.deepEqual(await p.locator('#model option').evaluateAll(opts=>opts.map(o=>o.value).sort()),[...cars].sort())
+  for(const id of cars){
     await p.evaluate(id=>{
       const picker=document.querySelector('#model')
       picker.value=id
       picker.dispatchEvent(new Event('change'))
     },id)
     await settle()
-    assert.equal(await p.getAttribute('#doors','hidden')===null,id==='outlander')
+    assert.ok(await p.locator('#artist').textContent(),id+' missing artist')
+    assert.match(await p.getAttribute('#artist','href'),/^https:/)
+    assert.ok(await p.locator('#license').textContent(),id+' missing license')
+    assert.notEqual(await p.getAttribute('#doors','hidden'),null,id+' unexpectedly supports opening doors')
+    assert(await p.evaluate(()=>{
+      let panes=0
+      window.__app.scene.traverse(o=>{if(o.material?.userData?.pane)panes++})
+      return panes>0
+    }),id+' missing cabin glass')
+    if(id==='model-y')await p.screenshot({path:'screenshots/model-y.png'})
+    // Test tread geometry against the rendered floor, independent of shadows.
+    const gaps=await p.evaluate(()=>{
+      const {scene}=window.__app
+      const floor=scene.children.find(node=>node.isReflector)
+      const point=floor.position.clone()
+      const minima=Array(4).fill(Infinity)
+      scene.traverseVisible(mesh=>{
+        if(!['Material_7255','tire','pneu.005','CSR2_Wheel1A_Tire','Rubber_Rough'].includes(mesh.material?.name))return
+        const {position}=mesh.geometry.attributes
+        for(let i=0;i<position.count;i++){
+          point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld)
+          const wheel=(point.x>0?2:0)+(point.z>0?1:0)
+          minima[wheel]=Math.min(minima[wheel],(point.y-floor.position.y)*1000)
+        }
+      })
+      return minima
+    })
+    assert(gaps.every(mm=>mm>=-1 && mm<=0),id+' tyre gaps in mm: '+gaps.join(', '))
+    const finishes=await p.evaluate(()=>{
+      const kinds=new Set()
+      window.__app.scene.traverse(({material})=>{
+        if(!material?.isMeshPhysicalMaterial || !Object.hasOwn(material.defines,'PHYSICAL'))return
+        for(const key of ['SHOWROOM_PAINT','TYRE_GRAIN','TURNED_ROTOR']){
+          if(material.defines[key])kinds.add(key)
+        }
+      })
+      return [...kinds]
+    })
+    assert(finishes.includes('SHOWROOM_PAINT') && finishes.includes('TYRE_GRAIN'),id+' paint or rubber missing')
+    if(id!=='centenario')assert(finishes.includes('TURNED_ROTOR'),id+' disc material missing')
+    console.log(id,'tyre gaps in mm',gaps.map(mm=>mm.toFixed(3)))
     const before=PNG.sync.read(await p.screenshot())
     await p.evaluate(()=>document.querySelector('#colors button:nth-child(2)').click())
     await settle()
     const after=PNG.sync.read(await p.screenshot())
     let changed=0
-    for(let i=0;i<before.data.length;i+=4)if(Math.abs(before.data[i]-after.data[i])>15)changed++
+    for(let i=0;i<before.data.length;i+=4){
+      if([0,1,2].some(c=>Math.abs(before.data[i+c]-after.data[i+c])>15))changed++
+    }
     assert(changed>1000,id+' paint did not change')
     for(const view of ['detail','roof','rear','profile']){
       await p.evaluate(id=>window.__app.applyShot({state:{id,night:id==='rear'}}),view)
       await settle()
     }
     console.log(id,'paint pixels changed',changed)
+  }
+  // Follow the cyan reflection across the Model Y rear door. A facet in
+  // the original paint abruptly changed its slope near scanline 200.
+  await p.setViewportSize({width:760,height:430})
+  await p.goto(base+'?capture=1&car=model-y&hall=vector')
+  await settle()
+  await p.evaluate(()=>window.__app.applyShot({
+    state:{id:'panel',night:false},camera:{position:[2.54,1.14,-.01],target:[.93,.76,-.74],fov:27}
+  }))
+  await settle()
+  const panel=PNG.sync.read(await p.screenshot({path:'screenshots/model-y-panel.png'}))
+  const arc=[]
+  for(let y=184;y<=220;y+=4){
+    let sum=0,moment=0
+    for(let x=442;x<500;x++){
+      let cyan=0
+      for(let row=y-1;row<=y+1;row++){
+        const i=4*(row*panel.width+x)
+        cyan+=(panel.data[i+1]-panel.data[i])/3
+      }
+      const weight=Math.max(0,cyan-47)**2
+      sum+=weight
+      moment+=weight*x
+    }
+    assert(sum>100,'Missing cyan reflection on Model Y')
+    arc.push(moment/sum)
+  }
+  const kink=Math.max(...arc.slice(2).map((x,i)=>Math.abs(x-2*arc[i+1]+arc[i])))
+  assert(kink<2.6,'Model Y reflection changed slope abruptly: '+kink)
+  console.log('Model Y reflection peak second difference',kink)
+  await p.setViewportSize({width:1280,height:720})
+  await p.goto(base+'?capture=1&car=model-y&hall=alpine')
+  await settle()
+  await p.setViewportSize({width:740,height:390})
+  await p.evaluate(()=>window.__app.applyShot({
+    state:{id:'quarter',night:false},
+    camera:{position:[-1.36,1.559,-1.87],target:[-.723,1.233,-1.37],fov:20}
+  }))
+  await settle()
+  await p.screenshot({path:'screenshots/model-y-quarter.png'})
+  await p.setViewportSize({width:1280,height:720})
+  await p.evaluate(()=>window.__app.applyShot({state:{id:'overview',night:false}}))
+  await p.getByTitle('Pearl White Multi-Coat').evaluate(b=>b.click())
+  await settle()
+  await p.screenshot({path:'screenshots/model-y-pearl.png'})
+  await p.setViewportSize({width:630,height:435})
+  await p.evaluate(()=>window.__app.applyShot({
+    state:{id:'bumper',night:false},
+    camera:{position:[1.74,1.13,3.99],target:[.407,.596,2.12],fov:22}
+  }))
+  await settle()
+  const bumper=PNG.sync.read(await p.screenshot({path:'screenshots/model-y-bumper.png'}))
+  const green=x=>bumper.data[(250*bumper.width+x)*4+1]
+  assert(green(210)>green(190)+12 && Math.abs(green(210)-green(245))<10,
+    'Plate contact shadow is missing or spread across the bumper')
+  await p.setViewportSize({width:960,height:360})
+  for(const [name,position,target,fov] of [
+    ['lightbar',[.52,1.75,2.90],[.46,.77,2.23],16],
+    ['hood',[1.36,1.24,1.96],[.34,.963,1.87],18]
+  ]){
+    await p.evaluate(camera=>window.__app.applyShot({state:{id:'close',night:false},camera}),{position,target,fov})
+    await settle()
+    const img=PNG.sync.read(await p.screenshot({path:'screenshots/model-y-'+name+'.png'}))
+    if(name==='lightbar'){
+      for(let x=10;x<450;x++){
+        const g=y=>img.data[4*(y*img.width+x)+1]
+        let y=220
+        while(y<270&&g(y)>110)y++
+        while(y<270&&g(y)<140)y++
+        assert(y<270&&g(y+6)>213,'Dark spike under light bar at '+x)
+      }
+    }
+  }
+  await p.setViewportSize({width:1280,height:720})
+  await p.getByTitle('Quicksilver').evaluate(b=>b.click())
+  await settle()
+  for(const [name,position,target,fov] of [
+    ['alpine',[4.4,1.5,6],[0,.75,.4],26],
+    ['approach',[4.6,1.39,7.42],[0,.77,.28],23],
+    ['rail',[1.94,1.79,.65],[.69,1.46,0],27],
+    ['wheel',[2.25,.55,2.03],[.82,.365,1.48],35],
+    ['tail',[.77,1.11,-4.85],[0,.91,-2.12],29]
+  ]){
+    await p.evaluate(camera=>window.__app.applyShot({state:{id:'finish',night:false},camera}),{position,target,fov})
+    await settle()
+    await p.screenshot({path:'screenshots/model-y-'+name+'.png'})
+  }
+  await p.evaluate(()=>document.querySelector('#night').click())
+  await settle()
+  const lit=PNG.sync.read(await p.screenshot())
+  await p.evaluate(()=>document.querySelector('#emit').click())
+  await settle()
+  const dark=PNG.sync.read(await p.screenshot())
+  let red=0
+  for(let i=0;i<lit.data.length;i+=4)if(lit.data[i]-dark.data[i]>50)red++
+  assert(red>5000,'Model Y rear lighting failed to switch off')
+  await p.setViewportSize({width:1050,height:650})
+  await p.goto(base+'?capture=1&car=model-y&hall=alpine')
+  await settle()
+  await p.evaluate(()=>window.__app.applyShot({
+    state:{id:'window',night:false},camera:{position:[2.45,1.56,1.9],target:[.35,1.03,.15],fov:29}
+  }))
+  await settle()
+  const on=PNG.sync.read(await p.screenshot({path:'screenshots/window-refraction.png'}))
+  await p.evaluate(()=>document.querySelector('#refraction').click())
+  await settle()
+  const off=PNG.sync.read(await p.screenshot())
+  let bent=0
+  for(let i=1;i<on.data.length;i+=4)if(Math.abs(on.data[i]-off.data[i])>5)bent++
+  assert(bent>500 && bent<on.width*on.height*.12,'Unexpected window refraction coverage '+bent)
+  // Catch one-pixel glints on the upper Chiron seal as the camera moves.
+  await p.setViewportSize({width:900,height:320})
+  await p.goto(base+'?capture=1&car=bugatti&hall=alpine')
+  await settle()
+  for(const dy of [0,.002,.004]){
+    await p.evaluate(dy=>window.__app.applyShot({
+      state:{id:'seal',night:false},
+      camera:{position:[2.43,1.09+dy,-.26],target:[.8,.961,-.26],fov:21}
+    }),dy)
+    await settle()
+    const {data,width}=PNG.sync.read(await p.screenshot(dy?{}:{path:'screenshots/bugatti-seal.png'}))
+    const brightness=(x,y)=>{
+      const i=4*(y*width+x)
+      return (data[i]+data[i+1]+data[i+2])/3
+    }
+    let spikes=0
+    for(let x=180;x<440;x++)for(let y=102;y<120;y++){
+      if(brightness(x,y)>Math.max(brightness(x,y-1),brightness(x,y+1))+20)spikes++
+    }
+    assert(spikes<3,'Chiron window seal glints: '+spikes)
+    assert(brightness(310,185)>100,'Missing glass reflection')
+    console.log('Chiron seal brightness spikes',dy,spikes)
   }
   // A grazing angle used to turn the thin bevel into a dotted white line.
   await p.setViewportSize({width:740,height:390})
@@ -77,6 +254,29 @@ try{
     assert(black<3,'Exposed trim on Centenario door near '+x+','+y)
   }
   await p.setViewportSize({width:1050,height:650})
+  // Compare the same central patch inside each wing mirror before and
+  // after a change in viewpoint. The housing stays outside the patch.
+  await p.setViewportSize({width:580,height:330})
+  for(const [id,x,y,z] of [
+    ['model-y',.97,1.16,.623],['aventador',1.15,.94,.53],
+    ['centenario',1.02,.84,.64],['bugatti',.99,.86,.68]
+  ]){
+    await p.goto(base+'?capture=1&car='+id+'&hall=alpine')
+    await settle()
+    for(const side of [1,-1]){
+      const mirror=async(dx,dz)=>{
+        const camera={position:[(x-dx)*side,y+.01,z-dz],target:[x*side,y,z],fov:21}
+        await p.evaluate(camera=>window.__app.applyShot({state:{id:'mirror',night:false},camera}),camera)
+        await settle()
+        if(side===1&&dx===.6)await p.screenshot({path:'screenshots/'+id+'-mirror.png'})
+        return PNG.sync.read(await p.screenshot({clip:{x:260,y:145,width:60,height:40}})).data
+      }
+      const rear=await mirror(.6,.4),body=await mirror(.1,.62)
+      let changed=0
+      for(let i=1;i<rear.length;i+=4)if(Math.abs(rear[i]-body[i])>10)changed++
+      assert(changed>240,id+' static mirror on side '+side)
+    }
+  }
   await p.goto(base+'embed.html')
   await p.waitForFunction(()=>!document.querySelector('[role=status]').textContent.includes('…'))
   await p.setInputFiles('input[type=file]','public/models/roadster.glb')

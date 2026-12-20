@@ -1,8 +1,8 @@
-import {createIcons,SlidersHorizontal,Rotate3d,Moon,Maximize,CarFront} from 'lucide'
+import {createIcons,SlidersHorizontal,Rotate3d,Moon,Maximize,CarFront,Warehouse,ChevronDown} from 'lucide'
 import {createShowroom,views,halls} from './showroom/index.js'
 import {catalog} from './vehicles/catalog.js'
 
-createIcons({icons:{SlidersHorizontal,Rotate3d,Moon,Maximize,CarFront}})
+createIcons({icons:{SlidersHorizontal,Rotate3d,Moon,Maximize,CarFront,Warehouse,ChevronDown}})
 const $=s=>document.querySelector(s)
 const pressed=(el,on)=>el.setAttribute('aria-pressed',on)
 const buttons=[...document.querySelectorAll('nav button')]
@@ -21,18 +21,21 @@ hallPicker.onchange=async()=>{
   await app.setHall(hallPicker.value)
 }
 const picker=$('#model')
-for(const [id,item] of Object.entries(catalog))picker.add(new Option(item.model+' '+item.trim,id))
+for(const [id,item] of Object.entries(catalog))picker.add(new Option(item.label??item.model+' '+item.trim,id))
 const loading=$('#loading')
 function mount(id){
   app?.dispose()
   picker.value=id
   hallPicker.value=selectedHall()
-  const {vehicle,model,brand,trim,year,source}=catalog[id]
+  const {vehicle,model,brand,trim,year,source,artist,license,nonCommercial}=catalog[id]
   document.title='Forma Studio · '+model+' '+trim
   $('canvas').setAttribute('aria-label',model+' 3D view. Drag to orbit and scroll to zoom.')
-  $('.label').replaceChildren(brand+' ',Object.assign(document.createElement('b'),{textContent:'/'}),' '+year)
+  $('.label').textContent=year?brand+'  /  '+year:brand
   $('h1').replaceChildren(model+' ',Object.assign(document.createElement('span'),{textContent:trim}))
-  $('#credit').innerHTML=source?`Model by <a target="_blank" rel="noopener" href="${source}">SDC Performance</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Materials adapted`:''
+  $('#artist').textContent=artist
+  $('#artist').href=source
+  $('#license').textContent=license??(nonCommercial?'CC BY-NC 4.0':'CC BY 4.0')
+  $('#license').href=license?source:'https://creativecommons.org/licenses/by'+(nonCommercial?'-nc':'')+'/4.0/'
   $('#colors').replaceChildren()
   $('#doors').hidden=true
   for(const el of controls)el.checked=true
@@ -58,6 +61,7 @@ function mount(id){
     onChange({view,spin,open,finish,night,hall}){
       document.body.classList.toggle('gallery',hall!=='studio'&&!window.__app)
       document.body.classList.toggle('alpine',hall==='alpine')
+      document.body.classList.toggle('tunnel',hall==='vector')
       if(view)$('.title').hidden=view==='detail'||view==='roof'
       buttons.forEach((b,i)=>pressed(b,views[i]===view))
       pressed($('#spin'),spin)
@@ -65,6 +69,7 @@ function mount(id){
       pressed($('#night'),night)
       $('#doors span').textContent=open?'Close doors':'Open doors'
       $('#finish').textContent=app.finishes[finish]?.[0]??''
+      $('#finish').style.setProperty('--paint',app.finishes[finish]?.[1]??'transparent')
       Array.from($('#colors').children).forEach((b,j)=>pressed(b,finish===j))
     }
   })
@@ -89,7 +94,7 @@ function mount(id){
   if(new URLSearchParams(location.search).has('capture')){
     document.querySelectorAll('header,footer,.title').forEach(el=>el.style.display='none')
     window.__app={
-      camera:app.camera,get hall(){return app.hall},get frames(){return app.frames},get settled(){return app.settled},
+      camera:app.camera,scene:app.scene,get hall(){return app.hall},get frames(){return app.frames},get settled(){return app.settled},
       applyShot({state,camera}){
         if(views.includes(state.id))app.view(state.id,true)
         else app.setCamera(camera)
@@ -102,7 +107,7 @@ function mount(id){
 }
 function selected(){
   const key=new URL(location.href).searchParams.get('car')
-  return Object.hasOwn(catalog,key)?key:'outlander'
+  return Object.hasOwn(catalog,key)?key:'model-y'
 }
 picker.onchange=()=>{
   const url=new URL(location.href)

@@ -10,7 +10,7 @@ See [the integration guide](showroom/README.md) for the package API, model setup
 
 ## Asset dependency
 
-The viewer loads [the processed Outlander](public/models/outlander.glb) locally. Vite includes it in dist/models during the build. No external server is needed at runtime. The original file came from [the demo](https://hpe-testdrive-demo.vercel.app/models/outlander.glb). Both the site credits and file metadata identify [Mitsubishi Outlander PHEV (2026) by geyges](https://sketchfab.com/3d-models/mitsubishi-outlander-phev-2026-e41b50e2ab774b59834b1c3859f31123) under Sketchfab Standard. Before publishing, secure rights for the model and any processed derivative, and host your own authorized version. To override the bundled asset, set `VITE_CAR_URL` in `.env.local` and restart Vite. The Outlander adapter expects the demo’s Car root, door metadata, material names, meter scale and _AO attributes. A stock Sketchfab export may need preparation.
+The default vehicle is Model Y. Vite copies public/models into dist/models. See [vehicle credits and usage terms](showroom/README.md) before publishing. The original Outlander comparisons below document the earlier reference build.
 
 ## What the reference does
 

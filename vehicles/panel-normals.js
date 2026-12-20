@@ -1,0 +1,263 @@
+import {BufferGeometry,Float32BufferAttribute,Vector3,Matrix4,MathUtils} from 'three'
+
+// Model Y roof cross-sections measured on the glass seam (metres, front to rear).
+// Interpolate the crest while retaining the original section widths and gaps.
+const roof=[[-1.06,1.11],[-.767,1.29],[-.522,1.433],[-.36,1.507],[-.192,1.565],
+  [.038,1.597],[.27,1.615],[.50,1.619],[.73,1.601],[.96,1.574],[1.143,1.542],
+  [1.325,1.503],[1.53,1.44]]
+function crest(z){
+  const i=MathUtils.clamp(roof.findIndex(row=>row[0]>=z)-1,0,roof.length-2)
+  const [a,h]=roof[i],[b,k]=roof[i+1]
+  const left=roof[Math.max(0,i-1)],right=roof[Math.min(i+2,roof.length-1)]
+  const t=(z-a)/(b-a)
+  const m=(k-left[1])/(b-left[0]),n=(right[1]-h)/(right[0]-a)
+  return MathUtils.lerp(h,k,t*t*(3-2*t))+(b-a)*t*(1-t)*((1-t)*m-t*n)
+}
+
+// Shared by the offline baker and viewer. Their vertex order must match.
+export function refineModelY(root){
+  root.position.y-=.00035
+  root.updateMatrixWorld(true)
+  root.traverse(mesh=>{
+    if(!mesh.isMesh)return
+    const trim=/^(body_mesh_1[12]|door_.._dummy_mesh_[345])$/.test(mesh.name)
+    const lamps=mesh.name==='body_mesh_4'||mesh.material.name==='front_white_light'
+    if(mesh.material.name==='paint'||mesh.material.userData.pane||trim||lamps)refinePanel(mesh)
+  })
+}
+
+// Shared curvature fields in metres. Subtract the chord at each split to
+// preserve panel endpoints and apply the same bend to glass, trim and LEDs.
+function nose(x){
+  const t=x*x
+  return -t*(.065+t*(.31+.46*t))
+}
+function hood(z){
+  return -.25*Math.max(0,z-1.47)**2
+}
+
+function refinePanel(mesh){
+  const paint=mesh.material.name==='paint'
+  const polish=paint||mesh.name==='body_mesh_1'||mesh.name==='body_mesh_3'
+  const src=mesh.geometry
+  const {position,normal}=src.attributes
+  const points=[],normals=[],faces=[],splits=new Map()
+  const scale=new Vector3().setFromMatrixScale(mesh.matrixWorld)
+  const toWorld=mesh.matrixWorld.clone().multiply(new Matrix4().makeScale(1/scale.x,1/scale.y,1/scale.z))
+  const local=toWorld.clone().invert()
+  const up=new Vector3(0,1,0).transformDirection(local)
+  const forward=new Vector3(0,0,1).transformDirection(local)
+  const across=new Vector3(1,0,0).transformDirection(local)
+  const sideGlass=mesh.material.userData.pane&&mesh.name.startsWith('door_')
+  const fender=paint||mesh.name==='body_mesh_11'
+  const front=fender||mesh.name==='body_mesh_4'||mesh.material.name==='front_white_light'
+  const bonnet=mesh.name==='bonnet_dummy_mesh'
+  function nearArch(p){
+    return Math.abs(p.x)>.8&&p.y>.34&&p.y<.95&&Math.abs(Math.abs(p.z)-1.45)<.6
+  }
+  const world=[]
+  for(let i=0;i<position.count;i++){
+    points.push(new Vector3().fromBufferAttribute(position,i).multiply(scale))
+    world.push(points[i].clone().applyMatrix4(toWorld))
+    normals.push(new Vector3().fromBufferAttribute(normal,i).normalize())
+  }
+  // Resolve the narrow contact band behind the plate and the light recesses.
+  function bumperStep(p){
+    if(p.z>1.86&&p.y>.695&&p.y<.865&&Math.abs(p.z-2.30-nose(p.x))<.055)return .009
+    if(p.z<2.04||p.y>.81)return .046
+    return Math.abs(p.x)<.31&&p.y>.29&&p.y<.64 ? .008 : .019
+  }
+  const pending=[]
+  function edge(a,b){
+    const p=world[a],q=world[b]
+    const upper=Math.max(p.y,q.y)>1.16
+    const quarter=upper&&Math.min(p.z,q.z)<-1.12&&Math.max(p.z,q.z)>-1.74&&
+      Math.min(p.y,q.y)<1.43&&Math.max(Math.abs(p.x),Math.abs(q.x))>.59
+    const arch=fender&&(nearArch(p)||nearArch(q))
+    const lamp=front&&Math.max(p.z,q.z)>1.85&&Math.max(p.y,q.y)>.67&&Math.min(p.y,q.y)<.90
+    if(!paint&&!upper&&!arch&&!lamp)return 0
+    const limit=arch ? .028 : quarter ? .012 : upper ? .031 : bonnet ? .018 :
+      Math.min(bumperStep(p),bumperStep(q))
+    const length=points[a].distanceToSquared(points[b])
+    return length>limit**2 ? length : 0
+  }
+  function split(a,b,c){
+    if(!edge(a,b)&&!edge(b,c)&&!edge(c,a)){
+      pending.push(a,b,c)
+      return
+    }
+    const ab=points[a].distanceToSquared(points[b])
+    const bc=points[b].distanceToSquared(points[c])
+    const ca=points[c].distanceToSquared(points[a])
+    const longest=Math.max(ab,bc,ca)
+    if(longest===bc)[a,b,c]=[b,c,a]
+    else if(longest===ca)[a,b,c]=[c,a,b]
+    const key=Math.min(a,b)*1e6+Math.max(a,b)
+    let m=splits.get(key)
+    if(m===undefined){
+      m=points.length
+      splits.set(key,m)
+      points.push(points[a].clone().lerp(points[b],.5))
+      const q=world[a].clone().lerp(world[b],.5)
+      world.push(q)
+      const z0=-world[a].z,z1=-world[b].z
+      // The rear quarter window kicks up and rolls in towards the roof.
+      // Bend both seals, the glass and the shoulder along the same arc.
+      if(-q.z>1.07&&-q.z<1.76&&q.y>1.10&&Math.abs(q.x)>.57&&Math.abs(z0-z1)<.27){
+        const fade=MathUtils.smoothstep
+        const t=-q.z-1.23
+        const waist=1.197+.083*t+.81*t*t
+        const w=fade(t,-.16,.04)*(1-fade(t,.36,.53))*
+          (1-fade(Math.abs(q.y-waist),.031,.095))*fade(Math.abs(q.x),.57,.62)
+        const dy=-.81*.25*(z0-z1)**2*w
+        const dx=-Math.sign(q.x)*.38*dy
+        points[m].addScaledVector(up,dy).addScaledVector(across,dx)
+        q.y+=dy
+        q.x+=dx
+      }
+      if(front&&q.y>.62&&q.z>1.1){
+        const fade=MathUtils.smoothstep
+        const depth=q.z-2.30-nose(q.x)
+        const edge=(1-fade(Math.abs(depth),.055,.14))*fade(q.y,.62,.71)
+          *(1-fade(Math.abs(q.x),.84,.91))
+        const dz=edge*(nose(q.x)-.5*(nose(world[a].x)+nose(world[b].x)))
+        const crown=fade(q.y,.757,.782)*(1-fade(Math.abs(q.x),.67,.82))*
+          (1+.76*fade(Math.abs(q.x),.24,.59))*(1-fade(depth,-.006,.035))
+        const dy=crown*(hood(q.z)-.5*(hood(-z0)+hood(-z1)))
+        points[m].addScaledVector(up,dy).addScaledVector(forward,dz)
+        q.y+=dy
+        q.z+=dz
+      }
+      // Interpolate the radius instead of cutting chords across the wheel
+      // openings. Match the plastic liner to the painted lip on both axles.
+      if(fender&&nearArch(q)&&longest<.19**2){
+        const axle=q.z>0?1.48:-1.42
+        const radius=p=>Math.hypot(p.y-.36,p.z-axle)
+        const r=radius(q)
+        const blend=MathUtils.smoothstep(q.y,.36,.55)*MathUtils.smoothstep(Math.abs(q.x),.81,.88)
+          *(1-MathUtils.smoothstep(Math.abs(r-.455),.044,.102))
+        if(blend>0){
+          const delta=blend*((radius(world[a])+radius(world[b]))*.5/r-1)
+          const dy=(q.y-.36)*delta,dz=(q.z-axle)*delta
+          points[m].addScaledVector(up,dy).addScaledVector(forward,dz)
+          q.y+=dy
+          q.z+=dz
+        }
+      }
+      if(q.y>1.16 && Math.min(z0,z1)>-1.06 && Math.max(z0,z1)<1.53 && Math.abs(z0-z1)<.32){
+        const h=crest(-q.z)
+        const weight=MathUtils.smoothstep(q.y-h,-.16,-.045)
+        const lift=weight*(h-.5*(crest(z0)+crest(z1)))
+        points[m].addScaledVector(up,lift)
+        q.y+=lift
+      }
+      normals.push(normals[a].clone().lerp(normals[b],.5).normalize())
+    }
+    split(a,m,c)
+    split(m,b,c)
+  }
+  const indices=src.index.array
+  for(let i=0;i<indices.length;i+=3)split(indices[i],indices[i+1],indices[i+2])
+
+  // Stitch any shared edges split only from the denser side of a patch.
+  function stitch(a,b,c){
+    for(let i=0;i<3;i++){
+      const m=splits.get(Math.min(a,b)*1e6+Math.max(a,b))
+      if(m!==undefined){
+        stitch(a,m,c)
+        stitch(m,b,c)
+        return
+      }
+      ;[a,b,c]=[b,c,a]
+    }
+    faces.push(a,b,c)
+  }
+  for(let i=0;i<pending.length;i+=3)stitch(pending[i],pending[i+1],pending[i+2])
+
+  // Weight by surface area so dense edge loops do not pull the highlight.
+  const area=new Float32Array(points.length)
+  const u=new Vector3(),v=new Vector3()
+  if(polish)for(let i=0;i<faces.length;i+=3){
+    const a=faces[i],b=faces[i+1],c=faces[i+2]
+    const w=u.subVectors(points[b],points[a]).cross(v.subVectors(points[c],points[a])).length()
+    area[a]+=w;area[b]+=w;area[c]+=w
+  }
+  const radius=mesh.name.startsWith('bonnet') ? .18 : mesh.name==='body_mesh_2' ? .145 : .118
+  const grid=new Map(),clusters=new Map()
+  const cell=p=>Math.floor(p.x/radius)+Math.floor(p.y/radius)*128+Math.floor(p.z/radius)*16384
+  // Merge nearby samples on the same smooth surface for the broad highlight
+  // filter only. Keep the full vertex density for contours and baked shadows.
+  const samples=[]
+  if(polish)points.forEach((p,i)=>{
+    if(!area[i])return
+    const n=normals[i]
+    if(bonnet||mesh.name==='body_mesh_2'){
+      const key=Math.floor(p.x*50)+Math.floor(p.y*50)*256+Math.floor(p.z*50)*65536
+      if(!clusters.has(key))clusters.set(key,[])
+      const bucket=clusters.get(key)
+      for(const s of bucket){
+        if(n.dot(s.n)<.9992)continue
+        s.weight+=area[i]
+        const t=area[i]/s.weight
+        s.p.lerp(p,t)
+        s.n.lerp(n,t).normalize()
+        return
+      }
+      const sample={p:p.clone(),n:n.clone(),weight:area[i]}
+      bucket.push(sample)
+      samples.push(sample)
+    }else samples.push({p,n,weight:area[i]})
+  })
+  for(const sample of samples){
+    const k=cell(sample.p)
+    if(!grid.has(k))grid.set(k,[])
+    grid.get(k).push(sample)
+  }
+  const xyz=new Float32Array(points.length*3),smooth=new Float32Array(xyz.length)
+  const sum=new Vector3()
+  points.forEach((p,i)=>{
+    u.copy(p).divide(scale).toArray(xyz,3*i)
+    const k=cell(p),n=normals[i]
+    const pillar=mesh.name==='body_mesh_3'&&Math.abs(world[i].x)>.63&&
+      Math.abs(world[i].z+.33)<.12&&world[i].y>1.05&&world[i].y<1.59
+    if(sideGlass||pillar){
+      // Fit the main pane to the measured rake and bow, keeping the
+      // opposite winding of the inner pane through the seal.
+      const {x,y,z}=world[i]
+      u.set(Math.sign(x),.21+.63*(y-1.15),pillar ? -.02 : z<-.33 ? .105*z-.008 : .018+.023*z)
+        .transformDirection(local)
+      if(u.dot(n)<0)u.negate()
+      n.copy(u)
+    }
+    if(!polish||pillar){
+      n.toArray(smooth,3*i)
+      return
+    }
+    sum.set(0,0,0)
+    const shoulder=MathUtils.smoothstep(-world[i].z,.88,1.23)*(1-MathUtils.smoothstep(-world[i].z,1.65,1.88))*
+      MathUtils.smoothstep(world[i].y,1.035,1.115)*(1-MathUtils.smoothstep(world[i].y,1.22,1.38))
+    const tolerance=world[i].z>2.09&&world[i].y<.75 ? .055 : .022+.16*shoulder
+    for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
+      const bucket=grid.get(k+x+y*128+z*16384)
+      if(!bucket)continue
+      for(const s of bucket){
+        const angle=(1-n.dot(s.n))/tolerance
+        if(angle>=1)continue
+        const d=p.distanceToSquared(s.p)/(radius*radius)
+        if(d>=1)continue
+        sum.addScaledVector(s.n,s.weight*(1-d)**2*(1-angle)**2)
+      }
+    }
+    if(!sum.lengthSq())sum.copy(n)
+    sum.normalize().toArray(smooth,3*i)
+  })
+  const g=new BufferGeometry()
+  g.setIndex(faces)
+  g.setAttribute('position',new Float32BufferAttribute(xyz,3))
+  g.setAttribute('normal',new Float32BufferAttribute(smooth,3))
+  if(paint){
+    mesh.material.defines.SMOOTH_PANEL=1
+    mesh.material.clearcoatRoughness=.078
+  }
+  mesh.geometry=g
+}

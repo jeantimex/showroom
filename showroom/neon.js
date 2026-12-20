@@ -1,19 +1,39 @@
 import * as T from 'three'
 
-// Round the bends without changing the straight runs between them.
+// Sample each straight run once and spend the remaining vertices on bends.
+// TubeGeometry uses the same parameter for each ring and its tangent.
+class TubePath extends T.Curve {
+  constructor(){
+    super()
+    this.rings=[]
+  }
+  append(curve,count=1){
+    if(!this.rings.length)this.rings.push({curve,t:0})
+    for(let i=1;i<=count;i++)this.rings.push({curve,t:i/count})
+  }
+  getPointAt(u,target){
+    const {curve,t}=this.rings[Math.round(u*(this.rings.length-1))]
+    return curve.getPoint(t,target)
+  }
+  getTangentAt(u,target){
+    const {curve,t}=this.rings[Math.round(u*(this.rings.length-1))]
+    return curve.getTangent(t,target)
+  }
+}
+
 export function neonTube(points){
-  const path=new T.CurvePath()
+  const path=new TubePath()
   const vertices=points.map(p=>new T.Vector3(...p))
   let start=vertices[0]
   for(let i=1;i<vertices.length-1;i++){
     const corner=vertices[i]
     const before=corner.clone().lerp(vertices[i-1],.34/corner.distanceTo(vertices[i-1]))
     const after=corner.clone().lerp(vertices[i+1],.34/corner.distanceTo(vertices[i+1]))
-    path.add(new T.LineCurve3(start,before))
-    path.add(new T.QuadraticBezierCurve3(before,corner,after))
+    path.append(new T.LineCurve3(start,before))
+    path.append(new T.QuadraticBezierCurve3(before,corner,after),8)
     start=after
   }
-  path.add(new T.LineCurve3(start,vertices.at(-1)))
+  path.append(new T.LineCurve3(start,vertices.at(-1)))
   return path
 }
 

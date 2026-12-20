@@ -5,7 +5,7 @@ import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
-import {Box3,Vector3} from 'three'
+import {Box3,Vector3,Matrix3,Group} from 'three'
 globalThis.self=globalThis
 globalThis.createImageBitmap=async()=>({width:1,height:1})
 globalThis.ProgressEvent=class{}
@@ -20,21 +20,33 @@ if(input.endsWith('.gltf')){
   for(const image of doc.images)image.uri='data:image/png;base64,AA=='
   data=Buffer.from(JSON.stringify(doc))
 }
-const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'')
+let {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'')
+const modelY=process.argv.includes('--model-y')
+if(modelY){
+  const {refineModelY}=await import('../vehicles/panel-normals.js')
+  const {vehicle}=await import('../showroom/vehicle.js')
+  const root=new Group()
+  root.rotation.y=Math.PI
+  root.add(scene)
+  vehicle({url:input,length:4.79,windows:['glass_base','Material_2125773440'],tune:refineModelY}).prepare(root)
+  scene=root
+}
 scene.updateMatrixWorld()
-const scale=5/new Box3().setFromObject(scene,true).getSize(new Vector3()).z
+const scale=modelY?1:5/new Box3().setFromObject(scene,true).getSize(new Vector3()).z
 const positions=[],normals=[],faces=[]
 let count=0
 scene.traverse(m=>{
   if(!m.isMesh)return
-  const g=m.geometry.clone().applyMatrix4(m.matrixWorld)
+  // Transform decoded floats, never write world coordinates back into packed Int16 attributes.
+  const g=m.geometry
+  const normalMatrix=new Matrix3().getNormalMatrix(m.matrixWorld)
   const p=g.attributes.position,n=g.attributes.normal
   const v=new Vector3()
   for(let i=0;i<p.count;i++){
-    positions.push(...v.fromBufferAttribute(p,i).multiplyScalar(scale).toArray())
-    normals.push(...v.fromBufferAttribute(n,i).normalize().toArray())
+    positions.push(...v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld).multiplyScalar(scale).toArray())
+    normals.push(...v.fromBufferAttribute(n,i).applyNormalMatrix(normalMatrix).toArray())
   }
-  if(!m.material.transparent && !/glass/i.test(m.material.name)){
+  if(!m.material.transparent && !/glass|^Window$/i.test(m.material.name)){
     for(let i=0;i<(g.index?.count??p.count);i++)faces.push(count+(g.index?g.index.getX(i):i))
   }
   count+=p.count
@@ -42,6 +54,7 @@ scene.traverse(m=>{
 console.log(input,count,'vertices',faces.length/3,'triangles')
 const bytes=array=>Buffer.from(array.buffer)
 const result=spawnSync(process.env.PYTHON||'python',[fileURLToPath(new URL('./bake.py',import.meta.url)),output],{
+  env:{...process.env,BAKE_PROFILE:modelY?'model-y':'default'},
   stdio:['pipe','inherit','inherit'],
   input:Buffer.concat([bytes(new Uint32Array([count])),bytes(new Float32Array(positions)),bytes(new Float32Array(normals)),bytes(new Uint32Array(faces))])
 })

@@ -1,4 +1,26 @@
-import {Vector3} from 'three'
+import {Matrix4,Vector3} from 'three'
+
+// The roadster export has ~23 mm of rake between its tyre contact points.
+// Rotate the whole car around the rear contact line to keep the suspension intact.
+export function levelRoadster(root){
+  root.updateMatrixWorld(true)
+  const point=new Vector3(),front=new Vector3(0,Infinity,0),rear=front.clone()
+  root.traverseVisible(mesh=>{
+    if(mesh.material?.name!=='pneu.005')return
+    const {position}=mesh.geometry.attributes
+    for(let i=0;i<position.count;i++){
+      point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld)
+      const axle=point.z>0?front:rear
+      if(point.y<axle.y)axle.copy(point)
+    }
+  })
+  if(!Number.isFinite(front.y+rear.y))return
+  const pitch=Math.atan2(front.y-rear.y,front.z-rear.z)
+  const correction=new Matrix4().makeRotationX(pitch)
+  correction.setPosition(0,rear.z*Math.sin(pitch)-rear.y*Math.cos(pitch),0)
+  root.applyMatrix4(correction)
+  root.updateMatrixWorld(true)
+}
 
 // The ends of three interior strips protrude through the negative-X door
 // skin on this Centenario export. Keep the outer shell and AO indices intact.

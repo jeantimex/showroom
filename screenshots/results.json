@@ -1,116 +1,116 @@
 [
   {
     "id": "antenna",
-    "mae": 2.05,
-    "ssim": 0.9821,
+    "mae": 2.23,
+    "ssim": 0.9816,
     "pct": 1.14
   },
   {
     "id": "back",
-    "mae": 1.83,
-    "ssim": 0.9653,
-    "pct": 1.36
+    "mae": 1.86,
+    "ssim": 0.9647,
+    "pct": 1.38
   },
   {
     "id": "badge",
-    "mae": 2.01,
-    "ssim": 0.9805,
+    "mae": 2.1,
+    "ssim": 0.9785,
     "pct": 1.08
   },
   {
     "id": "detail",
-    "mae": 2.37,
-    "ssim": 0.9826,
-    "pct": 1.65
+    "mae": 2.47,
+    "ssim": 0.9822,
+    "pct": 1.67
   },
   {
     "id": "front",
-    "mae": 1.65,
-    "ssim": 0.9694,
-    "pct": 1.16
+    "mae": 1.68,
+    "ssim": 0.9686,
+    "pct": 1.17
   },
   {
     "id": "front-right",
-    "mae": 1.89,
-    "ssim": 0.9643,
-    "pct": 1.14
+    "mae": 1.95,
+    "ssim": 0.9657,
+    "pct": 1.34
   },
   {
     "id": "high",
-    "mae": 1.49,
-    "ssim": 0.9786,
-    "pct": 0.75
+    "mae": 1.62,
+    "ssim": 0.9765,
+    "pct": 1.05
   },
   {
     "id": "lamp",
-    "mae": 3.73,
-    "ssim": 0.9597,
-    "pct": 3.36
+    "mae": 4.18,
+    "ssim": 0.9565,
+    "pct": 3.79
   },
   {
     "id": "night-lamp",
-    "mae": 3.21,
-    "ssim": 0.9784,
-    "pct": 2.18
+    "mae": 3.33,
+    "ssim": 0.9775,
+    "pct": 2.96
   },
   {
     "id": "night",
-    "mae": 2.66,
-    "ssim": 0.9641,
-    "pct": 2.17
+    "mae": 2.76,
+    "ssim": 0.964,
+    "pct": 2.57
   },
   {
     "id": "overview",
-    "mae": 1.78,
-    "ssim": 0.9649,
-    "pct": 1.21
+    "mae": 1.81,
+    "ssim": 0.9671,
+    "pct": 1.35
   },
   {
     "id": "profile",
-    "mae": 1.89,
-    "ssim": 0.9604,
-    "pct": 1.41
+    "mae": 1.98,
+    "ssim": 0.9675,
+    "pct": 1.54
   },
   {
     "id": "rear",
-    "mae": 1.82,
-    "ssim": 0.9671,
-    "pct": 1.12
+    "mae": 1.87,
+    "ssim": 0.9694,
+    "pct": 1.26
   },
   {
     "id": "rear-right",
-    "mae": 1.85,
-    "ssim": 0.9672,
-    "pct": 1.08
+    "mae": 1.88,
+    "ssim": 0.9702,
+    "pct": 1.19
   },
   {
     "id": "rear-window",
-    "mae": 2.34,
-    "ssim": 0.982,
-    "pct": 2.04
+    "mae": 2.85,
+    "ssim": 0.9796,
+    "pct": 2.1
   },
   {
     "id": "right",
-    "mae": 2.04,
-    "ssim": 0.9599,
-    "pct": 1.53
+    "mae": 2.14,
+    "ssim": 0.9666,
+    "pct": 1.71
   },
   {
     "id": "roof",
-    "mae": 1.81,
-    "ssim": 0.9776,
-    "pct": 0.6
+    "mae": 1.89,
+    "ssim": 0.9777,
+    "pct": 0.63
   },
   {
     "id": "side-window",
-    "mae": 3.09,
-    "ssim": 0.9738,
-    "pct": 2.13
+    "mae": 3.35,
+    "ssim": 0.9704,
+    "pct": 2.27
   },
   {
     "id": "windshield",
-    "mae": 2.9,
-    "ssim": 0.9731,
-    "pct": 0.37
+    "mae": 2.94,
+    "ssim": 0.9701,
+    "pct": 0.32
   }
 ]

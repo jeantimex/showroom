@@ -1,3 +1,4 @@
+import os
 import sys
 import numpy as np
 from embreex import rtcore_scene
@@ -13,7 +14,8 @@ origins = points + normals*.002
 weight = np.zeros(count)
 blocked = np.zeros(count)
 # Cosine-weight a spherical Fibonacci sequence. Distant panels cast less shadow.
-samples = 128
+model_y = os.environ.get('BAKE_PROFILE') == 'model-y'
+samples = 384 if model_y else 128
 for i in range(samples):
     z = 1 - 2*(i+.5)/samples
     r = (1-z*z)**.5
@@ -26,5 +28,18 @@ for i in range(samples):
     weight[valid] += cosine[valid]
     blocked[valid] += cosine[valid]*np.maximum(0,1-dist/.58)**2
 visibility = 1 - blocked/np.maximum(weight,.001)
+if model_y:
+    # At the light-bar seam the lip passes through the lamp by a few mm.
+    # Filter visibility along connected surfaces, never through the lens.
+    x,y,z = points.T
+    band = (z>1.85) & (y>.704) & (y<.865)
+    tri = faces[band[faces].all(axis=1)]
+    a,b = tri.ravel(), np.roll(tri,1,axis=1).ravel()
+    d2 = ((points[a]-points[b])**2).sum(axis=1)
+    w = np.exp(-d2/.009**2)*np.clip(((normals[a]*normals[b]).sum(axis=1)-.85)/.15,0,1)
+    total = np.bincount(a,w,count)+np.bincount(b,w,count)
+    for _ in range(3):
+        neighbours = np.bincount(a,w*visibility[b],count)+np.bincount(b,w*visibility[a],count)
+        visibility = (neighbours+visibility*3)/(total+3)
 print('mean visibility', visibility.mean())
 np.clip(visibility*255+.5,0,255).astype('uint8').tofile(sys.argv[1])

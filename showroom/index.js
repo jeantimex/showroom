@@ -1,3 +1,4 @@
+import {sideMirrors} from './side-mirrors.js'
 import {hallLibrary} from './hall-materials.js'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import * as T from 'three'
@@ -15,7 +16,7 @@ export {glazing} from './glazing.js'
 
 export const views=['overview','profile','rear','detail','roof']
 
-export function createShowroom(canvas,{vehicle,initialView='overview',initialHall='studio',hallAssets='/halls/',onHallError,onProgress,onChange}){
+export function createShowroom(canvas,{vehicle,initialView='overview',initialHall='studio',hallAssets='/halls/',inertia=true,onHallError,onProgress,onChange}){
   const renderer=new T.WebGLRenderer({canvas,antialias:false})
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(29,1,.035,100)
   const assets=resources()
@@ -23,9 +24,9 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
   controls.enablePan=false
   controls.maxPolarAngle=Math.PI*.492
   controls.autoRotateSpeed=1.1
-  const effects={night:false,boxes:true,mirror:true,lenses:true,emit:true,coat:true,ao:true}
+  const effects={night:false,boxes:true,mirror:true,lenses:true,refraction:true,emit:true,coat:true,ao:true}
   const finishes=vehicle.finishes??[]
-  let car,lighting,render,pose,flight,frame,disposed=false
+  let car,mirrors,lighting,render,pose,flight,frame,disposed=false
   const library=hallLibrary(hallAssets)
   let hall='studio',request=0
   async function setHall(id){
@@ -44,22 +45,53 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
     if(disposed||request!==ticket)return
     lighting.setHall(id,maps)
     hall=id
+    controls.maxPolarAngle=Math.PI*(id==='garage' ? .499 : .492)
     setEffects({})
     if(active)view(active,true)
     else notify()
   }
   let current=initialView,active=current,open=false,finish=0
   let last=0,t=0,sample=0,frames=0,dirty=true
+  const velocity=new T.Vector2(),angles=new T.Vector2(),orbit=new T.Spherical()
+  let dragging=false,previousTime=0
   function notify(){
     dirty=true
     onChange?.({hall,view:active,spin:controls.autoRotate,open,finish,...effects})
   }
   function stop(){
+    velocity.set(0,0)
+    dragging=false
     controls.autoRotate=false
     flight=null
   }
-  controls.addEventListener('change',()=>dirty=true)
-  controls.addEventListener('start',()=>{stop();active=null;notify()})
+  controls.addEventListener('start',()=>{
+    stop()
+    dragging=inertia
+    previousTime=performance.now()
+    angles.set(controls.getAzimuthalAngle(),controls.getPolarAngle())
+    active=null
+    notify()
+  })
+  controls.addEventListener('change',()=>{
+    dirty=true
+    if(!dragging)return
+    const now=performance.now(),elapsed=Math.max(5,now-previousTime)
+    const theta=controls.getAzimuthalAngle(),phi=controls.getPolarAngle()
+    const dx=theta-angles.x
+    const weight=1-Math.exp(-elapsed/36)
+    velocity.multiplyScalar(1-weight)
+    velocity.x+=Math.atan2(Math.sin(dx),Math.cos(dx))*weight*1000/elapsed
+    velocity.y+=(phi-angles.y)*weight*1000/elapsed
+    velocity.clampLength(0,3.2)
+    angles.set(theta,phi)
+    previousTime=now
+  })
+  controls.addEventListener('end',()=>{
+    dragging=false
+    velocity.multiplyScalar(Math.exp(-Math.max(0,performance.now()-previousTime-16)/26))
+    if(velocity.lengthSq()<.0025)velocity.set(0,0)
+    else dirty=true
+  })
 
   function view(id,instant=false){
     if(!views.includes(id))throw RangeError('Unknown view '+id)
@@ -68,7 +100,7 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
     if(pose){
       const {pos,target,minDistance}=pose(id,camera.aspect,open)
       const wide=hall!=='studio' && !['roof','detail'].includes(id)
-      const fov=wide ? Math.max(44,T.MathUtils.radToDeg(2*Math.atan(.37/camera.aspect))) : 29
+      let fov=wide ? Math.max(44,T.MathUtils.radToDeg(2*Math.atan(.37/camera.aspect))) : 29
       if(wide){
         // Keep portrait cameras inside the architecture and widen the lens.
         const radius=Math.hypot(pos.x,pos.z)
@@ -77,6 +109,12 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
         pos.y=1.32
         pos.x*=framed/radius
         pos.z*=framed/radius
+      }
+      if(hall==='garage' && id==='overview' && camera.aspect>=1){
+        target.y*=.68
+        pos.set(5.83,target.y+.046,8.8)
+        target.z=.34
+        fov=Math.max(car.lowProfile?11.5:16,T.MathUtils.radToDeg(2*Math.atan(.211/camera.aspect)))
       }
       if(instant){camera.fov=fov;camera.updateProjectionMatrix()}
       controls.minDistance=Math.min(minDistance,controls.getDistance())
@@ -107,8 +145,8 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
     notify()
   }
   function setSpin(value){
+    stop()
     if(value && current==='detail')view('overview')
-    else flight=null
     controls.autoRotate=Boolean(value)
     active=null
     notify()
@@ -147,6 +185,8 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
     frames++
     const dt=Math.min(.1,(now-last)/1000)
     last=now
+    const coasting=!dragging && velocity.lengthSq()>0
+    if(!dirty && !flight && !controls.autoRotate && !coasting && t===Number(open) && sample===sampleCount)return
     const moving=!!flight
     if(flight){
       const {a,b,fov,fromFov,start,origin,target,minDistance}=flight
@@ -159,15 +199,32 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
       if(u===1){flight=null;controls.minDistance=minDistance}
       dirty=true
     }
+    if(coasting){
+      // Integrate exponential decay in seconds, independent of refresh rate.
+      const decay=Math.exp(-dt/.15),step=.15*(1-decay)
+      orbit.setFromVector3(camera.position.sub(controls.target))
+      orbit.theta+=velocity.x*step
+      orbit.phi+=velocity.y*step
+      if(orbit.phi<.000001 || orbit.phi>controls.maxPolarAngle)velocity.y=0
+      orbit.phi=T.MathUtils.clamp(orbit.phi,.000001,controls.maxPolarAngle)
+      camera.position.setFromSpherical(orbit).add(controls.target)
+      velocity.multiplyScalar(decay)
+      if(velocity.lengthSq()<.0001)velocity.set(0,0)
+      dirty=true
+    }
     controls.update(moving?0:dt)
-    if(t!==Number(open)){
+    if(dt>0 && t!==Number(open)){
       t=T.MathUtils.clamp(t+(open?1:-1)*dt*1.4,0,1)
-      car.doors(T.MathUtils.smoothstep(t,0,1))
+      const opening=T.MathUtils.smoothstep(t,0,1)
+      car.doors(opening)
+      lighting.refreshShadow(opening)
       dirty=true
     }
     if(dirty)sample=0
     if(sample<sampleCount){
-      render(scene,camera,effects.ao,effects.night,sample++)
+      if(sample===0&&mirrors)lighting.drawMirrors(mirrors,camera)
+      lighting.beginSample(sample)
+      render(scene,camera,effects.ao,effects.night,sample++,effects.refraction)
       dirty=false
     }
   }
@@ -177,6 +234,7 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
     cancelAnimationFrame(frame)
     observer.disconnect()
     controls.dispose()
+    mirrors?.dispose()
     car?.dispose?.()
     lighting?.dispose()
     library.dispose()
@@ -205,12 +263,13 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
       if(disposed)return false
     }
     car=vehicle.prepare(root,bake)
+    mirrors=sideMirrors(root,vehicle.mirrorGlass)
     pose=vehicle.pose??car.pose
-    render=pipeline(renderer)
+    render=pipeline(renderer,root)
     const hdr=vehicle.hdrUrl?await new HDRLoader().loadAsync(vehicle.hdrUrl):null
     try{
       if(disposed)return false
-      lighting=studio(renderer,scene,vehicle.footprint??car.footprint,car.lowProfile,hdr)
+      lighting=studio(renderer,scene,vehicle.footprint??car.footprint,car.lowProfile,hdr,root,car.doorNodes??(car.doors?[root]:[]))
     }finally{
       hdr?.dispose()
     }
@@ -224,10 +283,10 @@ export function createShowroom(canvas,{vehicle,initialView='overview',initialHal
   }
   const ready=load().catch(error=>{if(disposed)return false;dispose();throw error})
   return {
-    ready,view,setHall,setCamera,setColor,setEffects,setSpin,setDoors,dispose,camera,finishes,
+    ready,view,setHall,setCamera,setColor,setEffects,setSpin,setDoors,dispose,camera,scene,finishes,
     get hall(){return hall},
     get hasDoors(){return Boolean(car?.doors)},
     get frames(){return frames},
-    get settled(){return !disposed && !dirty && sample===sampleCount}
+    get settled(){return !disposed && t===Number(open) && !dirty && sample===sampleCount}
   }
 }

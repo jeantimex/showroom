@@ -4,7 +4,7 @@ import {glazing} from '../../showroom/glazing.js'
 // Keep some of the interior contact shading visible through cabin windows.
 // Alpha feeds only the occlusion pass. RGB still uses Fresnel transmission.
 function windowGlass(transmission,shade,ior,reflection){
-  const mat=glazing(transmission,ior,reflection)
+  const mat=glazing(transmission,ior,reflection,false,.005)
   mat.roughness=.015
   mat.blendDstAlpha=T.ConstantAlphaFactor
   mat.blendAlpha=shade

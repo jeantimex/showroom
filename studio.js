@@ -46,13 +46,36 @@ export function studio(renderer, scene) {
   const levels=stage.children.map(m=>m.material.uniforms.radiance.value.clone())
   function illuminate(dark){
     stage.children.forEach((m,i)=>m.material.uniforms.radiance.value.copy(levels[i])
-      .multiplyScalar(i<dayCards?(dark?.043:1):Number(dark)))
+      .multiplyScalar(i<dayCards?(dark ? .043 : 1):Number(dark)))
   }
+  // Reflect the cyclorama and the floor as seen from the probe at y=1.
+  const enclosure=new T.Mesh(new T.SphereGeometry(40,48,24),new T.ShaderMaterial({
+    side:T.BackSide,uniforms:{night:{value:0}},
+    vertexShader:`varying vec3 dir;
+      void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec3 dir;uniform float night;
+      void main(){
+        vec3 r=normalize(dir);
+        float elevation=r.y/max(length(r.xz),.0001);
+        float height=1.+42.*elevation;
+        float key=.62+.38*dot(normalize(r.xz+1.e-6),vec2(.7833,.6216));
+        vec3 wall=vec3(.006,.0065,.008)*mix(1.,.25,night)
+          +key*exp(-pow(max(0.,height/2.4),1.35))*mix(vec3(.36,.396,.45),vec3(.015,.027,.06),night);
+        vec2 p=abs(r.xz)/max(-r.y,.001);
+        float falloff=pow(1.+dot(p*vec2(1.,.6),p*vec2(1.,.6))/36.,-1.3);
+        float strip=(1.-smoothstep(5.5,9.5,p.y))/(1.+pow(abs(p.x-2.9)/1.15,2.));
+        vec3 ground=vec3(.024,.0245,.026)*mix(1.84*falloff+.135,.12*falloff+.02+1.34*strip,night);
+        gl_FragColor=vec4(height<0.?ground:wall,1.);
+      }`
+  }))
   illuminate(false)
+  stage.add(enclosure)
   const pmrem = new T.PMREMGenerator(renderer)
   const lights=pmrem.fromScene(stage,0,.1,50,{size:512}).texture
-  stage.background.setRGB(.008,.011,.016)
+  stage.remove(enclosure)
   illuminate(true)
+  enclosure.material.uniforms.night.value=1
+  stage.add(enclosure)
   const evening=pmrem.fromScene(stage,0,.1,50,{size:512}).texture
   const neutral=new T.Scene()
   neutral.background=new T.Color(.52,.52,.52)
@@ -75,12 +98,25 @@ export function studio(renderer, scene) {
       }`
   }))
   scene.add(wall)
+  const lines=new T.Group()
+  const lineMaterial=new T.MeshBasicMaterial({color:new T.Color(5.8,6.5,7.5),transparent:true,
+    blending:T.AdditiveBlending,depthWrite:false,side:T.FrontSide})
+  for(const x of [-2.9,0,2.9]){
+    const bar=new T.Mesh(new T.PlaneGeometry(x ? .07 : .1,x ? 15 : 13),lineMaterial)
+    bar.rotation.x=Math.PI/2
+    bar.position.set(x,x ? 3.7 : 5.55,x ? .2 : .3)
+    lines.add(bar)
+  }
+  scene.add(lines)
   const shader = {...Reflector.ReflectorShader,uniforms:{
-    ...Reflector.ReflectorShader.uniforms, dark:{value:0},strength:{value:1}, horizon:{value:new T.Color()}
+    ...Reflector.ReflectorShader.uniforms,
+    mirrorDepth:{value:null},inverseMirror:{value:new T.Matrix4()},
+    dark:{value:0},strength:{value:1}, horizon:{value:new T.Color()}
   }}
   shader.vertexShader='varying vec3 world;\n'+shader.vertexShader.replace('vUv =','world=(modelMatrix*vec4(position,1.)).xyz; vUv =')
   shader.fragmentShader=`
-    uniform sampler2D tDiffuse;
+    uniform sampler2D tDiffuse,mirrorDepth;
+    uniform mat4 inverseMirror,projectionMatrix;
     uniform vec3 color,horizon;uniform float strength,dark;
     varying vec4 vUv;
     varying vec3 world;
@@ -91,12 +127,18 @@ export function studio(renderer, scene) {
       float d=length(max(p-vec2(.65,1.76),0.));
       float shadow=(1.-.93*exp(-d*d*3.8))*(1.-contact);
       vec2 st=vUv.xy/vUv.w;
-      vec3 reflection=vec3(0.);
-      for(int i=0;i<12;i++){
-        float a=float(i)*2.4;
-        vec2 offset=vec2(cos(a),sin(a))*sqrt(float(i))*.00086;
-        reflection+=texture2D(tDiffuse,st+offset).rgb/12.;
-      }
+      // The reflected camera clips on the ground. Invert that oblique
+      // projection to measure the extra path from the floor to the car.
+      float z=texture2D(mirrorDepth,st).x;
+      vec4 point=inverseMirror*vec4(vec3(st,z)*2.-1.,1.);
+      float travel=length(cameraPosition-world);
+      float extra=max(0.,length(point.xyz/max(point.w,1.e-6))-travel);
+      float rough=.034+.3*pow(1.-shadow,2.);
+      float footprint=rough*rough*2.4*extra/(travel+extra)*projectionMatrix[1][1]
+        *float(textureSize(tDiffuse,0).y)*.5;
+      float level=clamp(log2(max(footprint,1.)),0.,6.5);
+      vec3 reflection=min(vec3(10.),textureLod(tDiffuse,st,level).rgb);
+      reflection*=1.-.4*clamp((extra-.25)/2.15,0.,1.);
       float nv=normalize(cameraPosition-world).y;
       float fresnel=min(.6,.04+.96*pow(1.-nv,5.));
       float bank=pow(1.+dot(p*vec2(1.,.6),p*vec2(1.,.6))/36.,-1.3);
@@ -104,26 +146,40 @@ export function studio(renderer, scene) {
       float pools=exp(-pow(max(p.y-4.5,0.)*.52,2.)-pow(abs(p.x-.8),2.)) * smoothstep(2.2,4.,world.z);
       float illumination=mix(1.84*bank+.135,.12*bank+.02+1.34*strip+3.1*pools,dark);
       vec3 base=color*illumination*(1.-fresnel);
-      vec3 floorLight=base+reflection*fresnel*mix(.92,1.,smoothstep(5.,36.,length(p)))*strength;
+      vec3 floorLight=base*shadow+reflection*fresnel*strength;
       vec3 edge=vec3(.006,.0065,.008)*mix(1.,.55,dark)+horizon*(.62+.38*dot(normalize(world.xz+1e-5),vec2(.7833,.6216)));
-      gl_FragColor=vec4(mix(floorLight*shadow,edge,smoothstep(13.,40.,length(p))),1.);
+      gl_FragColor=vec4(mix(floorLight,edge,smoothstep(13.,40.,length(p))),1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
   const floor=new Reflector(new T.PlaneGeometry(90,90),{
     textureWidth:1024,textureHeight:768,multisample:0,shader
   })
+  const mirror=floor.getRenderTarget()
+  mirror.depthTexture=new T.DepthTexture(mirror.width,mirror.height)
+  mirror.texture.generateMipmaps=true
+  mirror.texture.minFilter=T.LinearMipmapLinearFilter
+  floor.material.uniforms.mirrorDepth.value=mirror.depthTexture
+  const reflect=floor.onBeforeRender
+  floor.onBeforeRender=function(renderer,scene,camera,...args){
+    if(this.material.uniforms.strength.value===0)return
+    const width=Math.max(1,Math.floor(renderer.domElement.width*.5))
+    const height=Math.max(1,Math.floor(renderer.domElement.height*.5))
+    mirror.setSize(width,height)
+    reflect.call(this,renderer,scene,camera,...args)
+    this.material.uniforms.inverseMirror.value.copy(this.getReflectionCamera(camera).projectionMatrix).invert()
+  }
   floor.rotation.x=-Math.PI/2
   floor.position.y=-.004
   scene.add(floor)
   return (night,boxes,mirror)=>{
+    lines.visible=night && boxes
     scene.environment=boxes?(night?evening:lights):flat
     floor.material.uniforms.dark.value=Number(night)
     floor.material.uniforms.strength.value=Number(mirror)
     floor.material.uniforms.horizon.value.setRGB(...(night?[.034,.06,.135]:[.36,.396,.45]))
     wall.material.uniforms.night.value=Number(night)
-    floor.material.uniforms.color.value.setRGB(...(night?[.053,.059,.075]:[.024,.0245,.026]))
-    scene.environmentIntensity=night?2.1:.96
-
+    floor.material.uniforms.color.value.setRGB(...(night?[.055,.059,.065]:[.024,.0245,.026]))
+    scene.environmentIntensity=night ? 2.27 : 1
   }
 }

@@ -10,17 +10,41 @@ export const finishes=[
   ['Black Diamond','#090a0d',.75,.34]
 ]
 
+const doorOpening={value:0}
 const occlusionStrength={value:1}
 function surface(material, paint=false){
   material.customProgramCacheKey=()=>paint?'metallic-paint':'vertex-ao'
   material.onBeforeCompile=s=>{
+    s.uniforms.opening=doorOpening
     s.uniforms.aoStrength=occlusionStrength
     s.vertexShader='attribute float _ao; varying float occlusion; varying vec3 localPos; varying vec3 carPoint;\n'+s.vertexShader
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         carPoint=(modelMatrix*vec4(position,1.)).xyz; occlusion=_ao; localPos=position*length(modelMatrix[0].xyz);`)
-    s.fragmentShader='uniform float aoStrength; varying float occlusion; varying vec3 localPos; varying vec3 carPoint;\n'+s.fragmentShader
+    s.fragmentShader='uniform float aoStrength,opening; varying float occlusion; varying vec3 localPos; varying vec3 carPoint;\n'+s.fragmentShader
       .replace('#include <aomap_fragment>',`
-        float ao=mix(1.,occlusion,aoStrength);
+        // Tint the cabin only within the window belt and lift the bake as doors open.
+        vec3 inside=(1.-smoothstep(vec3(.82,.68,1.50),vec3(.9,.78,1.65),abs(carPoint-vec3(0.,.90,-.45))));
+        float shade=1.-.5*inside.x*inside.y*inside.z*(1.-opening);
+        float baked=mix(occlusion,max(.42,occlusion),opening);
+        #ifdef ROOF_CONTACT
+        {
+          // Roof and fin share a mesh. Follow the sloping sheet metal in metres
+          // and leave the fin, hatch seam and surrounding vertex bake intact.
+          vec2 p=carPoint.xz+vec2(0.,1.507);
+          float height=carPoint.y-(1.659+.05*p.y);
+          float mask=(1.-smoothstep(.002,.004,abs(height)))
+                    *(1.-smoothstep(.075,.119,abs(p.x)))
+                    *(1.-smoothstep(.107,.148,abs(p.y)));
+          // Approximate the tapered base with a rounded, soft contact shadow.
+          float radius=.027+.005*clamp(p.y/.067,-1.,1.);
+          float tip=max(0.,p.y-.024)*.45;
+          float tail=max(0.,-p.y-.069);
+          float gap=max(0.,length(vec2(p.x,tip+tail))-radius);
+          float contact=.985-.46*exp(-gap*90.)-.12*exp(-gap*33.);
+          baked=mix(baked,contact,mask);
+        }
+        #endif
+        float ao=mix(1.,baked*shade,aoStrength);
         reflectedLight.indirectDiffuse*=ao;
         reflectedLight.indirectSpecular*=ao;
         #ifdef USE_CLEARCOAT
@@ -43,9 +67,7 @@ function surface(material, paint=false){
       float glass=(3.41-2.*carPoint.y-carPoint.z)/(slope+1.e-6);
       if(slope>0.)t1=min(t1,glass);
       else t0=max(t0,glass);
-      #ifdef USE_CLEARCOAT
-      material.clearcoat*=1.-.48*smoothstep(.42,.91,1.-abs(dot(normal,normalize(vViewPosition))));
-      #endif
+
       float cabin=1.-.82*step(.01,t0)*smoothstep(0.,.45,t1-t0);
     `).replace('float ao=mix','float ao=cabin*mix').replace('#include <normal_fragment_maps>',`
       vec3 cell=floor(localPos*1900.);
@@ -64,6 +86,7 @@ function surface(material, paint=false){
 export function prepare(car){
   const paint=surface(new T.MeshPhysicalMaterial({clearcoat:1,clearcoatRoughness:.028,side:T.FrontSide}),true)
   const roof=surface(new T.MeshPhysicalMaterial({color:0x08090b,metalness:.32,roughness:.3,clearcoat:1,clearcoatRoughness:.04,side:T.FrontSide}),true)
+  roof.defines.ROOF_CONTACT=1
   const lights=optics(surface)
   car.traverse(m=>{
     if(!m.isMesh)return
@@ -74,15 +97,36 @@ export function prepare(car){
     else if(/^(roof-|bootroof-|Material_7351)/.test(name))m.material=roof
     else if(part)m.material=part
     else{
-      if(/^Chrome_Headlamp.*_2$/.test(m.name)){
-        m.material=surface(mat.clone())
-        m.material.color.multiplyScalar(.7)
-        return
-      }
       if(mat.transmission){mat.transmission=0;mat.transparent=true;mat.opacity=.48}
       if(mat.transparent){mat.depthWrite=false;mat.side=T.FrontSide}
       if(name==='Material_7255'){mat.color.set(0x171719);mat.roughness=.65;mat.metalness=0}
       if(mat.isMeshStandardMaterial)surface(mat)
+    }
+  })
+  // The reference flags reflections that travel away from the camera across the studio.
+  const seen=new Set()
+  car.traverse(({material:mat})=>{
+    if(!mat?.isMeshStandardMaterial || seen.has(mat))return
+    seen.add(mat)
+    const compile=mat.onBeforeCompile
+    mat.onBeforeCompile=function(s,renderer){
+      compile.call(this,s,renderer)
+      s.fragmentShader=s.fragmentShader.replace('#include <lights_fragment_maps>',`
+        #include <lights_fragment_maps>
+        #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_PMREM)
+          vec3 bounce=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
+          float span=length(bounce.xz),range=length(cameraPosition.xz);
+          float away=-dot(bounce.xz,cameraPosition.xz)/max(.0001,span*range);
+          float mask=smoothstep(.3,.9,away)*smoothstep(.2,.6,span)
+            *(1.-smoothstep(.42,.72,bounce.y))*smoothstep(1.4,3.2,range);
+          float flag=1.-.58*mask;
+          radiance*=flag;
+          iblIrradiance*=flag;
+          #ifdef USE_CLEARCOAT
+            clearcoatRadiance*=flag;
+          #endif
+        #endif
+      `)
     }
   })
   const hinges=car.userData.doors.map(d=>[car.getObjectByName(d.node),new T.Quaternion(...d.open).normalize()])
@@ -99,6 +143,6 @@ export function prepare(car){
       paint.metalness=metal
       paint.roughness=rough
     },
-    doors(t){for(const [node,q] of hinges)node.quaternion.identity().slerp(q,t)}
+    doors(t){doorOpening.value=t;for(const [node,q] of hinges)node.quaternion.identity().slerp(q,t)}
   }
 }

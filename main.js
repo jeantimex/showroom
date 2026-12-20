@@ -1,3 +1,4 @@
+import {sampleCount} from './resolve.js'
 import {pipeline} from './pipeline.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -17,26 +18,35 @@ lighting(false,true,true)
 const controls=new OrbitControls(camera,renderer.domElement)
 controls.enablePan=false
 controls.maxPolarAngle=Math.PI*.492
-controls.minPolarAngle=.32
+controls.minPolarAngle=0
 controls.minDistance=2.6
 controls.maxDistance=20
 controls.autoRotateSpeed=1.1
 const views=[...document.querySelectorAll('nav button')]
 const pressed=(el,on)=>el.setAttribute('aria-pressed',on)
-let current=0, flight, dirty=true, open=false, t=0, car, finish=0
+let current=location.hash==='#roof'?4:0, flight, dirty=true, open=false, t=0, car, finish=0
 const stopSpin=()=>{controls.autoRotate=false;pressed($('#spin'),false)}
 function view(index,instant=false){
   stopSpin()
   current=index
   controls.minDistance=index===3 ? .68 : Math.min(2.6,controls.getDistance())
-  $('.title').hidden=index===3
+  $('.title').hidden=index===3 || index===4
   views.forEach((b,i)=>pressed(b,i===index))
-  const [angle,height,distance]=[[.78,1.65,7.95],[Math.PI/2,1.25,8.25],[2.39,1.65,8.45],[0,.912,1.16]][index]
+  const [angle,height,distance]=[[.78,1.65,7.95],[Math.PI/2,1.25,8.25],[2.39,1.65,8.45],[0,.912,1.16],[Math.PI/2,9.25,.0001]][index]
   const portrait=camera.aspect<1
   const radius=distance*Math.max(1,(index===3?1.72:1.37)/camera.aspect)
   const target=index===3?new T.Vector3(.35,.84,2.15):new T.Vector3(0,portrait?.75:.88,0)
   const pos=new T.Vector3(Math.sin(angle)*radius,height+(radius-distance)*.13,Math.cos(angle)*radius)
   if(index===3)pos.add(new T.Vector3(.35,0,2.15))
+  if(index===4){
+    // A tiny horizontal offset keeps the up axis defined at the pole.
+    target.set(0,.88,0)
+    if(portrait){
+      target.z=-.42
+      pos.set(0,Math.max(open?19:16.9,(open?8.8:6.2)/camera.aspect),target.z-.0001)
+    }
+    else pos.set(.0001,Math.max(9.25,12.6/camera.aspect),0)
+  }
   if(instant){controls.minDistance=index===3 ? .68 : 2.6;camera.position.copy(pos);controls.target.copy(target);flight=null}
   else {
     const a=new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target))
@@ -49,13 +59,14 @@ function view(index,instant=false){
 function resize(){
   camera.aspect=innerWidth/innerHeight
   camera.updateProjectionMatrix()
-  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio,1.5),1.75,Math.max(1,Math.sqrt(2500000/(innerWidth*innerHeight)))))
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2,Math.sqrt(4200000/(innerWidth*innerHeight))))
   renderer.setSize(innerWidth,innerHeight)
   controls.maxDistance=Math.max(20,15/camera.aspect)
   view(current,true)
 }
 resize()
 window.addEventListener('resize',resize)
+window.addEventListener('hashchange',()=>view(location.hash==='#roof'?4:0))
 controls.addEventListener('change',()=>dirty=true)
 controls.addEventListener('start',()=>{flight=null;stopSpin();views.forEach(b=>pressed(b,false))})
 views.forEach((el,i)=>el.onclick=()=>view(i))
@@ -96,11 +107,12 @@ $('#spin').onclick=e=>{
 }
 $('#doors').onclick=e=>{
   open=!open
+  if(camera.aspect<1 && views[4].getAttribute('aria-pressed')==='true')view(4)
   pressed(e.currentTarget,open)
   $('#doors span').textContent=open?'Close doors':'Open doors'
 }
 $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
-let last=0
+let last=0, sample=0
 function draw(now){
   requestAnimationFrame(draw)
   const dt=Math.min(.1,(now-last)/1000)
@@ -124,7 +136,11 @@ function draw(now){
     car.doors(T.MathUtils.smoothstep(t,0,1))
     dirty=true
   }
-  if(dirty && car){render(scene,camera,$('#ao').checked);dirty=false}
+  if(dirty)sample=0
+  if(car && sample<sampleCount){
+    render(scene,camera,$('#ao').checked,$('#night').getAttribute('aria-pressed')==='true',sample++)
+    dirty=false
+  }
 }
 requestAnimationFrame(draw)
 const url=import.meta.env.VITE_CAR_URL || import.meta.env.BASE_URL + 'models/outlander.glb'
@@ -147,10 +163,11 @@ if(new URLSearchParams(location.search).has('capture')){
   count()
   window.__app={
     camera,get frames(){return frames},
+    get settled(){return !dirty && sample===sampleCount},
     applyShot({state,camera:pose}){
       flight=null
       stopSpin()
-      const preset=['overview','profile','rear','detail'].indexOf(state.id)
+      const preset=['overview','profile','rear','detail','roof'].indexOf(state.id)
       if(preset>=0)view(preset,true)
       else{
         controls.minDistance=.1

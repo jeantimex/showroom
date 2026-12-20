@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import {PNG} from 'pngjs'
 const root='screenshots/'
 const ids=fs.readdirSync(root).filter(f=>f.endsWith('-ref.png')).map(f=>f.slice(0,-8))
-if(ids.length!==14)throw Error('Incomplete reference set')
+if(ids.length!==19)throw Error('Incomplete reference set')
 const results=[]
 for(const id of ids){
   const read=(side,ext)=>fs.readFileSync(root+id+'-'+side+'.'+ext)

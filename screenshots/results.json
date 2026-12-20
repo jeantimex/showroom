@@ -1,86 +1,116 @@
 [
   {
+    "id": "antenna",
+    "mae": 2.05,
+    "ssim": 0.9821,
+    "pct": 1.14
+  },
+  {
     "id": "back",
-    "mae": 3.95,
-    "ssim": 0.9497,
-    "pct": 5.07
+    "mae": 1.83,
+    "ssim": 0.9653,
+    "pct": 1.36
   },
   {
     "id": "badge",
-    "mae": 5.19,
-    "ssim": 0.9435,
-    "pct": 5.76
+    "mae": 2.01,
+    "ssim": 0.9805,
+    "pct": 1.08
   },
   {
     "id": "detail",
-    "mae": 7.9,
-    "ssim": 0.9061,
-    "pct": 9.15
+    "mae": 2.37,
+    "ssim": 0.9826,
+    "pct": 1.65
   },
   {
     "id": "front",
-    "mae": 3.42,
-    "ssim": 0.9535,
-    "pct": 3.23
+    "mae": 1.65,
+    "ssim": 0.9694,
+    "pct": 1.16
   },
   {
     "id": "front-right",
-    "mae": 3.92,
-    "ssim": 0.9476,
-    "pct": 4.67
+    "mae": 1.89,
+    "ssim": 0.9643,
+    "pct": 1.14
   },
   {
     "id": "high",
-    "mae": 3.32,
-    "ssim": 0.9603,
-    "pct": 5.23
+    "mae": 1.49,
+    "ssim": 0.9786,
+    "pct": 0.75
   },
   {
     "id": "lamp",
-    "mae": 11.56,
-    "ssim": 0.8769,
-    "pct": 23.26
+    "mae": 3.73,
+    "ssim": 0.9597,
+    "pct": 3.36
   },
   {
     "id": "night-lamp",
-    "mae": 7.55,
-    "ssim": 0.8839,
-    "pct": 9.88
+    "mae": 3.21,
+    "ssim": 0.9784,
+    "pct": 2.18
   },
   {
     "id": "night",
-    "mae": 5.19,
-    "ssim": 0.9124,
-    "pct": 7.03
+    "mae": 2.66,
+    "ssim": 0.9641,
+    "pct": 2.17
   },
   {
     "id": "overview",
-    "mae": 3.56,
-    "ssim": 0.9481,
-    "pct": 4.04
+    "mae": 1.78,
+    "ssim": 0.9649,
+    "pct": 1.21
   },
   {
     "id": "profile",
-    "mae": 3.98,
-    "ssim": 0.9331,
-    "pct": 5.86
+    "mae": 1.89,
+    "ssim": 0.9604,
+    "pct": 1.41
   },
   {
     "id": "rear",
-    "mae": 3.78,
-    "ssim": 0.9491,
-    "pct": 4.56
+    "mae": 1.82,
+    "ssim": 0.9671,
+    "pct": 1.12
   },
   {
     "id": "rear-right",
-    "mae": 4.07,
-    "ssim": 0.9483,
-    "pct": 5.78
+    "mae": 1.85,
+    "ssim": 0.9672,
+    "pct": 1.08
+  },
+  {
+    "id": "rear-window",
+    "mae": 2.34,
+    "ssim": 0.982,
+    "pct": 2.04
   },
   {
     "id": "right",
-    "mae": 4.53,
-    "ssim": 0.9298,
-    "pct": 7.87
+    "mae": 2.04,
+    "ssim": 0.9599,
+    "pct": 1.53
+  },
+  {
+    "id": "roof",
+    "mae": 1.81,
+    "ssim": 0.9776,
+    "pct": 0.6
+  },
+  {
+    "id": "side-window",
+    "mae": 3.09,
+    "ssim": 0.9738,
+    "pct": 2.13
+  },
+  {
+    "id": "windshield",
+    "mae": 2.9,
+    "ssim": 0.9731,
+    "pct": 0.37
   }
 ]

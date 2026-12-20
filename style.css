@@ -26,7 +26,7 @@ footer{bottom:5.5vh;align-items:flex-end}
 #colors button{height:29px;width:29px;background:linear-gradient(155deg,#ffffff77,transparent 47%,#0006 52%,transparent),var(--paint);border:1px solid #ffffff44}
 #colors button[aria-pressed=true]{outline:2px solid white;outline-offset:3px}
 nav{position:absolute;left:50%;transform:translateX(-50%);padding:5px;background:#1b1c20bd;border:1px solid #ffffff30;border-radius:40px;backdrop-filter:blur(12px)}
-nav button{background:none;border:0;padding:0 21px;height:38px;color:#ccc}
+nav button{background:none;border:0;padding:0 clamp(12px,1.25vw,21px);height:38px;color:#ccc}
 nav button[aria-pressed=true]{background:#fff}
 #doors{padding:0 21px;height:48px}
 #loading{position:fixed;top:50%;width:100%;text-align:center;pointer-events:none}
@@ -44,7 +44,7 @@ body{--edge:5vw}
 .tools button{width:37px;height:37px}
 .title{top:15vh}
 nav{width:100%;justify-content:space-between}
-nav button{padding:0 4%;font-size:13px}
+nav button{padding:0 2%;font-size:clamp(11px,3.1vw,13px)}
 #doors{margin:0;padding:0 12px;font-size:12px;gap:5px;height:39px}
 #colors{gap:9px}
 #colors button{width:23px;height:23px}

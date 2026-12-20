@@ -9,6 +9,7 @@
     "test": "node check.mjs",
     "reference": "node shots.mjs --reference",
     "visual": "node shots.mjs && node metrics.mjs",
+    "test:halls": "node halls.test.mjs",
     "test:vehicles": "node vehicles.test.mjs"
   },
   "keywords": [],

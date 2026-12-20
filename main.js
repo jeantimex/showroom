@@ -1,5 +1,5 @@
 import {createIcons,SlidersHorizontal,Rotate3d,Moon,Maximize,CarFront} from 'lucide'
-import {createShowroom,views} from './showroom/index.js'
+import {createShowroom,views,halls} from './showroom/index.js'
 import {catalog} from './vehicles/catalog.js'
 
 createIcons({icons:{SlidersHorizontal,Rotate3d,Moon,Maximize,CarFront}})
@@ -9,12 +9,24 @@ const buttons=[...document.querySelectorAll('nav button')]
 const controls=[...document.querySelectorAll('#effects input')]
 const initialView=()=>location.hash==='#roof'?'roof':'overview'
 let app
+const hallPicker=$('#hall')
+function selectedHall(){
+  const id=new URL(location.href).searchParams.get('hall')
+  return halls.includes(id)?id:'studio'
+}
+hallPicker.onchange=async()=>{
+  const url=new URL(location.href)
+  url.searchParams.set('hall',hallPicker.value)
+  history.pushState(null,'',url)
+  await app.setHall(hallPicker.value)
+}
 const picker=$('#model')
 for(const [id,item] of Object.entries(catalog))picker.add(new Option(item.model+' '+item.trim,id))
 const loading=$('#loading')
 function mount(id){
   app?.dispose()
   picker.value=id
+  hallPicker.value=selectedHall()
   const {vehicle,model,brand,trim,year,source}=catalog[id]
   document.title='Forma Studio · '+model+' '+trim
   $('canvas').setAttribute('aria-label',model+' 3D view. Drag to orbit and scroll to zoom.')
@@ -27,9 +39,25 @@ function mount(id){
   loading.textContent='Loading '+model
   document.body.append(loading)
   app=createShowroom($('canvas'),{
-    vehicle,initialView:initialView(),
+    vehicle,initialView:initialView(),initialHall:hallPicker.value,
+    hallAssets:import.meta.env.BASE_URL+'halls/',
+    onHallError(error,current){
+      console.warn('Hall assets unavailable',error)
+      hallPicker.value=current
+      const url=new URL(location.href)
+      url.searchParams.set('hall',current)
+      history.replaceState(null,'',url)
+      const message=document.createElement('div')
+      message.setAttribute('role','status')
+      message.className='hall-error'
+      message.textContent='Hall unavailable. Please try again.'
+      document.body.append(message)
+      setTimeout(()=>message.remove(),3500)
+    },
     onProgress:value=>loading.textContent='Loading '+model+' · '+Math.round(100*value)+'%',
-    onChange({view,spin,open,finish,night}){
+    onChange({view,spin,open,finish,night,hall}){
+      document.body.classList.toggle('gallery',hall!=='studio'&&!window.__app)
+      document.body.classList.toggle('alpine',hall==='alpine')
       if(view)$('.title').hidden=view==='detail'||view==='roof'
       buttons.forEach((b,i)=>pressed(b,views[i]===view))
       pressed($('#spin'),spin)
@@ -61,7 +89,7 @@ function mount(id){
   if(new URLSearchParams(location.search).has('capture')){
     document.querySelectorAll('header,footer,.title').forEach(el=>el.style.display='none')
     window.__app={
-      camera:app.camera,get frames(){return app.frames},get settled(){return app.settled},
+      camera:app.camera,get hall(){return app.hall},get frames(){return app.frames},get settled(){return app.settled},
       applyShot({state,camera}){
         if(views.includes(state.id))app.view(state.id,true)
         else app.setCamera(camera)
@@ -82,7 +110,8 @@ picker.onchange=()=>{
   history.pushState(null,'',url)
   mount(picker.value)
 }
-window.addEventListener('popstate',()=>{if(picker.value!==selected())mount(selected())})
+window.addEventListener('popstate',()=>{if(picker.value!==selected())mount(selected())
+  else if(hallPicker.value!==selectedHall()){hallPicker.value=selectedHall();app.setHall(hallPicker.value)}})
 mount(selected())
 buttons.forEach((el,i)=>el.onclick=()=>app.view(views[i]))
 window.addEventListener('hashchange',()=>app.view(initialView()))

@@ -70,6 +70,26 @@ node tools/bake.mjs public/models/roadster.glb public/models/roadster.ao
 
 开发服务器运行时执行 `npm run test:vehicles` 检查切车、换色、机位、导入 GLB 和容器缩放。`npm run visual` 检查原车 19 个机位。`node materials.mjs` 更新两辆跑车的当前截图，[对比页](http://localhost:5173/screenshots/materials.html) 保留修改前的截图。
 
+## 切换展厅
+
+默认的 `studio` 不加载其他厅的资源。要使用新厅，请把仓库里的 `public/halls/` 复制到目标网站的静态目录。npm 包只包含渲染代码和适配器。可以用 `hallAssets` 指定以斜杠结尾的资源路径。
+
+```js
+const viewer = createShowroom(canvas, {vehicle, initialHall: 'alpine', hallAssets: '/halls/'})
+await viewer.ready
+await viewer.setHall('rotunda')
+```
+
+从模块导入 `halls` 可取得全部 ID。资源按需加载，切换时保留车型、颜色和日夜设置。加载失败默认抛出异常，传入 `onHallError(error, currentHall)` 可以保留当前厅并提示用户重试。开发服务器运行时执行 `npm run test:halls` 测试三辆车并生成各厅截图。
+
+| ID | 建筑参考 | 白天的 HDR 环境 |
+| --- | --- | --- |
+| alpine | [BMW Center](https://www.archdaily.com/1014173/bmw-center-atelier-fcjz) | [Alps Field](https://polyhaven.com/a/alps_field) |
+| rotunda | [NIO House Hefei](https://www.archdaily.com/1016724/nio-house-hefei-xinqiao-industrial-park-shl) | [Wooden Lounge](https://polyhaven.com/a/wooden_lounge) |
+| vector | [Bugatti Geneva](https://www.artemide.com/en/projects/19/geneva-international-motorshow-bugatti) | [Parking Garage](https://polyhaven.com/a/parking_garage) |
+
+白天用 1K HDR 照亮建筑，夜间切到棚灯。两种模式都会从车位采集展厅环境并预过滤，供车身和地面使用。山景厅窗外另用同地点 8K 宽的全景裁片。材质贴图来自 Poly Haven 的 [Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008)、[Oak Veneer 02](https://polyhaven.com/a/oak_veneer_02)、[Metal Plate 02](https://polyhaven.com/a/metal_plate_02) 和 [Smooth Concrete Floor](https://polyhaven.com/a/smooth_concrete_floor)。每组包含基础色、OpenGL 法线和遮蔽度、粗糙度、金属度合并贴图。
+
 ## 示例模型来源
 
 以下两款模型的随附许可文件或 glTF 元数据标注 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。展示时修改了车漆、灯光、玻璃和轮胎等材质，生成了单独的顶点遮蔽数据。原车模型的授权信息见仓库根目录 README。

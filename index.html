@@ -8,7 +8,13 @@
 <body>
 <canvas aria-label="Outlander 3D view. Drag to orbit and scroll to zoom."></canvas>
 <header>
-<div class="brand"><svg width="36" height="25" viewBox="0 0 36 25" fill="currentColor"><path d="M0 24 13 1H35L31 8H18L9 24ZM13 24 21 10H30L22 24Z"/></svg>FORMA<span>STUDIO</span><select id="model" aria-label="Vehicle"></select></div>
+<div class="brand"><svg width="36" height="25" viewBox="0 0 36 25" fill="currentColor"><path d="M0 24 13 1H35L31 8H18L9 24ZM13 24 21 10H30L22 24Z"/></svg>FORMA<span>STUDIO</span><select id="model" aria-label="Vehicle"></select>
+<select id="hall" aria-label="Exhibition hall" title="Exhibition hall">
+<option value="studio">Studio</option>
+<option value="alpine">Alpine Hall</option>
+<option value="rotunda">Oak Rotunda</option>
+<option value="vector">Light Tunnel</option>
+</select></div>
 <div class="tools">
 <button id="lab" aria-label="Shader controls" title="Shader controls" popovertarget="effects"><i data-lucide="sliders-horizontal"></i></button>
 <div popover id="effects">

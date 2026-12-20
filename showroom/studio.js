@@ -1,3 +1,5 @@
+import {hallFloor} from './hall-floor.js'
+import {architecture,halls} from './halls.js'
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 
@@ -137,6 +139,7 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
   scene.add(lines)
   const shader = {...Reflector.ReflectorShader,uniforms:{
     ...Reflector.ReflectorShader.uniforms,
+    hall:{value:0},
     carSize:{value:new T.Vector4(...footprint.slice(0,4))},
     rearAxle:{value:footprint[4]??footprint[3]},
     mirrorDepth:{value:null},inverseMirror:{value:new T.Matrix4()},
@@ -199,34 +202,107 @@ export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
   const floor=new Reflector(new T.PlaneGeometry(90,90),{
     textureWidth:1024,textureHeight:768,multisample:0,shader
   })
+  const original=floor.material
   const mirror=floor.getRenderTarget()
   mirror.depthTexture=new T.DepthTexture(mirror.width,mirror.height)
   mirror.texture.generateMipmaps=true
   mirror.texture.minFilter=T.LinearMipmapLinearFilter
-  floor.material.uniforms.mirrorDepth.value=mirror.depthTexture
+  original.uniforms.mirrorDepth.value=mirror.depthTexture
   const reflect=floor.onBeforeRender
   floor.onBeforeRender=function(renderer,scene,camera,...args){
-    if(this.material.uniforms.strength.value===0)return
+    if(original.uniforms.strength.value===0)return
     const width=Math.max(1,Math.floor(renderer.domElement.width*.5))
     const height=Math.max(1,Math.floor(renderer.domElement.height*.5))
     mirror.setSize(width,height)
     reflect.call(this,renderer,scene,camera,...args)
-    this.material.uniforms.inverseMirror.value.copy(this.getReflectionCamera(camera).projectionMatrix).invert()
+    original.uniforms.inverseMirror.value.copy(this.getReflectionCamera(camera).projectionMatrix).invert()
   }
   floor.rotation.x=-Math.PI/2
   floor.position.y=-.004
   scene.add(floor)
+  let hall,space='studio',map,bakedNight
+  function clearRoom(){
+    if(hall){
+      scene.remove(hall.room)
+      hall.dispose()
+      floor.material.dispose()
+      floor.material=original
+      map?.dispose()
+      hall=map=null
+    }
+  }
+  function bakeRoom(night){
+    if(map && bakedNight===night)return
+    const env=new T.Scene(),group=hall.room
+    env.background=new T.Color(night ? .015:.15,night ? .02:.16,night ? .045:.17)
+    // Illuminate the enclosure first, then capture its bounce and fixtures for the car.
+    env.environment=night?evening.texture:hall.light
+    if(space==='alpine'&&!night)env.environmentRotation.y=-.354*2*Math.PI
+    env.environmentIntensity=night ? .82 : ({alpine:1.25,rotunda:1.75,vector:.54})[space]
+    env.add(group)
+    group.position.y=-1
+    hall.probe.value=1
+    // A neutral plinth closes the bottom hemisphere of the light probe.
+    const ground=new T.Mesh(new T.PlaneGeometry(60,60),new T.MeshBasicMaterial({
+      color:night?0x191b25:space==='vector'?0x252834:0x808080
+    }))
+    ground.rotation.x=-Math.PI/2
+    ground.position.y=-1
+    env.add(ground)
+    const pm=new T.PMREMGenerator(renderer)
+    try{
+      map?.dispose()
+      map=pm.fromScene(env,0,.05,45,{size:256})
+      bakedNight=night
+    }finally{
+      pm.dispose()
+      ground.geometry.dispose()
+      ground.material.dispose()
+      hall.probe.value=0
+      group.position.y=0
+      scene.add(group)
+    }
+  }
   function update(night,boxes,mirror){
-    lines.visible=night && boxes
+    lines.visible=!hall && night && boxes
+    wall.visible=!hall
     scene.environment=(boxes?(night?evening:lights):flat).texture
-    floor.material.uniforms.dark.value=Number(night)
-    floor.material.uniforms.strength.value=Number(mirror)
-    floor.material.uniforms.horizon.value.setRGB(...(night?[.034,.06,.135]:[.36,.396,.45]))
+    original.uniforms.dark.value=Number(night)
+    original.uniforms.strength.value=Number(mirror)
+    original.uniforms.horizon.value.setRGB(...(night?[.034,.06,.135]:[.36,.396,.45]))
     wall.material.uniforms.night.value=Number(night)
-    floor.material.uniforms.color.value.setRGB(...(night?[.055,.059,.065]:[.024,.0245,.026]))
+    original.uniforms.color.value.setRGB(...(night?[.055,.059,.065]:[.024,.0245,.026]))
     scene.environmentIntensity=night ? 2.27 : 1
+    if(hall){
+      hall.night.value=Number(night)
+      if(boxes){
+        bakeRoom(night)
+        scene.environment=map.texture
+        scene.environmentIntensity=({alpine:.93,rotunda:.94,vector:1.68})[space]*(night?1.78:1)
+      }
+    }
+  }
+  update.setHall=(id,maps)=>{
+    if(space===id)return
+    const next=id==='studio'?null:architecture(id,maps)
+    clearRoom()
+    hall=next
+    space=id
+    // The thin Alpine mullions and light strips can cover less than a pixel
+    // in the half-size mirror. Resolve their coverage before generating mips.
+    const samples=id==='alpine'?4:0
+    if(mirror.samples!==samples){
+      mirror.dispose()
+      mirror.samples=samples
+    }
+    original.uniforms.hall.value=halls.indexOf(id)
+    if(hall){
+      floor.material=hallFloor(maps.floor,original.uniforms)
+      scene.add(hall.room)
+    }
   }
   update.dispose=()=>{
+    clearRoom()
     for(const target of [lights,evening,flat,mirror])target.dispose()
     scene.environment=null
   }

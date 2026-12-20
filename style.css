@@ -30,6 +30,7 @@ nav button{background:none;border:0;padding:0 clamp(12px,1.25vw,21px);height:38p
 nav button[aria-pressed=true]{background:#fff}
 #doors{padding:0 21px;height:48px}
 #loading{position:fixed;top:50%;width:100%;text-align:center;pointer-events:none}
+.hall-error{position:fixed;top:36%;left:50%;transform:translateX(-50%);background:#191b20;color:white;padding:12px 18px;border-radius:12px;pointer-events:none}
 @media(max-width:1000px){
 footer{bottom:4vh;flex-wrap:wrap;row-gap:28px}
 nav{position:static;transform:none;order:3;margin:auto}
@@ -65,9 +66,28 @@ nav button{padding:0 10px}#doors{margin:0}#doors span,.brand span{display:none}
 @media(min-width:711px) and (max-width:1000px) and (min-height:551px){nav{margin:0 auto;flex-basis:100%;justify-content:center}footer{flex-wrap:wrap}#doors{margin-left:0}}
 
 [hidden]{display:none!important}
-#model{pointer-events:auto;cursor:pointer;max-width:32vw;color:white;background:#191b20;border:1px solid #ffffff38;border-radius:22px;padding:9px 12px;font:500 13px Arial;letter-spacing:0}
+#model,#hall{pointer-events:auto;cursor:pointer;max-width:32vw;color:white;background:#191b20;border:1px solid #ffffff38;border-radius:22px;padding:9px 12px;font:500 13px Arial;letter-spacing:0}
 #model:focus-visible{outline:2px solid var(--accent)}
 #credit{font:12px Arial;opacity:.82}
 #credit a{pointer-events:auto;color:inherit;text-underline-offset:3px}
 @media(max-width:850px){.brand{font-size:0;letter-spacing:0}.brand span{display:none}#model{font-size:12px;padding:8px}}
 @media(max-width:420px){.brand svg{display:none}#model{max-width:41vw}}
+
+@media(max-width:710px){
+  #hall{position:absolute;right:0;top:calc(100% + 12px);padding:7px 10px;max-width:42vw;font-size:12px}
+}
+@media(max-width:920px) and (min-width:711px){.brand span{display:none}#model,#hall{max-width:22vw}}
+
+.gallery header::before,.gallery footer::before{content:"";position:fixed;pointer-events:none;z-index:-1;inset:0 0 auto;height:42vh;background:linear-gradient(#090c11ba,transparent),radial-gradient(ellipse at 0 28%,#0305098c,transparent 65%)}
+.gallery footer::before{inset:auto 0 0;height:24vh;background:linear-gradient(transparent,#06080e99)}
+.gallery .title{top:clamp(86px,14vh,170px)}
+.gallery #credit{opacity:1;text-shadow:0 1px 5px #000}
+.gallery h1{font-size:clamp(26px,3vw,56px)}
+.gallery .tools button{background:#16191edd}
+@media(max-width:710px){.gallery .title{top:16vh}.gallery header::before{background:linear-gradient(#070a10ca,#080a11a8 52%,transparent)}}
+@media(max-height:550px) and (orientation:landscape){.gallery .title{top:76px}.gallery #credit{font-size:10px}}
+
+.gallery.alpine header::before{background:radial-gradient(ellipse 430px 185px at 0 24%,#060b13a6,transparent)}
+.gallery.alpine .title,.gallery.alpine .brand{text-shadow:0 1px 5px #000}
+
+.gallery .tools button[aria-pressed=true]{background:var(--accent);color:#141618}

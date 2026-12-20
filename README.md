@@ -25,7 +25,7 @@ Use **Detail** to inspect the lamps or **Roof** to look straight down. The slide
 
 ### Chiron render gallery
 
-Open the [interactive Chiron](https://jeantimex.github.io/showroom/?car=bugatti&hall=alpine) or [set up the local model](#run-the-chiron-locally). Underground Garage is available locally with separate assets. These stills show [vasu30122009's model and scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) with adapted materials, lighting and baked occlusion. See [asset terms](ASSETS.md).
+Open the [interactive Chiron](https://jeantimex.github.io/showroom/?car=bugatti&hall=alpine) or [set up the local model](#run-the-chiron-locally). Compare the same car in [Underground Garage](https://jeantimex.github.io/showroom/?car=bugatti&hall=garage) or [export the garage locally](#run-underground-garage-locally). These stills show [vasu30122009's model and scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) with adapted materials, lighting and baked occlusion. See [asset terms](ASSETS.md).
 
 ![Chiron under the skylights in Alpine Hall](docs/chiron-alpine.jpg)
 ![Chiron under fluorescent tubes in the Underground Garage](docs/chiron-garage.jpg)
@@ -70,15 +70,31 @@ npm run dev:local
 
 On macOS or Linux, use the same Blender arguments with absolute paths. Activate a Python virtual environment with numpy and embreex installed and run the same Node bake command. The baker uses python on PATH unless PYTHON is set.
 
-Open the Vite URL with `?car=bugatti&hall=alpine`. If you already have a matching export, place **bugatti.glb** and **bugatti.ao** in **local-assets/models/** and run `npm run dev:local`. Restart Vite after adding files. Keep the development server private. To enable the optional garage, export its three files to **local-assets/halls/** with [the garage exporter](tools/export-garage.py). The car works without the garage.
+Open the Vite URL with `?car=bugatti&hall=alpine`. If you already have a matching export, place **bugatti.glb** and **bugatti.ao** in **local-assets/models/** and run `npm run dev:local`. Restart Vite after adding files. Keep the development server private. The car also works without the garage.
+
+### Run Underground Garage locally
+
+Use the same [CGTrader download](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) and Blender 5.2 installation as in the Chiron instructions above. Stop Vite before exporting. The [garage exporter](tools/export-garage.py) hides the original car, bakes wall and floor lighting in Cycles and exports the architecture in metres. The viewer renders the selected car and reflections separately.
+
+```powershell
+$scene = Join-Path $HOME 'Downloads/uploads_files_4478463_Underground+Garage+Scene.blend'
+$blender = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
+$halls = Join-Path $PWD 'local-assets/halls'
+New-Item -ItemType Directory -Force -Path $halls | Out-Null
+& $blender -b --factory-startup --disable-autoexec $scene --python-exit-code 1 -P tools/export-garage.py -- $halls
+if ($LASTEXITCODE) { throw 'Garage export failed' }
+npm run dev:local
+```
+
+The local demo requires the Chiron files from the previous section. The **Underground** option appears when **garage.glb**, **garage-floor.jpg** and **garage-wall.jpg** are all present in **local-assets/halls/** at startup. Open `?car=bugatti&hall=garage` and toggle night lighting to compare the fluorescent reflections.
 
 ### GitHub Pages deployment
 
-The [Pages workflow](.github/workflows/pages.yml) builds the standard three-car demo for forks. The upstream site has permission to host the Chiron. Its build retrieves only the GLB and AO from a pinned historical revision, checks [both SHA-256 digests](.github/chiron.sha256) and runs `npm run build:pages:chiron`. The interactive demo defaults to Chiron in Alpine Hall. The garage stays out of both builds.
+The [Pages workflow](.github/workflows/pages.yml) builds the standard three-car demo for forks. The upstream site has permission to host the Chiron and Underground Garage. Its build retrieves the car GLB, baked occlusion, garage GLB and both surface maps from a pinned historical revision, checks [all five SHA-256 digests](.github/licensed-assets.sha256) and runs `npm run build:pages:licensed`. It defaults to Chiron in Alpine Hall and offers four halls. The build fails if any required asset is missing.
 
 This does not erase earlier Git history. Before rewriting that revision, move the approved files to durable asset storage and update the workflow download URLs. Update the hashes together when replacing the export. If a file fails verification, deployment stops.
 
-Pages serves the model as a publicly downloadable file. Git ignore rules only keep it out of new source commits. Other deployments need their own rights for distribution. Use `npm run build:pages` to omit the Chiron even if the local files exist.
+Pages serves these files publicly. Git ignore rules keep them out of new source commits. Other deployments need their own rights for distribution. Use `npm run build:pages` to omit both optional assets even if their files exist. The `npm run build:pages:chiron` variant includes only the optional car.
 
 ## How the renderer works
 
@@ -94,7 +110,7 @@ The lighting pipeline has three stages.
 2. **Capture the room from the car.** [The room probe](showroom/lighting/probe.js) temporarily offsets the architecture so the capture point sits one metre above the floor. It includes a simplified ground surface with reduced bounce under the car. Three.js prefilters this capture with PMREM, which lets rough materials sample a blurrier version of the same surroundings.
 3. **Reuse the capture.** [The lighting controller](showroom/lighting/lighting.js) rebuilds the probe when the room or day/night state changes. Orbiting and changing paint reuse it. Rebuilding on every frame would add work without moving the capture point.
 
-In the optional local garage, a ceiling tube is close enough that a reflection sampled from the centre of the car can look misplaced on the door. [The vehicle shader](showroom/vehicle/materials.js) intersects the reflected ray with approximate room bounds and samples from the probe toward that hit point. The correction fades as roughness increases. If you resize the garage, update those bounds too.
+In Underground Garage, a ceiling tube is close enough that a reflection sampled from the centre of the car can look misplaced on the door. [The vehicle shader](showroom/vehicle/materials.js) intersects the reflected ray with approximate room bounds and samples from the probe toward that hit point. The correction fades as roughness increases. If you resize the garage, update those bounds too.
 
 ### 2. Separate pigment, flakes and clearcoat
 

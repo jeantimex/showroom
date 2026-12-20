@@ -9,3 +9,6 @@ dist/
 /local-assets/
 /public/models/bugatti.glb
 /public/models/bugatti.ao
+/public/halls/garage.glb
+/public/halls/garage-floor.jpg
+/public/halls/garage-wall.jpg

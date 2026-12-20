@@ -8,17 +8,20 @@ const modelBytes = Object.fromEntries(
     statSync('public/models/' + file).size,
   ]),
 )
-// The optional car and garage are independent. Only the explicitly licensed
-// Pages build may copy the car, and the garage always stays local.
+// The standard build never copies optional assets. Keep the Chiron-only
+// build available for deployments without garage redistribution rights.
 const chironFiles = ['models/bugatti.glb', 'models/bugatti.ao']
 const garageFiles = ['halls/garage.glb', 'halls/garage-floor.jpg', 'halls/garage-wall.jpg']
 const present = (path) => existsSync('local-assets/' + path)
 
 export default defineConfig(({ command, isPreview, mode }) => {
   const local = mode === 'private-demo' && command === 'serve' && !isPreview
-  const publish = mode === 'chiron-pages' && command === 'build'
+  const fullDemo = mode === 'licensed-pages' && command === 'build'
+  const publish = fullDemo || (mode === 'chiron-pages' && command === 'build')
   const chiron = (local || publish) && chironFiles.every(present)
-  const garage = local && garageFiles.every(present)
+  const garage = (local || fullDemo) && garageFiles.every(present)
+  if (fullDemo && !garage)
+    throw Error('Missing garage geometry or textures. See README.md for local setup.')
   if ((publish || local) && !chiron)
     throw Error('Missing Chiron GLB or AO. See README.md for local setup.')
   const optional = [...chironFiles, ...(garage ? garageFiles : [])]
@@ -38,6 +41,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
         chiron ? 'Bugatti, Lamborghini and Tesla' : 'Lamborghini and Tesla',
       ),
       'import.meta.env.HAS_CHIRON': JSON.stringify(chiron),
+      'import.meta.env.HALL_COUNT': JSON.stringify(garage ? 'four' : 'three'),
       'import.meta.env.HAS_GARAGE': JSON.stringify(garage),
       'import.meta.env.MODEL_BYTES': JSON.stringify(
         chiron
@@ -69,7 +73,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
               this.error('Move restricted asset outside public/: ' + file)
           }
           if (publish)
-            for (const fileName of chironFiles) {
+            for (const fileName of optional) {
               this.emitFile({
                 type: 'asset',
                 fileName,

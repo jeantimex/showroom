@@ -44,7 +44,10 @@ createIcons({
 const initialView = () => (location.hash === '#roof' ? 'roof' : 'overview')
 let app
 const hallPicker = $('#hall')
-if (import.meta.env.HAS_GARAGE) hallPicker.add(new Option('Underground', 'garage'))
+if (import.meta.env.HAS_GARAGE) {
+  hallPicker.add(new Option('Underground', 'garage'))
+  $('#garage-credit').hidden = false
+}
 const availableHalls = halls.filter((id) => id !== 'garage' || import.meta.env.HAS_GARAGE)
 // Resolve the hall independently so older links keep their selected vehicle.
 function selectedHall() {

@@ -41,10 +41,11 @@ try {
   await settle('alpine')
   assert.equal(await p.inputValue('#model'), 'aventador')
   const chiron = process.env.SHOWROOM_CHIRON === '1'
-  const local = process.env.SHOWROOM_GARAGE === '1'
+  const hasGarage = process.env.SHOWROOM_GARAGE === '1'
+  assert.equal(await p.locator('#garage-credit').evaluate((el) => !el.hidden), hasGarage)
   assert.deepEqual(
     await p.locator('#hall option').evaluateAll((options) => options.map((option) => option.value)),
-    ['alpine', 'rotunda', 'vector', ...(local ? ['garage'] : [])],
+    ['alpine', 'rotunda', 'vector', ...(hasGarage ? ['garage'] : [])],
   )
   // Low three-quarter cameras for comparison with the London and Geneva photos.
   for (const [car, position] of [
@@ -83,7 +84,7 @@ try {
       )
       await settle('rotunda')
       await capture('screenshots/bugatti-rotunda.png')
-      if (local) {
+      if (hasGarage) {
         await switchTo('garage')
         await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: false } }))
         await settle('garage')
@@ -237,7 +238,7 @@ try {
       await switchTo(hall)
       await capture()
     }
-    if (local) {
+    if (hasGarage) {
       await switchTo('garage')
       await capture()
     }

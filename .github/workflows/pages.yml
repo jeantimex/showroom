@@ -27,20 +27,20 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run test:catalog
-      # Only the upstream site has permission to host this export. A fork
-      # builds the standard demo without downloading either binary.
-      - name: Build licensed Chiron demo
+      # Only the upstream site has permission to host these exports. A fork
+      # builds the standard demo without downloading the licensed assets.
+      - name: Build licensed Chiron and Underground Garage demo
         if: github.repository == 'jeantimex/showroom'
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p local-assets/models
-          base="https://raw.githubusercontent.com/jeantimex/showroom/563581478d6f4a9756932679ef407544631d51d3/public/models"
-          for file in bugatti.glb bugatti.ao; do
-            curl --fail --silent --show-error --retry 3 "$base/$file" -o "local-assets/models/$file"
-          done
-          sha256sum --check .github/chiron.sha256
-          npm run build:pages:chiron
+          mkdir -p local-assets/models local-assets/halls
+          base="https://raw.githubusercontent.com/jeantimex/showroom/563581478d6f4a9756932679ef407544631d51d3/public"
+          while read -r digest path; do
+            curl --fail --silent --show-error --retry 3 "$base/${path#local-assets/}" -o "$path"
+          done < .github/licensed-assets.sha256
+          sha256sum --check .github/licensed-assets.sha256
+          npm run build:pages:licensed
       - name: Build standard demo
         if: github.repository != 'jeantimex/showroom'
         run: npm run build:pages

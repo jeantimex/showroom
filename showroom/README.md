@@ -32,6 +32,12 @@ viewer.setEffects({night: true})
 
 ## 车辆配置
 
+通用车漆会按视角混合金属颗粒反射和底漆，并随像素覆盖范围减弱清漆微纹理。跑车示例还启用了以下可选配置。
+
+- `hdrUrl` 指向 Radiance HDR 文件。白天将环境反射与柔光箱一起预计算，夜景仍使用独立灯组。示例采用 [Poly Haven 的 Studio Small 09](https://polyhaven.com/a/studio_small_09)，本地文件为 `public/models/studio_small_09_1k.hdr`。使用独立 npm 包时需自行提供该文件。
+- `windows` 是座舱玻璃材质名数组，使用带角度衰减的透射近似，独立于灯罩开关。
+- `bevel: true` 针对静态车漆网格，展开索引并在每个三角形的主硬边上过渡法线，范围约为 1.65 毫米。轮廓和碰撞几何保持不变。此选项增加加载时间和显存用量，跳过蒙皮、变形、实例和多材质网格。
+
 - 在仓库的 `vehicles/catalog.js` 添加条目即可出现在下拉菜单。每条记录包含 brand、model、trim、year 和 vehicle，可选 source。使用 `?car=aventador` 或 `?car=centenario` 直达对应车型。
 - 通用适配器使用 Y 轴向上、车头朝 +Z 的坐标系。yaw 以弧度计，车头朝 −Z 时填 Math.PI。它会根据包围盒等比例缩放到 length 米、居中并落地。导出前去掉展台和地板。wheels 可指定半轮距、前轴和后轴到车身中心的绝对距离，单位为米。
 - paint 和 glass 是材质名称数组。glass 用于可开关的灯罩。finishes 每项依次为名称、十六进制颜色、金属度、粗糙度。lights 用材质名称映射到颜色、日间和夜间自发光强度。tune(root) 可修正车型专用的贴图或材质。pose(id, aspect, open) 可返回自定义的 Three.js 向量 pos、target 和数值 minDistance。

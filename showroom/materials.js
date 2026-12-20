@@ -2,33 +2,79 @@ import * as T from 'three'
 
 export function metallicPaint(mat,height){
   mat.defines.SHOWROOM_PAINT=1
-  mat.clearcoatRoughness=.052
+  mat.clearcoatRoughness=.038
   mat.onBeforeCompile=s=>{
     s.uniforms.carHeight={value:height}
-    s.vertexShader='varying vec3 paintPoint;\n'+s.vertexShader.replace('#include <project_vertex>',`
+    s.vertexShader=`
+      varying vec3 paintPoint;
+      #ifdef PANEL_BEVEL
+        attribute vec4 panelEdge;
+        varying vec4 crease;
+      #endif
+    `+s.vertexShader.replace('#include <project_vertex>',`
+      #ifdef PANEL_BEVEL
+        crease=vec4(normalMatrix*panelEdge.xyz/max(length(normalMatrix*normal),.00001),panelEdge.w);
+      #endif
       paintPoint=(modelMatrix*vec4(transformed,1.)).xyz;
       #include <project_vertex>
     `)
-    s.fragmentShader='varying vec3 paintPoint;uniform float carHeight;\n'+s.fragmentShader
+    s.fragmentShader=`
+      varying vec3 paintPoint;
+      uniform float carHeight;
+      vec3 paintNoise(vec3 p){
+        p=fract(p*vec3(.1031,.1030,.0973));
+        p+=dot(p,p.yxz+33.33);
+        return fract((p.xxy+p.yxx)*p.zyx)-.5;
+      }
+      vec3 peelNoise(vec3 p){
+        vec3 i=floor(p),f=smoothstep(0.,1.,fract(p));
+        vec3 x=vec3(1,0,0),y=x.zxy,z=x.yzx;
+        return mix(
+          mix(mix(paintNoise(i),paintNoise(i+x),f.x),mix(paintNoise(i+y),paintNoise(i+x+y),f.x),f.y),
+          mix(mix(paintNoise(i+z),paintNoise(i+x+z),f.x),mix(paintNoise(i+y+z),paintNoise(i+x+y+z),f.x),f.y),f.z);
+      }
+      #ifdef PANEL_BEVEL
+        varying vec4 crease;
+      #endif
+    `+s.fragmentShader
       .replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
-        vec3 cell=floor(paintPoint*1400.);
-        vec3 grain=fract(sin(vec3(dot(cell,vec3(11.,72.,31.)),dot(cell,vec3(23.,43.,7.)),dot(cell,vec3(13.,5.,29.))))*4917.)-.5;
-        float fade=1.-smoothstep(.0004,.003,length(fwidth(paintPoint)));
-        normal=normalize(normal+grain*.065*fade);
+        vec3 bevel=vec3(0.);
+        #ifdef PANEL_BEVEL
+          bevel=crease.xyz*faceDirection*(1.-smoothstep(0.,.00165,crease.w));
+          normal=normalize(normal+bevel);
+        #endif
+        vec3 cell=floor(paintPoint*1850.);
+        vec3 grain=paintNoise(cell);
+        float sampleSize=length(fwidth(paintPoint));
+        float fade=1.-smoothstep(.00045,.003,sampleSize);
+        vec3 flakeNormal=normalize(normal+grain*.22*fade);
+        float grazing=1.-saturate(dot(normal,normalize(vViewPosition)));
+        float flakeWeight=.24*metalnessFactor*(1.-grazing*grazing);
+        // A longer path through tinted binder darkens the base at grazing angles.
+        diffuseColor.rgb*=mix(vec3(1.),pow(max(diffuseColor.rgb,vec3(.001)),vec3(.18)),grazing*grazing);
       `).replace('#include <clearcoat_normal_fragment_maps>',`
         #include <clearcoat_normal_fragment_maps>
         #ifdef USE_CLEARCOAT
-          clearcoatNormal=normalize(clearcoatNormal+.0016*sin(paintPoint.yzx*570.)*fade);
+          float peelFade=1.-smoothstep(.001,.011,sampleSize);
+          vec3 peel=peelNoise(paintPoint*385.);
+          clearcoatNormal=normalize(clearcoatNormal+bevel+.004*peel*peelFade);
         #endif
       `).replace('#include <lights_physical_fragment>',`
         #include <lights_physical_fragment>
         vec3 f0=material.specularColorBlended;
-        material.specularF90=.02+1.2*max(f0.r,max(f0.g,f0.b));
-        material.roughness+=.045*(1.-fade);
+        material.specularF90=.12+.78*max(f0.r,max(f0.g,f0.b));
+        material.roughness+=.025*(1.-fade);
+      `).replace('#include <lights_fragment_maps>',`
+        #include <lights_fragment_maps>
+        #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_PMREM)
+          // Average the flakes into a wider reflection lobe in distant views.
+          vec3 flakes=getIBLRadiance(geometryViewDir,flakeNormal,mix(.205,.095,fade));
+          radiance=mix(radiance,flakes,flakeWeight);
+        #endif
       `).replace('#include <aomap_fragment>',`
         #include <aomap_fragment>
-        float heightLight=mix(.43,1.,smoothstep(0.,.68,paintPoint.y/carHeight));
+        float heightLight=mix(.64,1.,smoothstep(0.,.58,paintPoint.y/carHeight));
         reflectedLight.indirectDiffuse*=heightLight;
         reflectedLight.indirectSpecular*=heightLight;
       `)

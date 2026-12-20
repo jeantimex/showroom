@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 
-export function studio(renderer, scene, footprint, lowProfile=false) {
+export function studio(renderer, scene, footprint, lowProfile=false,hdr=null) {
   // A separate reflection stage keeps the softboxes out of the camera shot.
   const stage = new T.Scene()
   stage.background = new T.Color(0.027,0.029,0.034)
@@ -19,7 +19,7 @@ export function studio(renderer, scene, footprint, lowProfile=false) {
         }`
     }))
     mesh.position.set(x,y,z)
-    if(y>4 && Math.abs(x)<1)mesh.rotation.x=Math.PI/2
+    if(y>4 && Math.abs(x)<1 && z>=0)mesh.rotation.x=Math.PI/2
     else if(Math.abs(x)===6.4 && z!==0)mesh.lookAt(.9*Math.sign(x),.3,.8*Math.sign(z))
     else if(Math.abs(x)===7.6)mesh.lookAt(0,y,0)
     else if(x===0)mesh.lookAt(0,y>.1?-.2:y,0)
@@ -40,6 +40,16 @@ export function studio(renderer, scene, footprint, lowProfile=false) {
     panel(0,.7,10*s,7.5,lowProfile ? .94 : 1.7,s>0?3.2:2.56,undefined,.35)
     for(const z of [-7.1,7.1])panel(6.4*s,4,z,6.4,3.8,3.2,undefined,.035,.08,.2)
   }
+  if(hdr){
+    panel(0,2.6,-6,7.5,.58,5.8,undefined,.3,.15,.4)
+    panel(0,5.4,-6,8.6,2.6,5.1,[1,.97,.92],.32,.16,.7)
+    // Black flags break up the side strip. A small kicker catches the shoulder.
+    for(const s of [-1,1]){
+      panel(5*s,1.85,-2.4,.42,2.5,0)
+      panel(5*s,1.85,-3.1,.14,2.5,0)
+      panel(4*s,2.9,1.2,6.2,.28,5.2,undefined,.24,.12,.5)
+    }
+  }
   const dayCards=stage.children.length
   const blue=[.8,.89,1]
   panel(0,4.2,.3,.42,13,4.1,blue,.14)
@@ -51,14 +61,18 @@ export function studio(renderer, scene, footprint, lowProfile=false) {
   const levels=stage.children.map(m=>m.material.uniforms.radiance.value.clone())
   function illuminate(dark){
     stage.children.forEach((m,i)=>m.material.uniforms.radiance.value.copy(levels[i])
-      .multiplyScalar(i<dayCards?(dark ? .043 : 1):Number(dark)))
+      .multiplyScalar(i<dayCards?(dark ? .043 : hdr ? .62 : 1):Number(dark)))
   }
   // Reflect the cyclorama and the floor as seen from the probe at y=1.
   const enclosure=new T.Mesh(new T.SphereGeometry(40,48,24),new T.ShaderMaterial({
-    side:T.BackSide,uniforms:{night:{value:0}},
+    side:T.BackSide,uniforms:{night:{value:0},panorama:{value:hdr}},
+    defines:hdr?{STUDIO_HDR:1}:{},
     vertexShader:`varying vec3 dir;
       void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec3 dir;uniform float night;
+      #ifdef STUDIO_HDR
+        uniform sampler2D panorama;
+      #endif
       void main(){
         vec3 r=normalize(dir);
         float elevation=r.y/max(length(r.xz),.0001);
@@ -70,7 +84,15 @@ export function studio(renderer, scene, footprint, lowProfile=false) {
         float falloff=pow(1.+dot(p*vec2(1.,.6),p*vec2(1.,.6))/36.,-1.3);
         float strip=(1.-smoothstep(5.5,9.5,p.y))/(1.+pow(abs(p.x-2.9)/1.15,2.));
         vec3 ground=vec3(.024,.0245,.026)*mix(1.84*falloff+.135,.12*falloff+.02+1.34*strip,night);
-        gl_FragColor=vec4(height<0.?ground:wall,1.);
+        vec3 env=height<0.?ground:wall;
+        #ifdef STUDIO_HDR
+          // Keep the dark floor and the night rig. Only bake the panorama into the day probe.
+          vec2 uv=vec2(fract(atan(r.z,r.x)*.15915494+.56),asin(clamp(r.y,-1.,1.))*.31830989+.5);
+          vec3 light=texture2D(panorama,uv).rgb;
+          light*=.85/(1.+dot(light,vec3(.2126,.7152,.0722))*.075);
+          env+=light*smoothstep(-.2,.22,r.y)*(1.-night);
+        #endif
+        gl_FragColor=vec4(env,1.);
       }`
   }))
   illuminate(false)
@@ -156,7 +178,19 @@ export function studio(renderer, scene, footprint, lowProfile=false) {
       float pools=exp(-pow(max(p.y-4.5,0.)*.52,2.)-pow(abs(p.x-.8),2.)) * smoothstep(2.2,4.,world.z);
       float illumination=mix(1.84*bank+.135,.12*bank+.02+1.34*strip+3.1*pools,dark);
       vec3 base=color*illumination*(1.-fresnel);
-      vec3 floorLight=base*shadow+reflection*fresnel*strength${lowProfile?'*.73':''};
+      ${hdr?`
+      // Smooth the rough reflection across mip texels, with the sharpest contact at the tires.
+      vec2 blur=exp2(level)*vec2(.46,.74)/vec2(textureSize(tDiffuse,0));
+      vec3 filtered=vec3(0.);
+      for(int i=0;i<4;i++){
+        vec2 signUV=vec2(i<2?-1.:1.,i%2==0?-1.:1.);
+        filtered+=min(vec3(5.),textureLod(tDiffuse,st+signUV*blur,level).rgb);
+      }
+      reflection=mix(reflection,.25*filtered,.6)*smoothstep(.02,.8,shadow);
+      float grain=fract(sin(dot(floor(world.xz*630.),vec2(17.14,9.57)))*4321.);
+      base*=1.+.065*(grain-.5);
+      `:''}
+      vec3 floorLight=base*shadow+reflection*fresnel*strength${lowProfile?'*.47':''};
       vec3 edge=vec3(.006,.0065,.008)*mix(1.,.55,dark)+horizon*(.62+.38*dot(normalize(world.xz+1e-5),vec2(.7833,.6216)));
       gl_FragColor=vec4(mix(floorLight,edge,smoothstep(13.,40.,length(p))),1.);
       #include <tonemapping_fragment>

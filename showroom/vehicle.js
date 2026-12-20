@@ -1,13 +1,14 @@
+import {bevelPanels} from './bevel.js'
 import {studioReflections,applyBake,metallicPaint} from './materials.js'
 import * as T from 'three'
 import {glazing} from './glazing.js'
 
 // Standard vehicle space is Y-up, nose towards +Z, centred on the floor.
-export function vehicle({url,create,yaw=0,length=4.7,paint=[],glass=[],finishes=[],wheels,pose,lights={},tune,aoUrl}){
+export function vehicle({url,create,yaw=0,length=4.7,paint=[],glass=[],windows:windowNames=[],finishes=[],wheels,pose,lights={},tune,aoUrl,hdrUrl,bevel=false}){
   if(!url && !create)throw Error('Provide a vehicle URL or create() factory')
   if(!Number.isFinite(length)||length<=0)throw Error('Expected a positive display length')
   return {
-    url,create,pose,finishes,aoUrl,
+    url,create,pose,finishes,aoUrl,hdrUrl,
     prepare(root,bake){
       const bounds=new T.Box3().setFromObject(root,true)
       const center=bounds.getCenter(new T.Vector3())
@@ -17,8 +18,13 @@ export function vehicle({url,create,yaw=0,length=4.7,paint=[],glass=[],finishes=
       root.scale.setScalar(scale)
       root.position.set(-center.x,-bounds.min.y,-center.z).multiplyScalar(scale)
       size.multiplyScalar(scale)
-      const paints=new Map(),windows=new Map(),lamps=new Set()
+      const paints=new Map(),cabin=new Map(),windows=new Map(),lamps=new Set()
       function replace(mat){
+        if(windowNames.includes(mat.name)){
+          // Cabin glazing stays visible when the lamp cover control is off.
+          if(!cabin.has(mat))cabin.set(mat,glazing(.65,1.52,.9,true))
+          return cabin.get(mat)
+        }
         if(glass.includes(mat.name)){
           if(!windows.has(mat))windows.set(mat,glazing(.86))
           return windows.get(mat)
@@ -43,6 +49,7 @@ export function vehicle({url,create,yaw=0,length=4.7,paint=[],glass=[],finishes=
       const strength={value:1}
       for(const paint of paints.values())metallicPaint(paint,size.y)
       if(bake)applyBake(root,bake,strength)
+      if(bevel)bevelPanels(root,new Set(paints.values()))
       studioReflections(root)
       return {
         optics(night,lenses,emit){

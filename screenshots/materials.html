@@ -19,24 +19,28 @@ b{position:absolute;top:4%;left:3%;pointer-events:none}b+b{left:auto;right:3%}a{
 <nav>
 <button value="aventador">Aventador SVJ</button><button value="centenario">Centenario Roadster</button>
 <button value="overview">全景</button><button value="detail">前灯特写</button><button value="rear">车尾</button>
+<button value="previous">对比上一版</button><button value="stock">对比初版</button>
 </nav>
 <figure>
 <img id="current" alt="优化后"><img id="stock" alt="优化前"><i></i><b>优化前</b><b>优化后</b>
 <input type="range" aria-label="对比位置">
 </figure>
-<p>向左拖动查看新版。两侧相机相同，右侧调整了车漆颜色和反射、灯光、地面倒影，并加入了烘焙遮蔽。</p>
+<p>向左拖动查看新版。两侧机位相同，右侧使用摄影棚 HDRI、分层车漆、面板边缘法线过渡和新版车窗材质。两版底漆颜色也有调整。</p>
 <script>
 const cars=['aventador','centenario']
-let car=location.hash==='#centenario'?'centenario':'aventador',view='overview'
+let car=location.hash==='#centenario'?'centenario':'aventador',view='overview',baseline='previous'
 const $=s=>document.querySelector(s)
 function show(){
   $('a').href='../?car='+car
-  for(const key of ['stock','current'])$('#'+key).src=car+'-'+view+'-'+key+'.png'
-  document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',[car,view].includes(b.value)))
+  $('#stock').src=car+'-'+view+'-'+baseline+'.png'
+  $('#current').src=car+'-'+view+'-current.png'
+  $('b').textContent=baseline==='previous'?'上一版':'初版'
+  document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',[car,view,baseline].includes(b.value)))
   history.replaceState(null,'','#'+car)
 }
 for(const b of document.querySelectorAll('button'))b.onclick=()=>{
   if(cars.includes(b.value))car=b.value
+  else if(['previous','stock'].includes(b.value))baseline=b.value
   else view=b.value
   show()
 }

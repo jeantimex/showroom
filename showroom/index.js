@@ -1,3 +1,4 @@
+import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
@@ -166,7 +167,13 @@ export function createShowroom(canvas,{vehicle,initialView='overview',onProgress
     car=vehicle.prepare(root,bake)
     pose=vehicle.pose??car.pose
     render=pipeline(renderer)
-    lighting=studio(renderer,scene,vehicle.footprint??car.footprint,car.lowProfile)
+    const hdr=vehicle.hdrUrl?await new HDRLoader().loadAsync(vehicle.hdrUrl):null
+    try{
+      if(disposed)return false
+      lighting=studio(renderer,scene,vehicle.footprint??car.footprint,car.lowProfile,hdr)
+    }finally{
+      hdr?.dispose()
+    }
     setEffects({})
     if(finishes.length)setColor(finish)
     resize()

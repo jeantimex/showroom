@@ -11,6 +11,14 @@ export const floorAlbedo = {
   vector: new T.Color(0.036, 0.05, 0.078),
 }
 
+// Underground's floor image already contains direct illumination. Scale it
+// identically in the camera and room probe before applying their contact masks.
+export const garageFloorGain = `
+  float garageFloorGain(float radius,float night){
+    return mix(.8,.16,night)*(1.-.96*smoothstep(5.,11.,radius));
+  }
+`
+
 // Use the GGX material's normal, roughness and Fresnel response, substituting
 // the live reflected view for the distant specular environment on the floor.
 export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) {
@@ -72,6 +80,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
       uniform vec3 floorAlbedo;
       #ifdef GARAGE_FLOOR
         uniform sampler2D bakedFloor;
+        ${garageFloorGain}
       #endif
       #ifdef ALPINE_PIERS
         uniform sampler2D pierMask,castMask;
@@ -123,7 +132,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
         #ifdef GARAGE_FLOOR
           vec2 sheet=world.xz*vec2(1.,-1.)/16.484+.5;
           tile=texture2D(bakedFloor,1.-abs(mod(sheet,2.)-1.)).rgb;
-          shade=mix(1.24,.16,dark)*(1.-.96*smoothstep(5.,11.,radius));
+          shade=garageFloorGain(radius,dark);
         #elif defined(ALPINE_PIERS)
           // Project the skylight grid across pale stone slabs.
           float sun=roofLight(world,sunSlope);

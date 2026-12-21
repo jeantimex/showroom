@@ -1,7 +1,7 @@
 // Capture the room at vehicle height. Restore the visible room even if the GPU fails to create
 // the filtered environment.
 import * as T from 'three'
-import { floorAlbedo } from './hall-floor.js'
+import { floorAlbedo, garageFloorGain } from './hall-floor.js'
 export function captureRoom({ renderer, scene, hall, space, night, evening, footprint }) {
   const env = new T.Scene(),
     group = hall.room
@@ -36,7 +36,7 @@ export function captureRoom({ renderer, scene, hall, space, night, evening, foot
         varying vec2 floorPoint;
         uniform vec4 footprint;
         uniform vec3 floorBounce;
-        ${hall.floor ? 'uniform sampler2D garageFloor;' : ''}
+        ${hall.floor ? 'uniform sampler2D garageFloor;' + garageFloorGain : ''}
         void main(){
           vec2 outside=max(abs(floorPoint)-footprint.xy,0.);
           float visibility=.12+.88*smoothstep(0.,1.35,length(outside));
@@ -45,7 +45,7 @@ export function captureRoom({ renderer, scene, hall, space, night, evening, foot
             hall.floor
               ? `
             vec3 baked=texture2D(garageFloor,floorPoint/16.484+.5).rgb;
-            bounce=baked*${night ? '.16' : '1.24'}*(1.-.96*smoothstep(5.,11.,length(floorPoint)));
+            bounce=baked*garageFloorGain(length(floorPoint),${night ? '1.' : '0.'});
           `
               : ''
           }

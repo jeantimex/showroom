@@ -47,7 +47,10 @@ export function underground(maps) {
           float facing=abs(dot(normal,normalize(vViewPosition)));
           float core=smoothstep(.05,.95,facing);
           float tubeIntensity=mix(3.2,10.,core);
-          totalEmissiveRadiance*=mix(tubeIntensity,mix(32.,18.,night),probe);
+          // A cool daytime bank gives white paint separation from the warm
+          // floor. Use the same chromaticity in the camera and room capture.
+          vec3 phosphor=mix(vec3(.94,1.04,1.18),vec3(1.),night);
+          totalEmissiveRadiance*=phosphor*mix(tubeIntensity,mix(38.,18.,night),probe);
         `,
         )
       } else

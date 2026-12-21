@@ -49,24 +49,29 @@ try {
   await p.setViewportSize({ width: 960, height: 540 })
   await p.goto(base + '?capture=1&car=model-y&hall=rotunda')
   await settle('rotunda')
-  // Keep the broad key neutral on Pearl White without losing the warm room.
-  await p.evaluate(() =>
-    window.__app.applyShot({
-      state: { id: 'oak-daylight' },
-      camera: { position: [5.3, 1.48, 6.8], target: [0, 0.78, 0], fov: 26 },
-    }),
-  )
-  await settle('rotunda')
-  const oak = await capture('screenshots/oak-daylight.png')
-  function patch(x, y) {
+  // Use the same Pearl White panels for both indoor lighting checks.
+  async function daylight(hall) {
+    await p.evaluate(() =>
+      window.__app.applyShot({
+        state: { id: 'daylight' },
+        camera: { position: [5.3, 1.48, 6.8], target: [0, 0.78, 0], fov: 26 },
+      }),
+    )
+    await settle(hall)
+    return capture(
+      hall === 'rotunda' ? 'screenshots/oak-daylight.png' : 'screenshots/garage-daylight.png',
+    )
+  }
+  function patch(frame, x, y) {
     const rgb = [0, 0, 0]
     for (let j = y; j < y + 15; j++)
       for (let i = x; i < x + 20; i++)
-        for (let c = 0; c < 3; c++) rgb[c] += oak[4 * (960 * j + i) + c] / 300
+        for (let c = 0; c < 3; c++) rgb[c] += frame[4 * (960 * j + i) + c] / 300
     return rgb
   }
-  const hood = patch(277, 266)
-  const wall = patch(100, 105)
+  const oak = await daylight('rotunda')
+  const hood = patch(oak, 277, 266)
+  const wall = patch(oak, 100, 105)
   assert(Math.min(...hood) > 190 && Math.max(...hood) < 248, 'Oak hood exposure ' + hood)
   assert(Math.max(...hood) - Math.min(...hood) < 15, 'Oak hood color cast ' + hood)
   assert(wall[0] - wall[2] > 30, 'Missing warmth in Oak Rotunda ' + wall)
@@ -89,11 +94,17 @@ try {
   }
   const contrast = (doorLight(300) + doorLight(510)) / 2 - doorLight(410)
   assert(contrast > 15 && contrast < 48, 'Mirror shadow contrast ' + contrast)
-  await p.setViewportSize({ width: 1280, height: 720 })
-  // Looking up at several rows of tubes used to wash out even the dark
-  // columns and ceiling gaps far from any lamp.
   if (hasGarage) {
     await switchTo('garage')
+    const garage = await daylight('garage')
+    const paint = patch(garage, 277, 266)
+    const floor = patch(garage, 578, 413)
+    assert(paint[2] - paint[0] > 3 && paint[2] - paint[0] < 24, 'Garage hood tint ' + paint)
+    assert(floor[1] > 100 && paint[1] - floor[1] > 40, 'Garage floor balance ' + floor)
+
+    // Looking up at several rows of tubes used to wash out even the dark
+    // columns and ceiling gaps far from any lamp.
+    await p.setViewportSize({ width: 1280, height: 720 })
     await p.evaluate(() =>
       window.__app.applyShot({
         state: { id: 'garage-low' },

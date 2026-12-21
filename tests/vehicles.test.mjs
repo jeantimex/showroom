@@ -148,6 +148,25 @@ try {
         return rgb
       }
       const orange = await hood('Arancio Argos')
+      // Interrupt an in-flight repaint. A second click must begin at the
+      // displayed pigment, and the viewer must stay unsettled throughout.
+      assert(
+        await p.evaluate(async () => {
+          let paint
+          window.__app.scene.traverse(({ material }) => {
+            if (material?.defines?.SHOWROOM_PAINT) paint = material
+          })
+          const original = paint.color.clone()
+          document.querySelector('[title="Rosso Mars"]').click()
+          while (original.equals(paint.color) && !window.__app.settled)
+            await new Promise(requestAnimationFrame)
+          const current = paint.color.clone()
+          if (window.__app.settled || current.r <= 0.92 || original.equals(current)) return false
+          document.querySelector('[title="Arancio Argos"]').click()
+          return !window.__app.settled && current.equals(paint.color)
+        }),
+        'Paint jumped during a swatch change',
+      )
       const red = await hood('Rosso Mars')
       assert(orange[0] > 180 && orange[1] - orange[2] > 25, 'Pale or pink Argos ' + orange)
       assert(red[0] > 170 && red[0] - red[1] > 115 && orange[1] - red[1] > 24, 'Mars finish ' + red)

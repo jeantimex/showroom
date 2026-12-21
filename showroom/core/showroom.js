@@ -136,10 +136,14 @@ export function createShowroom(
     if (camera.aspect < 1 && rig.active === 'roof') view('roof')
     else notify()
   }
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  let repaint, paintStart
   function setColor(i) {
     if (!finishes[i]) throw RangeError('Unknown finish ' + i)
+    if (finish === i) return
     finish = i
-    car?.color?.(i)
+    repaint = car?.color?.(i, !reducedMotion.matches)
+    paintStart = performance.now()
     notify()
   }
   function setEffects(patch) {
@@ -172,6 +176,14 @@ export function createShowroom(
     const dt = Math.min(0.1, (now - last) / 1000)
     last = now
 
+    // Use the existing frame loop so mirrors and antialiasing see the same
+    // paint state. Resume static accumulation only after the final frame.
+    if (repaint) {
+      const progress = T.MathUtils.smoothstep(now - paintStart, 0, 650)
+      repaint(progress)
+      if (progress === 1) repaint = undefined
+      dirty = true
+    }
     // Stop drawing once the last static frame has accumulated all subpixel samples.
     if (!dirty && !rig.moving && t === Number(open) && sample === sampleCount) return
     rig.update(now, dt)
@@ -243,7 +255,11 @@ export function createShowroom(
     setHall(initialHall)
     while (!disposed && !hall) await pendingHall
     if (disposed) return false
-    if (finishes.length) setColor(finish)
+    if (finishes.length) {
+      repaint = undefined
+      car.color?.(finish)
+      notify()
+    }
     resize()
     observer.observe(canvas)
     frame = requestAnimationFrame(draw)
@@ -277,7 +293,7 @@ export function createShowroom(
       return frames
     },
     get settled() {
-      return !disposed && t === Number(open) && !dirty && sample === sampleCount
+      return !disposed && !repaint && t === Number(open) && !dirty && sample === sampleCount
     },
   }
 }

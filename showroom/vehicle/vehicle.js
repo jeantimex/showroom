@@ -135,18 +135,32 @@ export function vehicle({
           // front axle distance and optional rear axle distance from the centre.
           footprint: [size.x * 0.34, length * 0.37, ...(wheels ?? [size.x * 0.41, length * 0.29])],
           pose: defaultPose(size),
-          color(i) {
+          color(i, animate = false) {
             const [, hex, metal = 0.85, rough = 0.36, optics] = finishes[i]
-            coatLevel = optics?.coat ?? 1
-            for (const m of paints.values()) {
-              m.clearcoat = coatEnabled ? coatLevel : 0
-              m.color.set(hex)
-              m.metalness = metal
-              m.roughness = rough
-              // Reused materials must lose the pearl tint on the next swatch.
-              m.specularColor.set(optics?.specular ?? 0xffffff)
-              m.ior = optics?.ior ?? 1.5
+            // All body panels share a finish. Snapshot the visible values, even
+            // when a new swatch interrupts the previous transition.
+            const body = paints.values().next().value
+            const base = body.color.clone()
+            const tint = body.specularColor.clone()
+            const fromMetal = body.metalness
+            const fromRough = body.roughness
+            const fromIor = body.ior
+            const fromCoat = coatLevel
+            const pigment = new T.Color(hex)
+            const specular = new T.Color(optics?.specular ?? 0xffffff)
+            function apply(t) {
+              coatLevel = T.MathUtils.lerp(fromCoat, optics?.coat ?? 1, t)
+              for (const m of paints.values()) {
+                m.clearcoat = coatEnabled ? coatLevel : 0
+                m.color.lerpColors(base, pigment, t)
+                m.specularColor.lerpColors(tint, specular, t)
+                m.metalness = T.MathUtils.lerp(fromMetal, metal, t)
+                m.roughness = T.MathUtils.lerp(fromRough, rough, t)
+                m.ior = T.MathUtils.lerp(fromIor, optics?.ior ?? 1.5, t)
+              }
             }
+            if (animate) return apply
+            apply(1)
           },
           effects(coat, ao) {
             strength.value = Number(ao)

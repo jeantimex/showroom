@@ -28,7 +28,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## meshoptimizer decoder (distributed with Three.js)
+## meshoptimizer decoder and simplifier (distributed with Three.js)
 
 ```text
 The MIT License

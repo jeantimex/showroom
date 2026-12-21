@@ -9,6 +9,7 @@ import { pipeline } from '../render/pipeline.js'
 import { sampleCount } from '../render/resolve.js'
 import { halls, defaultHall } from '../halls/halls.js'
 import { createLighting } from '../lighting/lighting.js'
+import { reflectionDetail } from '../lighting/reflection-detail.js'
 import { resources } from './resources.js'
 
 // Even a memory hit can lead straight into synchronous GPU setup. Give the
@@ -36,6 +37,7 @@ export function createShowroom(
     initialHall = defaultHall,
     hallAssets = '/halls/',
     inertia = true,
+    fastReflections = false,
     onHallError,
     onProgress,
     onChange,
@@ -49,6 +51,7 @@ export function createShowroom(
     night: false,
     boxes: true,
     mirror: true,
+    fastReflections,
     lenses: true,
     refraction: true,
     emit: true,
@@ -162,6 +165,8 @@ export function createShowroom(
   function setEffects(patch) {
     Object.assign(effects, patch)
     const { night, boxes, mirror, lenses, emit, coat, ao } = effects
+    if (lighting && mirror && effects.fastReflections && !disposed)
+      reflection ??= reflectionDetail(root, lifetime.signal)
     lighting?.(night, boxes, mirror, emit)
     car?.optics?.(night, lenses, emit)
     car?.effects?.(coat, ao)
@@ -184,6 +189,7 @@ export function createShowroom(
     else dirty = true
   }
   const observer = new ResizeObserver(resize)
+  let reflection, preview
   function draw(now) {
     frame = requestAnimationFrame(draw)
     frames++
@@ -208,12 +214,15 @@ export function createShowroom(
       lighting.refreshShadow()
       dirty = true
     }
-    // A changed scene invalidates the entire sample history. Refresh both side
-    // mirrors at the centre sample and reuse them for the subpixel offsets.
-    if (dirty) sample = 0
+    // Consecutive changes include pointer drags, flights and auto-rotation.
+    // On the first quiet frame restart at full detail before accumulating.
+    const moving =
+      dirty && sample === 1 && effects.mirror && effects.fastReflections && reflection?.ready
+    if (dirty || preview) sample = 0
+    preview = moving ? reflection : undefined
     if (sample < sampleCount) {
       if (sample === 0 && mirrors) lighting.drawMirrors(mirrors, camera)
-      lighting.beginSample(sample)
+      lighting.beginSample(sample, preview)
       render(scene, camera, effects.ao, effects.night, sample++, effects.refraction, hall)
       dirty = false
     }
@@ -226,6 +235,7 @@ export function createShowroom(
     cancelAnimationFrame(frame)
     observer.disconnect()
     controls.dispose()
+    reflection?.dispose()
     mirrors?.dispose()
     if (!cache || !reusable) car?.dispose?.()
     lighting?.dispose()

@@ -12,6 +12,7 @@
     "visual": "node tests/vehicles.test.mjs --save-images && node tests/halls.test.mjs --save-images",
     "test:halls": "node tests/halls.test.mjs",
     "test:calibration": "node tests/calibration.test.mjs",
+    "test:reflection": "node tests/reflection.test.mjs",
     "test:vehicles": "node tests/vehicles.test.mjs",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",

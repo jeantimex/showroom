@@ -103,7 +103,13 @@ export function surface(type, maps, night, probe, id) {
         // three quarters of the HDR, including the zenith.
         vec2 uvHDR=vec2(atan(d.z,d.x)*.15915494+.146,
           min(.9999,asin(clamp(d.y,-1.,1.))*.31830989+.5235));
-        vec3 landscape=texture2D(sky,vec2(uvHDR.x,(uvHDR.y-.25)/.75)).rgb;
+        // atan jumps by a full turn at -X. Repeat wrapping fixes the sample
+        // position, but mip selection also needs the shortest UV gradients.
+        vec2 skyUV=vec2(uvHDR.x,(uvHDR.y-.25)/.75);
+        vec2 dx=dFdx(skyUV),dy=dFdy(skyUV);
+        dx.x-=round(dx.x);
+        dy.x-=round(dy.x);
+        vec3 landscape=textureGrad(sky,skyUV,dx,dy).rgb;
         if(probe>.5){
           vec3 hdr=min(texture2D(sourceHDR,uvHDR).rgb,vec3(48.));
           if(roof){

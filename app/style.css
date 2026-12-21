@@ -382,6 +382,13 @@ nav button[aria-pressed='true'] {
   height: 17px;
   cursor: pointer;
 }
+#effects label:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+#effects input:disabled {
+  cursor: default;
+}
 .hall-error {
   position: fixed;
   top: 50%;

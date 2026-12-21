@@ -60,12 +60,16 @@ export function setupMusic(button, audio, canvas) {
   async function play() {
     const id = ++request
     clearTimeout(pauseTimer)
-    listen(false)
+    // resume() can stay pending under autoplay restrictions. Keep a gesture
+    // handler until both the audio graph and the track have started.
+    listen(context.state !== 'running')
     const url = import.meta.env.BASE_URL + 'music/' + tracks[hall]
     if (audio.getAttribute('src') !== url) audio.src = url
     try {
       await Promise.all([context.resume(), audio.play()])
-      if (id === request) fade(0.35)
+      if (id !== request) return
+      listen(false)
+      fade(0.35)
     } catch (error) {
       if (id !== request) return
       if (error.name === 'NotAllowedError') return listen(true)
@@ -90,8 +94,6 @@ export function setupMusic(button, audio, canvas) {
     if (!current || hall === current) return
     hall = current
     button.disabled = false
-    if (!enabled) return
-    if (context.state === 'running' || navigator.userActivation?.isActive) play()
-    else listen(true)
+    if (enabled) play()
   }
 }

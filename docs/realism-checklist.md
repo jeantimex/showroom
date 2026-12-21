@@ -10,7 +10,7 @@ Work through one item at a time. After each change, compare matched renders, run
 
 ## Performance and surface detail
 
-- [ ] **4. Moving reflection cost.** Establish repeatable GPU timings and draw counts. Test a cheaper reflected vehicle during orbit. Check for sliding, popping and loss of detail when the camera stops. Keep full quality for settled frames.
+- [x] **4. Moving reflection cost.** Establish repeatable GPU timings and draw counts. Test a cheaper reflected vehicle during orbit. Check for sliding, popping and loss of detail when the camera stops. Keep full quality for settled frames.
 - [ ] **5. Local diffuse lighting.** Compare a small baked lighting grid against the current single probe in Underground. Look for a continuous gradient across doors and hood with no seams or double lighting. Retain the existing glossy reflections.
 - [ ] **6. Reusable paint finishes.** Separate flake density and clearcoat roughness by finish. Compare solid, pearl and metallic paint in all rooms, close up and in motion. Preserve livery masks and existing presets.
 - [ ] **7. Glass and cabin.** Check windscreen reflections, seat visibility, roof tint and overlapping panes in bright and dark rooms. Verify that the floor reflection stays consistent.
@@ -48,3 +48,22 @@ Run `npm run dev` and open `/tests/calibration.html` on that server. Select a ro
 In a second terminal, run `npm run test:calibration` with the development server on its default port. Add `-- --save-images` to save the frames under `screenshots/`. For a custom server, set `SHOWROOM_URL` to its root URL including the trailing slash and `SHOWROOM_GARAGE=1` if the local garage assets are available.
 
 The test checks display RGB on gray and white, reflection contrast on chrome, and both neon colors in the tunnel. It also compares the background behind Pearl White and Solid Black on the Model Y. The readings are regression baselines for this renderer. In the current night settings, the gray reference is brighter than daytime in Alpine and Light Tunnel. Review those separately before changing the night lighting.
+
+### 4. Moving floor reflections — approved
+
+Open `/?car=model-y&hall=vector` and compare **Shader controls → Fast floor reflections** off and on. Orbit slowly, check the reflection around the wheels and lower doors, then release the camera. Repeat in Underground. The option starts unchecked and is disabled when **Floor reflection** is off. It uses a worker to simplify static indexed vehicle meshes for the floor only. It preserves the original geometry for the main view and the full stationary accumulation. Embedders can opt in with `fastReflections: true` or change it at runtime with `viewer.setEffects({ fastReflections: true })`.
+
+Run `npm run test:reflection` against the dev server for paired measurements. In Chrome on an RTX 5090 at 1280 × 720, the Underground floor pass measured as follows over 90 paired poses. Triangle counts are for the first measured pose. Timing varies with GPU and load.
+
+| Car       | Full triangles | Trial triangles | Full median GPU ms | Trial median GPU ms |
+| --------- | -------------: | --------------: | -----------------: | ------------------: |
+| Model Y   |      1,001,694 |         436,472 |              0.088 |               0.061 |
+| SF-26     |        453,092 |         288,201 |              0.074 |               0.063 |
+| Aventador |      1,210,740 |         756,663 |              0.120 |               0.098 |
+
+The improvement is small on this GPU. Draw counts are unchanged. The trial costs a worker download, preparation time, and extra index buffers. Small differences in glossy floor reflections can appear during motion. Check on lower-power hardware before considering it as a default.
+
+### Additional checks — approved
+
+- [x] **Alpine panorama seam.** Orbit near a side view of the Model Y with the nose on the left. Inspect the trees and grass through the panes. A narrow vertical line used to appear as the panorama wrapped across the negative X direction.
+- [x] **Music on scene reveal.** Open a fresh hall and let the first frame appear. Listen for the fade-in. If autoplay is blocked, interact with the scene once. Mute, switch rooms and confirm that the music stays off. Capture mode should remain silent.

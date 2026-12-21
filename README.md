@@ -31,9 +31,11 @@ Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag t
 
 ![Aventador in Profile view with the music spectrum below the paint name and the music switch beside the headlights](docs/showroom-controls.jpg)
 
-Each hall has its own looping soundtrack. Music starts automatically when the browser permits it, or on your first interaction. Use **Hall music** beside the headlights to fade it out or back in. The bars under the paint name follow the music. Switching cars keeps the track playing.
+Each hall has its own looping soundtrack. Music fades in when the scene appears. If the browser blocks autoplay, click, tap or press a key to start playback. Use **Hall music** beside the headlights to fade it out or back in. The bars under the paint name follow the music. Switching cars keeps the track playing.
 
 Use **Detail** to inspect the lamps or **Roof** to look straight down. The sliders button opens the rendering controls. Toggle one effect at a time with the camera stationary to see what it contributes. Add `#roof` to a shared URL to open the top view.
+
+**Fast floor reflections** is off by default. Enable it under **Shader controls** to simplify the reflected car during motion. The main vehicle keeps its full detail, and the reflection returns to full detail when motion stops. The setting follows you across vehicles and rooms until you reload the page.
 
 Switching vehicles preserves the camera position, orbit target and zoom. Press a camera preset again to frame the new model to its own dimensions. The page keeps up to five prepared vehicles in memory, including the current car, or two on coarse-pointer devices and browsers reporting 4 GB of memory or less. Revisiting a cached car skips downloading and preparing its meshes. Reloading the page clears the cache.
 

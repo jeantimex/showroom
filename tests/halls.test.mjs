@@ -334,6 +334,25 @@ try {
     assert.equal(await p.getAttribute('#doors', 'aria-pressed'), 'false')
     assert.deepEqual(await doorPose(), closed, hall + ' moved a Model Y door')
   }
+  // Look along -X with the panorama wrap inside a pair of fragment columns.
+  // An unwrapped derivative selects the coarsest mip and paints a bright stripe.
+  await p.setViewportSize({ width: 960, height: 540 })
+  await switchTo('alpine')
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'panorama-seam' },
+      camera: { position: [7, 1.55, 2.65], target: [0, 1.28, 2.656], fov: 26 },
+    }),
+  )
+  await settle('alpine')
+  const pane = await capture('screenshots/alpine-panorama.png')
+  function forest(x) {
+    let sum = 0
+    for (let y = 94; y < 170; y++) sum += pane[4 * (960 * y + x) + 1]
+    return sum / 76
+  }
+  const seam = (forest(480) + forest(481) - forest(477) - forest(484)) / 2
+  assert(Math.abs(seam) < 15, 'Alpine panorama seam ' + seam)
   // Isolate the perimeter strip's reflection from the moving floor texture.
   await p.setViewportSize({ width: 1440, height: 900 })
   await p.goto(base + '?capture=1&car=model-y&hall=rotunda')

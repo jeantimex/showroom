@@ -19,6 +19,7 @@ export function floorReflector(scene, footprint) {
   mirror.texture.minFilter = T.LinearMipmapLinearFilter
   const reflect = floor.onBeforeRender
   let reuseMirror = false
+  let preview
   // Odd mip levels can drop alternating rows of narrow lamps. A power-of-two
   // mirror gives every source texel the same weight in the filtered result.
   function mirrorSize(n) {
@@ -30,7 +31,8 @@ export function floorReflector(scene, footprint) {
     const height = mirrorSize(renderer.domElement.height)
     mirror.setSize(width, height)
     this.getReflectionCamera(camera).layers.enable(CABIN_GLASS_LAYER)
-    reflect.call(this, renderer, scene, camera, ...args)
+    if (preview) preview.draw(() => reflect.call(this, renderer, scene, camera, ...args))
+    else reflect.call(this, renderer, scene, camera, ...args)
   }
   floor.rotation.x = -Math.PI / 2
   // The vehicle adapters place the tread on y=0. A small overlap avoids a
@@ -41,7 +43,8 @@ export function floorReflector(scene, footprint) {
     floor,
     original,
     mirror,
-    beginSample(index) {
+    beginSample(index, detail) {
+      preview = detail
       reuseMirror = index > 0
     },
   }

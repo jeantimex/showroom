@@ -25,10 +25,11 @@ export function beginLoading(mode, name) {
       value.textContent = fraction < 1 ? Math.floor(100 * fraction) + '%' : ''
       if (fraction >= 1) status.textContent = 'Preparing ' + name
     },
-    finish() {
+    finish(onReveal) {
       // The viewer schedules the first draw before resolving ready.
       requestAnimationFrame(() => {
         if (active !== ticket) return
+        onReveal?.()
         if (reduced.matches || window.__app) return overlay.remove()
         exit = overlay.animate([{ opacity: 1 }, { opacity: 0 }], {
           duration: mode === 'intro' ? 480 : 300,

@@ -60,6 +60,8 @@ const cache = createShowroomCache(
   compactMemory ? 2 : 5,
 )
 const syncMusic = setupMusic($('#music'), $('#soundtrack'), $('#spectrum'))
+const fastReflections = $('#fastReflections')
+fastReflections.checked = new URLSearchParams(location.search).get('reflection') === 'fast'
 const hallPicker = $('#hall')
 if (import.meta.env.HAS_GARAGE) {
   hallPicker.add(new Option('Underground', 'garage'))
@@ -78,7 +80,7 @@ async function changeHall() {
   try {
     await app.setHall(hallPicker.value)
   } finally {
-    transition?.finish()
+    transition?.finish(() => syncMusic(app.hall))
   }
 }
 hallPicker.onchange = () => {
@@ -104,6 +106,7 @@ function mount(id) {
     vehicle,
     initialView: initialView(),
     initialHall: hallPicker.value,
+    fastReflections: fastReflections.checked,
     onHallError(error, current) {
       // The renderer kept the previous room. Repair this history entry so Back
       // does not immediately retry the failed download.
@@ -117,7 +120,6 @@ function mount(id) {
     onProgress: loading.progress,
     onChange(state) {
       updateControls(app, state)
-      syncMusic(state.hall)
     },
   })
   showFinishes(app)
@@ -127,7 +129,7 @@ function mount(id) {
   app.ready
     .then((ok) => {
       if (!ok || app !== mounted) return
-      loading.finish()
+      loading.finish(() => syncMusic(mounted.hall))
       $('#doors').hidden = !app.hasDoors
     })
     .catch((error) => {
@@ -176,8 +178,10 @@ setupShortcuts({
 window.addEventListener('hashchange', () => app.view(initialView()))
 const toggle = (e) => e.currentTarget.getAttribute('aria-pressed') !== 'true'
 $('#emit').onclick = (e) => app.setEffects({ emit: toggle(e) })
-$('#effects').onchange = () =>
+$('#effects').onchange = () => {
+  fastReflections.disabled = !$('#mirror').checked
   app.setEffects(Object.fromEntries(controls.map((el) => [el.id, el.checked])))
+}
 $('#spin').onclick = (e) => app.setSpin(toggle(e))
 $('#doors').onclick = (e) => app.setDoors(toggle(e))
 $('#full').onclick = () =>

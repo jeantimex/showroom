@@ -1,0 +1,104 @@
+// Approximate the first surface hit by a reflection using the hall envelope.
+// Bounds in metres follow the dominant lights in each hall.
+import { ShaderChunk, Vector2, Vector3 } from 'three'
+
+// Trace the same sunlight ray to the roof on both the floor and body.
+// A wider penumbra at floor level accounts for the longer travel distance.
+export const skylight = `
+  float roofLight(vec3 point, vec2 slope){
+    float distanceToRoof=max(0.,4.73-point.y);
+    vec2 grid=abs(fract((point.xz+distanceToRoof*slope)/1.8+.5)-.5)*1.8;
+    float width=.055+.045*distanceToRoof;
+    vec2 clear=smoothstep(vec2(.018),vec2(width),grid);
+    return clear.x*clear.y;
+  }
+`
+
+const rooms = {
+  alpine: [
+    [-10.8, 0, -10.8],
+    [10.8, 4.57, 10.8],
+  ],
+  vector: [
+    [-7, 0, -15.85],
+    [7, 4.88, 15.85],
+  ],
+  garage: [
+    [-18.5, 0, -8.93],
+    [13.5, 3.02, 27],
+  ],
+  rotunda: [
+    [-10.72, 0, -10.72],
+    [10.72, 4.36, 10.72],
+  ],
+}
+
+// A single uniform set per car keeps glass, paint and trim aligned across
+// room switches. The flat lighting override bypasses projection entirely.
+export function roomProjection(root) {
+  const uniforms = root.userData.roomProjection ?? {
+    roomMin: { value: new Vector3() },
+    roomMax: { value: new Vector3() },
+    roomRadius: { value: 0 },
+    daylightSlope: { value: new Vector2() },
+  }
+  root.userData.roomProjection = uniforms
+  let last
+  return (id, sun) => {
+    if (id && sun) uniforms.daylightSlope.value.copy(sun)
+    else uniforms.daylightSlope.value.set(0, 0)
+    if (id === last) return
+    last = id
+    const bounds = rooms[id]
+    uniforms.roomMin.value.fromArray(bounds?.[0] ?? [0, 0, 0])
+    uniforms.roomMax.value.fromArray(bounds?.[1] ?? [0, 0, 0])
+    uniforms.roomRadius.value = id === 'rotunda' ? uniforms.roomMax.value.x : 0
+  }
+}
+
+const chunk = ShaderChunk.envmap_physical_pars_fragment.replace(
+  'envMapRotation * reflectVec',
+  'envMapRotation * roomRay(reflectVec,roughness)',
+)
+
+export function installProjection(shader, root) {
+  if (!root.userData.roomProjection) roomProjection(root)
+  Object.assign(shader.uniforms, root.userData.roomProjection)
+  shader.vertexShader =
+    'varying vec3 roomPoint;\n' +
+    shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `
+    roomPoint=(modelMatrix*vec4(transformed,1.)).xyz;
+    #include <project_vertex>
+   `,
+    )
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <envmap_physical_pars_fragment>',
+    `
+    varying vec3 roomPoint;
+    uniform vec3 roomMin,roomMax;
+    uniform float roomRadius;
+    uniform vec2 daylightSlope;
+    ${skylight}
+    vec3 roomRay(vec3 ray,float rough){
+      if(roomMax.y==0. || rough>=.6)return ray;
+      vec3 bounds=mix(roomMin,roomMax,step(vec3(0.),ray));
+      vec3 hit=abs(bounds-roomPoint)/max(abs(ray),vec3(.0001));
+      float wall=min(hit.x,hit.z);
+      if(roomRadius>0.){
+        // Positive root of the ray/cylinder intersection. The car is inside.
+        float a=dot(ray.xz,ray.xz);
+        float b=dot(roomPoint.xz,ray.xz);
+        float c=dot(roomPoint.xz,roomPoint.xz)-roomRadius*roomRadius;
+        wall=(sqrt(max(0.,b*b-a*c))-b)/max(a,.000001);
+        if(a<.000001)wall=hit.y;
+      }
+      // Look up the intersection from the one-metre capture height.
+      vec3 local=roomPoint+ray*min(hit.y,wall)-vec3(0.,1.,0.);
+      return normalize(mix(normalize(local),ray,smoothstep(.15,.6,rough)));
+    }
+    ${chunk}
+   `,
+  )
+}

@@ -150,7 +150,7 @@ try {
     }
   }
   // Follow the cyan reflection across the Model Y rear door. A facet in
-  // the original paint abruptly changed its slope near scanline 200.
+  // the original paint abruptly changed its slope. The projected tunnel rib now curves above the lower door crease.
   await p.setViewportSize({ width: 760, height: 430 })
   await p.goto(base + '?capture=1&car=model-y&hall=vector')
   await settle()
@@ -165,10 +165,10 @@ try {
   await settle()
   const panel = await pixels(p, 'screenshots/model-y-panel.png')
   const arc = []
-  for (let y = 184; y <= 220; y += 4) {
+  for (let y = 152; y <= 200; y += 4) {
     let sum = 0,
       moment = 0
-    for (let x = 442; x < 500; x++) {
+    for (let x = 365; x < 432; x++) {
       let cyan = 0
       for (let row = y - 1; row <= y + 1; row++) {
         const i = 4 * (row * panel.width + x)
@@ -339,7 +339,15 @@ try {
           if (brightness(x, y) > Math.max(brightness(x, y - 1), brightness(x, y + 1)) + 20) spikes++
         }
       assert(spikes < 3, 'Chiron window seal glints: ' + spikes)
-      assert(brightness(310, 185) > 100, 'Missing glass reflection')
+      // A projected strip moves with the viewing ray. Require a bright,
+      // continuous reflection across the window, away from the roof seal.
+      let strip = 0
+      for (let y = 145; y <= 195; y++) {
+        let pixels = 0
+        for (let x = 250; x < 380; x++) if (brightness(x, y) > 100) pixels++
+        strip = Math.max(strip, pixels)
+      }
+      assert(strip > 90, 'Missing glass reflection')
       console.log('Chiron seal brightness spikes', dy, spikes)
     }
   }

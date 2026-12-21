@@ -93,7 +93,7 @@ Use `npm run dev` for the garage alone. The stricter `npm run dev:local` command
 
 ### GitHub Pages deployment
 
-The [Pages workflow](.github/workflows/pages.yml) builds the standard five-car demo for forks. The upstream site has permission to host the Chiron and Underground Garage. Its build retrieves the car GLB, baked occlusion, garage GLB and both surface maps from a pinned historical revision, checks [all five SHA-256 digests](.github/licensed-assets.sha256) and runs `npm run build:pages:licensed`. It defaults to Chiron in Alpine Hall and offers four halls. The build fails if any required asset is missing.
+The [Pages workflow](.github/workflows/pages.yml) builds the standard four-car demo for forks. The upstream site has permission to host the Chiron and Underground Garage. Its build retrieves the car GLB, baked occlusion, garage GLB and both surface maps from a pinned historical revision, checks [all five SHA-256 digests](.github/licensed-assets.sha256) and runs `npm run build:pages:licensed`. It defaults to Chiron in Alpine Hall and offers four halls. The build fails if any required asset is missing.
 
 This does not erase earlier Git history. Before rewriting that revision, move the approved files to durable asset storage and update the workflow download URLs. Update the hashes together when replacing the export. If a file fails verification, deployment stops.
 
@@ -115,7 +115,9 @@ The lighting pipeline has three stages.
 
 In Alpine Hall the skylight supplies the key light. The side panes transmit less light into the probe so the doors and lower panels stay darker than the hood. This leaves the visible mountain panorama unchanged. Compare a light and dark paint from the same angle before changing a hall's intensity.
 
-In Underground Garage, a ceiling tube is close enough that a reflection sampled from the centre of the car can look misplaced on the door. [The vehicle shader](showroom/vehicle/materials.js) intersects the reflected ray with approximate room bounds and samples from the probe toward that hit point. The correction fades as roughness increases. If you resize the garage, update those bounds too.
+The [reflection shader](showroom/lighting/projection.js) traces a ray from each surface to an approximate room boundary, then samples that hit from the probe's capture point. Oak Rotunda uses a cylinder. The other rooms use boxes sized to their main lights. This gives different parts of the windshield and hood different views of the ceiling without recapturing the room. Rough materials fade back to the filtered environment. Keep these bounds in sync when resizing a hall.
+
+In Alpine Hall the floor and paint project the same roof grid along the sun direction. Its shadows soften with distance from the beams. The clearcoat reflects the roof directly from the room capture. Diffuse lighting stays fixed as you orbit.
 
 ### 2. Separate pigment, flakes and clearcoat
 

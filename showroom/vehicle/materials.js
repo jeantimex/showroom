@@ -1,5 +1,6 @@
 // Apply paint, baked occlusion and environment corrections to Three.js shader chunks. Recheck
 // insertion points when upgrading Three.js.
+import { installProjection } from '../lighting/projection.js'
 import { finishShader } from './finishes.js'
 import * as T from 'three'
 
@@ -70,16 +71,23 @@ export function metallicPaint(mat, height) {
           bevel=crease.xyz*faceDirection*(1.-smoothstep(0.,bevelWidth,crease.w))*resolved;
           normal=normalize(normal+bevel);
         #endif
-        vec3 cell=floor(paintPoint*1850.);
-        vec3 grain=paintNoise(cell);
+        // Keep flake orientations fixed to the body as the camera orbits.
+        // Grain and peel are sampled in metres, but the BRDF uses view space.
+        vec3 cell=floor(paintPoint*2400.);
+        vec3 grain=mat3(viewMatrix)*paintNoise(cell);
         #ifdef SMOOTH_PANEL
           grain*=.44;
         #endif
         float sampleSize=length(fwidth(paintPoint));
-        float fade=1.-smoothstep(.00045,.003,sampleSize);
+        float fade=1.-smoothstep(.0003,.00165,sampleSize);
         float grazing=1.-saturate(dot(normal,normalize(vViewPosition)));
         // A longer path through tinted binder darkens the base at grazing angles.
-        diffuseColor.rgb*=mix(vec3(1.),pow(max(diffuseColor.rgb,vec3(.001)),vec3(.18)),grazing*grazing);
+        #ifndef CARBON_WEAVE
+          float path=1.-sqrt(1.-.44*grazing*(2.-grazing));
+          vec3 pigment=max(diffuseColor.rgb,vec3(.002));
+          diffuseColor.rgb*=pow(pigment,vec3(path*(.38+.48*metalnessFactor)));
+          diffuseColor.rgb*=1.-.21*metalnessFactor*grazing;
+        #endif
       `,
         )
         .replace(
@@ -87,8 +95,8 @@ export function metallicPaint(mat, height) {
           `
         #include <clearcoat_normal_fragment_maps>
         #ifdef USE_CLEARCOAT
-          float peelFade=1.-smoothstep(.001,.011,sampleSize);
-          vec3 peel=peelNoise(paintPoint*385.);
+          float peelFade=1.-smoothstep(.001,.006,sampleSize);
+          vec3 peel=mat3(viewMatrix)*peelNoise(paintPoint*385.);
           #ifdef SMOOTH_PANEL
             peel*=.38;
           #endif
@@ -178,36 +186,7 @@ export function studioReflections(car) {
     mat.onBeforeCompile = function (s, renderer) {
       compile.call(this, s, renderer)
       finishShader(s, mat.defines)
-      if (mat.defines.GARAGE_PROBE) {
-        // Intersect the reflected ray with the lamp plane or enclosing walls
-        // before looking back from the probe at (0,1,0).
-        s.vertexShader =
-          'varying vec3 garagePoint;\n' +
-          s.vertexShader.replace(
-            '#include <project_vertex>',
-            `
-          garagePoint=(modelMatrix*vec4(transformed,1.)).xyz;
-          #include <project_vertex>
-        `,
-          )
-        const chunk = T.ShaderChunk.envmap_physical_pars_fragment.replace(
-          'envMapRotation * reflectVec',
-          `envMapRotation * garageRay(reflectVec,roughness)`,
-        )
-        s.fragmentShader = s.fragmentShader.replace(
-          '#include <envmap_physical_pars_fragment>',
-          `
-          varying vec3 garagePoint;
-          vec3 garageRay(vec3 ray,float rough){
-            vec3 bounds=mix(vec3(-18.5,0.,-8.93),vec3(13.5,3.02,27.),step(vec3(0.),ray));
-            vec3 hit=abs(bounds-garagePoint)/max(abs(ray),vec3(.0001));
-            vec3 local=garagePoint+ray*min(hit.x,min(hit.y,hit.z))-vec3(0.,1.,0.);
-            return mix(normalize(local),ray,smoothstep(.15,.6,rough));
-          }
-          ${chunk}
-        `,
-        )
-      }
+      installProjection(s, car)
       s.fragmentShader = s.fragmentShader.replace(
         '#include <lights_fragment_maps>',
         `
@@ -215,24 +194,37 @@ export function studioReflections(car) {
         #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_PMREM)
           #ifdef SHOWROOM_PAINT
             // Blend oriented flakes into the pigment's broader reflection.
-            // Both lobes see the same light flags, under an independent clear coat.
+            // Both lobes sample the same room beneath an independent clear coat.
             float facing=saturate(dot(geometryViewDir,normal));
-            vec3 flakeNormal=normalize(normal+grain*.16*fade);
-            float width=mix(.19,.115,fade);
-            vec3 flakes=getIBLRadiance(geometryViewDir,flakeNormal,width);
-            float weight=metalnessFactor*mix(.09,.34,smoothstep(.04,.72,facing));
-            radiance=mix(radiance,flakes,weight);
+            #ifndef CARBON_WEAVE
+              vec3 flakeNormal=normalize(normal+grain*.16*fade);
+              float width=mix(.23,.135,fade);
+              vec3 flakes=getIBLRadiance(geometryViewDir,flakeNormal,width);
+              float weight=metalnessFactor*mix(.055,.46,smoothstep(.18,.93,facing));
+              radiance=mix(radiance,flakes,weight);
+            #endif
+            #ifdef USE_CLEARCOAT
+              // Share the existing coat energy between a sharp reflection
+              // and a faint broader halo from microscopic surface texture.
+              float hazeWidth=min(1.,material.clearcoatRoughness+.13);
+              vec3 haze=getIBLRadiance(geometryViewDir,geometryClearcoatNormal,hazeWidth);
+              clearcoatRadiance=mix(clearcoatRadiance,haze,.17*(1.-.58*facing));
+            #endif
           #endif
-          vec3 bounce=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
-          float span=length(bounce.xz),range=length(cameraPosition.xz);
-          float away=-dot(bounce.xz,cameraPosition.xz)/max(.0001,span*range);
-          float mask=smoothstep(.3,.9,away)*smoothstep(.2,.6,span)
-            *(1.-smoothstep(.42,.72,bounce.y))*smoothstep(1.4,3.2,range);
-          float flag=1.-.58*mask;
-          radiance*=flag;
-          iblIrradiance*=flag;
-          #ifdef USE_CLEARCOAT
-            clearcoatRadiance*=flag;
+          // Diffuse fill is fixed in world space. Reduce the lower
+          // hemisphere where the chassis blocks light from the floor.
+          vec3 worldN=inverseTransformDirection(normal,viewMatrix);
+          iblIrradiance*=mix(.62,1.,smoothstep(-.75,.42,worldN.y));
+          #ifdef SHOWROOM_PAINT
+            if(dot(daylightSlope,daylightSlope)>0.){
+              vec3 sunDir=normalize(vec3(daylightSlope.x,1.,daylightSlope.y));
+              float key=max(0.,dot(worldN,sunDir))*roofLight(roomPoint,daylightSlope);
+              // The roof modulates broad pigment lighting. The coat already
+              // reflects the beams in the captured environment.
+              vec3 daylight=mix(vec3(.66,.69,.75),vec3(1.12,1.08,1.02),key);
+              iblIrradiance*=daylight;
+              radiance*=daylight;
+            }
           #endif
         #endif
       `,

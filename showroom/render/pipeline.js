@@ -59,7 +59,8 @@ export function pipeline(renderer, root) {
         return sum/weight;
       }
       vec3 film(vec3 x){
-        vec3 toe=.22*pow(x/.22,vec3(1.33));
+        // Retain tyre and carbon detail in the toe of the film curve.
+        vec3 toe=.22*pow(x/.22,vec3(1.23));
         vec3 shoulder=1.-.468*exp(-max(x-.532,0.)/.468);
         vec3 linear=mix(toe,x,smoothstep(vec3(0.),vec3(.22),x));
         return mix(linear,shoulder,step(vec3(.532),x));

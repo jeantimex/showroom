@@ -1,6 +1,7 @@
 // Combine the hall surface, projected shadows and filtered planar reflections in the same floor
 // coordinate system.
 import * as T from 'three'
+import { skylight } from './projection.js'
 
 // Linear base reflectance, shared by the visible slabs and the room probe.
 export const floorAlbedo = {
@@ -64,6 +65,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
       #ifdef ALPINE_PIERS
         uniform sampler2D pierMask,castMask;
         uniform vec2 sunSlope;
+        ${skylight}
         uniform float maskSpan;
       #endif
       uniform vec4 carSize;
@@ -94,19 +96,22 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           shade=mix(1.24,.16,dark)*(1.-.96*smoothstep(5.,11.,radius));
         #elif defined(ALPINE_PIERS)
           // Project the skylight grid across pale stone slabs.
-          vec2 mask=abs(fract((world.xz+4.78*sunSlope)/1.8+.5)-.5);
-          float sun=smoothstep(.025,.12,min(mask.x,mask.y));
+          float sun=roofLight(world,sunSlope);
           vec2 pierMasks=texture2D(pierMask,world.xz/maskSpan+.5).rg;
           vec2 pier=vec2(max(p.x,p.y)-8.4,min(p.x,p.y));
           pier.y-=5.4*step(2.7,pier.y);
           float gap=length(max(abs(pier)-vec2(.345,.32),0.));
           float pierShadow=mix(pierMasks.r,pierMasks.g,smoothstep(0.,2.4,gap));
           float baseAO=1.-.62*exp(-12.*gap)-.31*exp(-2.8*gap);
-          shade=mix(.54+(.19+.25*sun)*(1.-pierShadow),.855,dark)*baseAO;
+          shade=mix(.49+(.14+.35*sun)*(1.-pierShadow),.855,dark)*baseAO;
           float carShadow=mix(textureLod(castMask,uvCar,3.).r,textureLod(castMask,uvCar,4.65).r,.55);
           shade*=1.-carShadow*(.31+.22*sun)*(1.-dark);
           shade*=.82+.18*smoothstep(.0,.85,10.75-max(p.x,p.y));
-          tile=floorAlbedo*(1.-.19*seam);
+          // Subtle slab variation breaks up the repeated concrete texture.
+          vec2 slabId=floor(slab+.5);
+          float tint=fract(sin(dot(slabId,vec2(37.3,9.2)))*437.5);
+          tile=floorAlbedo*(.95+.08*tint)*(1.-.19*seam);
+          tile*=mix(vec3(.94,.97,1.),vec3(1.04,1.01,.96),sun*(1.-dark)*(1.-pierShadow));
         #elif defined(OAK_ROTUNDA)
           float a=atan(world.z,world.x);
           float pier=length(vec2(radius-8.25,8.25*sin(6.*a+1.5708)/6.));

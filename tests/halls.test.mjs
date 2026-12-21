@@ -90,13 +90,14 @@ try {
         const garage = await capture('screenshots/hall-garage.png')
         const projected = () =>
           p.evaluate(() => {
-            let count = 0
+            let bounds
             window.__app.scene.traverse((o) => {
-              if (o.material?.defines?.GARAGE_PROBE) count++
+              const projection = o.userData.roomProjection
+              if (projection) bounds = [projection.roomMax.value.y, projection.roomRadius.value]
             })
-            return count
+            return bounds
           })
-        assert((await projected()) > 0, 'Garage reflections not enabled')
+        assert.deepEqual(await projected(), [3.02, 0], 'Garage projection missing')
         await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: true } }))
         await settle('garage')
         const night = await capture('screenshots/hall-garage-night.png')
@@ -127,7 +128,7 @@ try {
           await capture(id === 'detail' ? 'screenshots/garage-detail.png' : undefined)
         }
         await switchTo('rotunda')
-        assert.equal(await projected(), 0, 'Garage reflections leaked into rotunda')
+        assert.deepEqual(await projected(), [4.36, 10.72], 'Garage reflections leaked into rotunda')
       }
       await switchTo('vector')
       await p.evaluate(() => window.__app.applyShot({ state: { id: 'rear', night: true } }))

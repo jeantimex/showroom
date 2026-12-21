@@ -1,5 +1,6 @@
 // Coordinate lighting and floor state across hall transitions. Release room-specific GPU
 // resources before installing the next room.
+import { roomProjection } from './projection.js'
 import { projectCar } from './car-shadow.js'
 import { hallFloor } from './hall-floor.js'
 import { architecture } from '../halls/halls.js'
@@ -38,22 +39,9 @@ export function createLighting(renderer, scene, footprint, lowProfile, root, doo
     map = next
     bakedNight = night
   }
-  let localProbe = false
+  const projection = roomProjection(root)
   function update(night, boxes, mirror) {
-    const project = space === 'garage' && boxes
-    if (localProbe !== project) {
-      localProbe = project
-      const materials = new Set()
-      root.traverse((node) => {
-        if (node.isMesh) for (const mat of [node.material].flat()) materials.add(mat)
-      })
-      for (const mat of materials) {
-        if (!mat.isMeshStandardMaterial) continue
-        if (project) mat.defines.GARAGE_PROBE = 1
-        else delete mat.defines.GARAGE_PROBE
-        mat.needsUpdate = true
-      }
-    }
+    projection(boxes ? space : null, !night && hall?.shadows?.sun)
     scene.environment = flat.texture
     original.uniforms.dark.value = Number(night)
     original.uniforms.strength.value = Number(mirror)

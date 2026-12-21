@@ -6,7 +6,7 @@ Work through one item at a time. After each change, compare matched renders, run
 
 - [x] **1. Oak Rotunda daylight.** Balance the overhead diffuser and camera while preserving warm accents. Check Pearl White, Rosso and a dark finish. Confirm that night and other rooms retain their previous appearance.
 - [x] **2. Underground daylight.** Tune the fluorescent tubes and share floor brightness between the visible floor and the reflection probe. Compare the hood, door gradients, tyre contact and floor glare on the Model Y and SF-26. Check low camera angles for bloom.
-- [ ] **3. Room calibration and regression tests.** Add a repeatable gray, white and chrome reference scene. Check the center and both axle positions, daytime and night. Keep deliberate color in the Light Tunnel. Verify that changing paint never changes exposure.
+- [x] **3. Room calibration and regression tests.** Add a repeatable gray, white and chrome reference scene. Check the center and both axle positions, daytime and night. Keep deliberate color in the Light Tunnel. Verify that changing paint never changes exposure.
 
 ## Performance and surface detail
 
@@ -36,3 +36,15 @@ The daytime ceiling diffuser and linear camera gains apply to every vehicle. At 
 Open `/?car=model-y&hall=garage` and compare Pearl White against the bright concrete. Check the door gradient in profile, the tyre shadows, and the gaps between fluorescent tubes at a low angle. Try Ultra Red and Solid Black, then inspect the Rosso livery at `/?car=sf26&hall=garage`.
 
 The daytime fluorescent tubes are cooler and the floor gain changed from 1.24 to 0.80 in both the visible floor and reflection probe. The same hood sample moved from (176, 175, 170) to (185, 193, 198). The foreground floor patch at (770, 550) dropped from (162, 161, 150) to approximately (132, 131, 122). Check for excessive blue on the white paint. Broad door shading remains a candidate for step 5.
+
+### 3. Room calibration — approved
+
+Run `npm run dev` and open `/tests/calibration.html` on that server. Select a room and switch between day and night. The three spheres share a material. From left to right they represent the front axle, center and rear axle of a car with a 2.90 m wheelbase. The canvas uses the showroom pipeline with a fixed side camera. This page stays out of production builds.
+
+- **18% gray** shows changes in illumination. The 18% refers to linear base reflectance. The display value depends on lighting and the film curve.
+- **Satin white** reveals color casts. Expect neutral daylight in Oak, cooler white in Underground and colored light in the tunnel.
+- **Chrome** shows the shape and placement of the fixtures. Look for a continuous ceiling grid, rings, neon or fluorescent strips depending on the room.
+
+In a second terminal, run `npm run test:calibration` with the development server on its default port. Add `-- --save-images` to save the frames under `screenshots/`. For a custom server, set `SHOWROOM_URL` to its root URL including the trailing slash and `SHOWROOM_GARAGE=1` if the local garage assets are available.
+
+The test checks display RGB on gray and white, reflection contrast on chrome, and both neon colors in the tunnel. It also compares the background behind Pearl White and Solid Black on the Model Y. The readings are regression baselines for this renderer. In the current night settings, the gray reference is brighter than daytime in Alpine and Light Tunnel. Review those separately before changing the night lighting.

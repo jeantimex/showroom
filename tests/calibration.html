@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="/showroom.svg" />
+    <title>Room calibration · Showroom</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #121416;
+        color: #f1f3ee;
+        margin: 4vh auto;
+        padding: 0 4vw;
+        max-width: 1260px;
+        font: 16px/1.5 system-ui;
+      }
+      h1 {
+        font-size: clamp(1.8rem, 4vw, 2.8rem);
+        font-weight: 550;
+        letter-spacing: -0.04em;
+        margin: 0;
+      }
+      p,
+      label {
+        color: #c0c5cb;
+      }
+      form {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin: 22px 0 12px;
+        align-items: end;
+      }
+      label {
+        flex: 1 1 140px;
+        font-size: 14px;
+      }
+      select {
+        font-family: inherit;
+        background: #25292c;
+        color: white;
+        border: 1px solid #63696c;
+        border-radius: 6px;
+        padding: 9px;
+        cursor: pointer;
+        display: block;
+        width: 100%;
+        font-size: 16px;
+      }
+      canvas {
+        display: block;
+        aspect-ratio: 16/9;
+        width: 100%;
+        height: auto;
+        border-radius: 6px;
+        pointer-events: none;
+      }
+      footer {
+        display: flex;
+        justify-content: space-between;
+        padding: 10px 7%;
+        font-size: clamp(11px, 1.6vw, 15px);
+        color: #d8fa87;
+      }
+      output {
+        display: block;
+        min-height: 1.5em;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Room calibration</h1>
+    <p>
+      Compare one material at three positions along the car. Use gray to judge brightness, white to
+      see color casts and chrome to trace reflections.
+    </p>
+    <form>
+      <label
+        >Room<select id="room">
+          <option value="alpine">Alpine Hall</option>
+          <option value="rotunda">Oak Rotunda</option>
+          <option value="vector">Light Tunnel</option>
+        </select></label
+      >
+      <label
+        >Lighting<select id="light">
+          <option value="day">Day</option>
+          <option value="night">Night</option>
+        </select></label
+      >
+      <label
+        >Material<select id="finish">
+          <option value="gray">18% gray</option>
+          <option value="white">Satin white</option>
+          <option value="chrome">Chrome</option>
+        </select></label
+      >
+    </form>
+    <canvas aria-label="Three identical reference spheres"></canvas>
+    <footer><span>Front · +1.45 m</span><span>Center</span><span>Rear · −1.45 m</span></footer>
+    <output aria-live="polite">Loading room…</output>
+    <script type="module">
+      import * as T from 'three'
+      import { createShowroom, vehicle } from '../showroom/index.js'
+      const room = document.querySelector('#room'),
+        light = document.querySelector('#light'),
+        finish = document.querySelector('#finish'),
+        status = document.querySelector('output')
+      if (import.meta.env.HAS_GARAGE) room.add(new Option('Underground', 'garage'))
+      // Linear reflectance, roughness and metalness. Keep these independent of car presets.
+      const finishes = { gray: [0.18, 0.96, 0], white: [0.8, 0.38, 0], chrome: [0.92, 0.055, 1] }
+      const surface = new T.MeshStandardMaterial()
+      function setFinish() {
+        const [value, roughness, metalness] = finishes[finish.value]
+        surface.color.setScalar(value)
+        surface.roughness = roughness
+        surface.metalness = metalness
+      }
+      setFinish()
+      const rig = vehicle({
+        length: 3.9,
+        wheels: [0, 1.45, 1.45],
+        create() {
+          const row = new T.Group()
+          const geometry = new T.SphereGeometry(0.5, 96, 64)
+          for (const z of [1.45, 0, -1.45]) {
+            const mesh = new T.Mesh(geometry, surface)
+            mesh.position.z = z
+            row.add(mesh)
+          }
+          return row
+        },
+      })
+      const camera = { position: [5.5, 1.15, 0], target: [0, 0.5, 0], fov: 26 }
+      const viewer = createShowroom(document.querySelector('canvas'), {
+        vehicle: rig,
+        initialCamera: camera,
+        inertia: false,
+      })
+      const form = document.querySelector('form')
+      async function update() {
+        status.textContent = 'Loading room…'
+        for (const el of form.elements) el.disabled = true
+        try {
+          await viewer.ready
+          if (room.value !== viewer.hall) await viewer.setHall(room.value)
+          setFinish()
+          viewer.setEffects({ night: light.value === 'night' })
+          while (!viewer.settled) await new Promise(requestAnimationFrame)
+          status.textContent = 'Ready'
+        } catch (e) {
+          status.textContent = e.message
+          throw e
+        } finally {
+          for (const el of form.elements) el.disabled = false
+        }
+      }
+      form.onchange = update
+      await update()
+    </script>
+  </body>
+</html>

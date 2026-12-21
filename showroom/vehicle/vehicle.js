@@ -134,7 +134,7 @@ export function vehicle({
           // Floor shader layout in metres: shadow half-width, half-length, half-track,
           // front axle distance and optional rear axle distance from the centre.
           footprint: [size.x * 0.34, length * 0.37, ...(wheels ?? [size.x * 0.41, length * 0.29])],
-          pose: defaultPose(size),
+          pose: defaultPose(size, wheels),
           color(i, animate = false) {
             const [, hex, metal = 0.85, rough = 0.36, optics] = finishes[i]
             // All body panels share a finish. Snapshot the visible values, even
@@ -177,10 +177,33 @@ export function vehicle({
   }
 }
 
-function defaultPose({ x: w, y: h, z: l }) {
+function defaultPose({ x: w, y: h, z: l }, wheels) {
   return (id, aspect, open) => {
     const target = new T.Vector3(0, h * 0.5, 0)
     const pos = new T.Vector3()
+    // Fit close-ups to axle locations in metres. The same fallback proportions
+    // are used for contact shadows on imported cars without wheel measurements.
+    if (id === 'wheel') {
+      const [track, axle] = wheels ?? [w * 0.41, l * 0.29]
+      target.set(track, 0.375, axle)
+      pos.copy(target).add(new T.Vector3(1.65, 0.2, 0.72))
+      const fov = T.MathUtils.radToDeg(2 * Math.atan(0.305 / Math.min(1, aspect)))
+      return { pos, target, fov, minDistance: 0.48 }
+    }
+    if (id === 'front' || id === 'back' || id === 'high') {
+      // Fit the nearest end of the car, leaving space around the mirrors.
+      const high = id === 'high'
+      const halfHeight = high
+        ? Math.max(2.14, l * 0.42, (l * 0.56) / aspect)
+        : Math.max(h * 0.74, (w * (open ? 1.05 : 0.68)) / aspect)
+      if (high) {
+        // A tall viewport also sees the ceiling. Stay below the roof beams.
+        pos.set(-4.3, aspect < 1 ? 3.8 : 4.95, 4.4)
+        target.z = l * 0.045
+      } else pos.set(0, h * 0.57 + 0.15, (id === 'front' ? 1 : -1) * (l / 2 + 4))
+      const fov = T.MathUtils.radToDeg(2 * Math.atan(halfHeight / (high ? 6.55 : 4)))
+      return { pos, target, fov, minDistance: l * 0.55 }
+    }
     if (id === 'roof') {
       const distance =
         2.35 * Math.max(l / Math.max(1, aspect), ((open ? 2 : 1) * w) / Math.min(1, aspect)) + h
@@ -191,7 +214,7 @@ function defaultPose({ x: w, y: h, z: l }) {
       target.set(w * 0.2, h * 0.48, l * 0.44)
       pos.copy(target).add(new T.Vector3(0, 0.12, (l * 0.3) / Math.min(1, aspect)))
     } else {
-      const angle = { overview: 0.78, profile: Math.PI / 2, rear: 2.39 }[id]
+      const angle = { overview: 0.78, profile: Math.PI / 2, opposite: -Math.PI / 2, rear: 2.39 }[id]
       const radius = Math.max(2.1 * h + l * 0.6, 1.7 * l, (2.25 * Math.hypot(w, l)) / aspect)
       pos.set(Math.sin(angle) * radius, h * 0.92, Math.cos(angle) * radius)
     }

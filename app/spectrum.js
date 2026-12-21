@@ -1,12 +1,58 @@
-// Mirror logarithmic bands around the bass frequencies, with a short reflection.
-// Sample after the volume envelope so the display fades along with the music.
-export function bindSpectrum(canvas, audio, gain) {
-  const ctx = canvas.getContext('2d')
+import tapURL from './spectrum.worklet.js?url&no-inline'
+import { bands, spectrumPainter } from './spectrum-draw.js'
+
+// Keep native audio playback independent of the optional visualization.
+export async function bindSpectrum(canvas, audio, gain) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let output
+  const context = gain.context
+  if (canvas.transferControlToOffscreen && context.audioWorklet && window.Worker) {
+    try {
+      await context.audioWorklet.addModule(tapURL)
+      const tap = new AudioWorkletNode(context, 'spectrum-tap', {
+        numberOfOutputs: 0,
+        channelCount: 1,
+        channelCountMode: 'explicit',
+      })
+      const worker = new Worker(new URL('./spectrum.worker.js', import.meta.url), {
+        type: 'module',
+      })
+      const surface = canvas.transferControlToOffscreen()
+      worker.postMessage({ canvas: surface, port: tap.port, rate: context.sampleRate }, [
+        surface,
+        tap.port,
+      ])
+      const motion = () => worker.postMessage({ reduced: reduced.matches })
+      motion()
+      reduced.addEventListener('change', motion)
+      output = { start: () => gain.connect(tap), stop: () => gain.disconnect(tap) }
+    } catch {
+      // Insecure origins and older browsers may not support the worklet.
+    }
+  }
+  output ??= localSpectrum(canvas, gain, reduced)
+  let running = false
+  function sync() {
+    const visible = !document.hidden && !audio.paused && audio.readyState >= audio.HAVE_FUTURE_DATA
+    if (running === visible) return
+    running = visible
+    canvas.hidden = !running
+    if (running) output.start()
+    else output.stop()
+  }
+  for (const event of ['playing', 'pause', 'waiting', 'emptied', 'error'])
+    audio.addEventListener(event, sync)
+  document.addEventListener('visibilitychange', sync)
+  sync()
+}
+
+// A native analyser keeps the same layout when off-thread drawing is unavailable.
+function localSpectrum(canvas, gain, reduced) {
+  const draw = spectrumPainter(canvas)
   const analyser = gain.context.createAnalyser()
-  gain.connect(analyser)
   analyser.fftSize = 2048
   const bins = new Uint8Array(analyser.frequencyBinCount)
-  const bands = 28
+  const levels = new Float32Array(bands)
   const edges = [1]
   for (let i = 1; i <= bands; i++) {
     const hz = 40 * 350 ** (i / bands)
@@ -17,41 +63,28 @@ export function bindSpectrum(canvas, audio, gain) {
       ),
     )
   }
-  const gradient = ctx.createLinearGradient(0, 0, 0, 52)
-  gradient.addColorStop(0, '#d9fc78')
-  gradient.addColorStop(1, '#fff')
-  ctx.fillStyle = gradient
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let frame,
     last = -Infinity
-  function draw(now) {
-    frame = requestAnimationFrame(draw)
+  function tick(now) {
+    frame = requestAnimationFrame(tick)
     if (now - last < (reduced.matches ? 200 : 32) || canvas.parentElement.hidden) return
     last = now
     analyser.getByteFrequencyData(bins)
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    const half = canvas.width / 2
-    const step = half / bands
     for (let i = 0; i < bands; i++) {
       let peak = 0
       for (let j = edges[i]; j < edges[i + 1]; j++) peak = Math.max(peak, bins[j])
-      const height = 2 + 48 * (peak / 255) ** 2
-      for (const x of [half + i * step, half - (i + 1) * step]) {
-        ctx.globalAlpha = Math.min(1, (bands - i) / 5)
-        ctx.fillRect(x + 1, 51 - height, step - 2, height)
-        ctx.globalAlpha *= 0.22
-        ctx.fillRect(x + 1, 53, step - 2, height * 0.19)
-      }
+      levels[i] = peak / 255
     }
+    draw(levels)
   }
-  audio.onplaying = () => {
-    cancelAnimationFrame(frame)
-    canvas.hidden = false
-    frame = requestAnimationFrame(draw)
+  return {
+    start() {
+      gain.connect(analyser)
+      frame = requestAnimationFrame(tick)
+    },
+    stop() {
+      gain.disconnect(analyser)
+      cancelAnimationFrame(frame)
+    },
   }
-  function hide() {
-    cancelAnimationFrame(frame)
-    canvas.hidden = true
-  }
-  for (const event of ['pause', 'waiting', 'emptied', 'error']) audio.addEventListener(event, hide)
 }

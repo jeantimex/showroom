@@ -74,7 +74,9 @@ try {
     ...(hasGarage ? [['garage', 'underground']] : []),
     ['alpine', 'alpine-hall'],
   ]) {
-    await p.selectOption('#hall', hall)
+    const room = ['alpine', 'rotunda', 'vector', 'garage'].indexOf(hall) + 1
+    await p.keyboard.type('r' + room)
+    assert.equal(await p.inputValue('#hall'), hall)
     await playing(file)
     await p.waitForSelector('#loading', { state: 'detached' })
   }
@@ -87,7 +89,9 @@ try {
   await p.selectOption('#hall', 'rotunda')
   assert.equal(await p.getAttribute('#loading', 'data-mode'), 'hall')
   await p.selectOption('#hall', 'alpine')
-  await p.selectOption('#model', 'model-y')
+  await p.evaluate(() => document.activeElement.blur())
+  await p.keyboard.type('v1')
+  assert.equal(await p.inputValue('#model'), 'model-y')
   assert.equal(await p.getAttribute('#loading', 'data-mode'), 'vehicle')
   await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
   await p.waitForTimeout(1600)
@@ -95,7 +99,9 @@ try {
   await p.getByText('Roof').click()
   await p.waitForTimeout(1450)
   await snapshot(p, 'screenshots/roof.png')
-  await p.getByTitle('Ultra Red').click()
+  await p.keyboard.type('c2')
+  assert.equal(await p.locator('#finish').textContent(), 'Ultra Red')
+  assert.equal(await p.getByText('Roof').getAttribute('aria-pressed'), 'true')
   await p.getByText('Detail').click()
   await p.waitForTimeout(1600)
   await snapshot(p, 'screenshots/closeup.png')
@@ -108,6 +114,10 @@ try {
     { width: 734, height: 343 },
   ]) {
     await p.setViewportSize(viewport)
+    await p.click('#more-views')
+    await p.getByRole('button', { name: 'Front wheel' }).click()
+    assert(await p.locator('#extra-views').isHidden())
+    assert.equal(await p.getAttribute('#more-views', 'aria-pressed'), 'true')
     await p.click('#tool-toggle')
     await music.click()
     if (viewport.width === 393) {

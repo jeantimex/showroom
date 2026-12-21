@@ -2,7 +2,18 @@
 // flight and releases the active preset.
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-export const views = ['overview', 'profile', 'rear', 'detail', 'roof']
+export const views = [
+  'overview',
+  'profile',
+  'rear',
+  'detail',
+  'roof',
+  'wheel',
+  'back',
+  'front',
+  'opposite',
+  'high',
+]
 
 export function cameraRig({
   camera,
@@ -22,17 +33,28 @@ export function cameraRig({
   // may reframe the camera when the canvas or room changes.
   let current = initialView,
     active = current,
-    flight
+    flight,
+    zoomTarget,
+    heldZoom = 0
   const velocity = new T.Vector2(),
+    heldTurn = new T.Vector2(),
+    pendingTurn = new T.Vector2(),
     angles = new T.Vector2(),
     orbit = new T.Spherical()
   let dragging = false,
     previousTime = 0
-  function stop() {
+  function stopMotion() {
     velocity.set(0, 0)
     dragging = false
     controls.autoRotate = false
     flight = null
+  }
+  function stop() {
+    stopMotion()
+    heldTurn.set(0, 0)
+    pendingTurn.set(0, 0)
+    zoomTarget = undefined
+    heldZoom = 0
   }
   controls.addEventListener('start', () => {
     stop()
@@ -74,9 +96,11 @@ export function cameraRig({
     active = current = id
     const { pose, hall, open, lowProfile } = getContext()
     if (pose) {
-      const { pos, target, minDistance } = pose(id, camera.aspect, open)
-      const wide = !['roof', 'detail'].includes(id)
-      let fov = wide ? Math.max(44, T.MathUtils.radToDeg(2 * Math.atan(0.37 / camera.aspect))) : 29
+      const { pos, target, minDistance, fov: lens } = pose(id, camera.aspect, open)
+      const wide = lens === undefined && !['roof', 'detail'].includes(id)
+      let fov =
+        lens ??
+        (wide ? Math.max(44, T.MathUtils.radToDeg(2 * Math.atan(0.37 / camera.aspect))) : 29)
       if (wide) {
         // Keep portrait cameras inside the architecture and widen the lens.
         const radius = Math.hypot(pos.x, pos.z)
@@ -125,26 +149,92 @@ export function cameraRig({
     }
     notify()
   }
-  function setCamera({ position, target, fov = 29 }) {
+  // Copy values only. A snapshot must never retain a previous scene or controls.
+  function snapshot() {
+    return {
+      position: camera.position.toArray(),
+      target: controls.target.toArray(),
+      fov: camera.fov,
+      view: active,
+      minDistance: controls.minDistance,
+      maxDistance: controls.maxDistance,
+      spin: controls.autoRotate,
+    }
+  }
+  function setCamera({
+    position,
+    target,
+    fov = 29,
+    view = null,
+    minDistance = 0.1,
+    maxDistance,
+    spin = false,
+  }) {
     stop()
-    active = null
-    controls.minDistance = 0.1
+    active = view
+    if (view) current = view
+    controls.minDistance = minDistance
+    if (maxDistance !== undefined) controls.maxDistance = maxDistance
     controls.target.fromArray(target)
     camera.position.fromArray(position)
     camera.fov = fov
     camera.updateProjectionMatrix()
     controls.update()
+    controls.autoRotate = spin
     notify()
   }
   function setSpin(value) {
     stop()
-    if (value && current === 'detail') view('overview')
+    if (value && ['wheel', 'detail'].includes(current)) view('overview')
     controls.autoRotate = Boolean(value)
     active = null
     notify()
   }
 
+  // Change focal length instead of moving through bodywork or garage walls.
+  // Accumulate repeated taps against the destination, including mid-ease.
+  function zoom(direction, hold = false) {
+    if (!direction) {
+      heldZoom = 0
+      return
+    }
+    if (!getContext().pose || dragging) return
+    const tangent = zoomTarget ?? Math.tan(T.MathUtils.degToRad(camera.fov / 2))
+    stopMotion()
+    active = null
+    heldZoom = hold ? direction : 0
+    zoomTarget = T.MathUtils.clamp(tangent * 1.12 ** -direction, 0.045, 2.5)
+    notify()
+  }
+
+  // Track the two axes separately so releasing one key keeps the other moving.
+  // A small initial step also works for taps shorter than a render frame.
+  function turn(x, y) {
+    if ((x || y) && (!getContext().pose || dragging)) return
+    if (x || y) {
+      stopMotion()
+      active = null
+      if (x !== heldTurn.x) pendingTurn.x += x * 0.045
+      if (y !== heldTurn.y) pendingTurn.y += y * 0.035
+      notify()
+    }
+    heldTurn.set(x, y)
+  }
+
   function update(now, dt) {
+    if (zoomTarget !== undefined) {
+      // Advance held keys by time rather than operating-system key repeat.
+      if (heldZoom)
+        zoomTarget = T.MathUtils.clamp(zoomTarget * Math.exp(-heldZoom * dt * 0.92), 0.045, 2.5)
+      const target = T.MathUtils.radToDeg(2 * Math.atan(zoomTarget))
+      camera.fov = T.MathUtils.damp(camera.fov, target, 16, dt)
+      if (Math.abs(camera.fov - target) < 0.01) {
+        camera.fov = target
+        zoomTarget = undefined
+      }
+      camera.updateProjectionMatrix()
+      invalidate()
+    }
     const coasting = !dragging && velocity.lengthSq() > 0
     const moving = !!flight
     if (flight) {
@@ -161,6 +251,21 @@ export function cameraRig({
         flight = null
         controls.minDistance = minDistance
       }
+      invalidate()
+    }
+    if (heldTurn.lengthSq() || pendingTurn.lengthSq()) {
+      // Ease towards the accumulated angles, keeping the current orbit pivot.
+      pendingTurn.x += heldTurn.x * dt * 1.2
+      pendingTurn.y += heldTurn.y * dt * 0.85
+      const decay = Math.exp(-dt / 0.075)
+      orbit.setFromVector3(camera.position.sub(controls.target))
+      orbit.theta += pendingTurn.x * (1 - decay)
+      orbit.phi += pendingTurn.y * (1 - decay)
+      pendingTurn.multiplyScalar(decay)
+      if (orbit.phi < 0.000001 || orbit.phi > controls.maxPolarAngle) pendingTurn.y = 0
+      orbit.phi = T.MathUtils.clamp(orbit.phi, 0.000001, controls.maxPolarAngle)
+      camera.position.setFromSpherical(orbit).add(controls.target)
+      if (pendingTurn.lengthSq() < 1e-8) pendingTurn.set(0, 0)
       invalidate()
     }
     if (coasting) {
@@ -181,7 +286,10 @@ export function cameraRig({
   }
   return {
     view,
+    turn,
+    zoom,
     setCamera,
+    snapshot,
     setSpin,
     update,
     controls,
@@ -189,7 +297,14 @@ export function cameraRig({
       return active
     },
     get moving() {
-      return Boolean(flight || controls.autoRotate || (!dragging && velocity.lengthSq() > 0))
+      return Boolean(
+        heldTurn.lengthSq() ||
+        pendingTurn.lengthSq() ||
+        zoomTarget !== undefined ||
+        flight ||
+        controls.autoRotate ||
+        (!dragging && velocity.lengthSq() > 0),
+      )
     },
   }
 }

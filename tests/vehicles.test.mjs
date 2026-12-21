@@ -20,6 +20,43 @@ try {
   await p.goto(base + '?capture=1')
   const settle = () => p.waitForFunction(() => window.__app?.settled, null, { timeout: 20000 })
   await settle()
+  // Exercise real key events, including the tenth view and both zoom directions.
+  for (const key of '1234567890') {
+    await p.keyboard.press(key)
+    assert.equal(await p.getAttribute('[aria-keyshortcuts="' + key + '"]', 'aria-pressed'), 'true')
+  }
+  await settle()
+  const angle = () => p.evaluate(() => window.__app.camera.fov)
+  const wide = await angle()
+  await p.keyboard.down('[')
+  await p.waitForFunction((fov) => window.__app.camera.fov < fov * 0.8, wide)
+  await p.keyboard.up('[')
+  await settle()
+  const close = await angle()
+  await p.keyboard.press(']')
+  await settle()
+  assert((await angle()) > close)
+  const position = () => p.evaluate(() => window.__app.camera.position.toArray())
+  const origin = await position()
+  await p.keyboard.press('ArrowLeft')
+  await settle()
+  assert((await position())[0] < origin[0])
+  await p.keyboard.press('ArrowRight')
+  await settle()
+  assert(Math.abs((await position())[0] - origin[0]) < 0.01)
+  await p.keyboard.down('ArrowUp')
+  await p.keyboard.down('ArrowRight')
+  await p.waitForFunction(([x, y]) => {
+    const pos = window.__app.camera.position
+    return pos.y > y + 0.3 && pos.x > x + 0.3
+  }, origin)
+  await p.keyboard.up('ArrowUp')
+  await p.keyboard.up('ArrowRight')
+  await settle()
+  const raised = await position()
+  await p.keyboard.press('ArrowDown')
+  await settle()
+  assert((await position())[1] < raised[1])
   const cars = Object.keys(catalog)
   // These exports have calibrated tyre, material and glass assertions below.
   const calibrated = [
@@ -35,13 +72,27 @@ try {
     await p.locator('#model option').evaluateAll((opts) => opts.map((o) => o.value)),
     cars,
   )
+  const cameraState = () =>
+    p.evaluate(() => {
+      const { position, quaternion, fov } = window.__app.camera
+      return [...position.toArray(), ...quaternion.toArray(), fov]
+    })
+  const assertCamera = async (before) => {
+    const after = await cameraState()
+    assert(
+      before.every((n, i) => Math.abs(n - after[i]) < 1e-6),
+      'Camera moved on vehicle switch',
+    )
+  }
   for (const id of cars) {
+    const beforeSwitch = await cameraState()
     await p.evaluate((id) => {
       const picker = document.querySelector('#model')
       picker.value = id
       picker.dispatchEvent(new Event('change'))
     }, id)
     await settle()
+    await assertCamera(beforeSwitch)
     const entry = catalog[id]
     const expectedPaint = {
       aventador: 'Arancio Argos',
@@ -219,6 +270,33 @@ try {
       await settle()
     }
   }
+  // Revisit the previous prepared vehicle. Check the preset and the orbit
+  // pivot after a rapid switch that supersedes an unfinished mount.
+  const requests = []
+  const record = (req) => {
+    if (/\.(glb|ao|hdr)$/.test(req.url())) requests.push(req.url())
+  }
+  p.on('request', record)
+  const saved = await cameraState()
+  await p.keyboard.type('v' + (cars.length - 1))
+  await settle()
+  await assertCamera(saved)
+  assert.equal(await p.inputValue('#model'), cars.at(-2))
+  assert.equal(await p.getAttribute('[aria-keyshortcuts="2"]', 'aria-pressed'), 'true')
+  assert.deepEqual(requests, [])
+  p.off('request', record)
+  await p.evaluate(
+    ([first, last]) => {
+      const picker = document.querySelector('#model')
+      for (const id of [first, last]) {
+        picker.value = id
+        picker.dispatchEvent(new Event('change'))
+      }
+    },
+    [cars[0], cars.at(-1)],
+  )
+  await settle()
+  await assertCamera(saved)
   // Follow the cyan reflection across the Model Y rear door. A facet in
   // the original paint abruptly changed its slope. The projected tunnel rib now curves above the lower door crease.
   await p.setViewportSize({ width: 760, height: 430 })

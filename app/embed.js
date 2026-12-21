@@ -11,7 +11,18 @@ const status = $('[role=status]')
 let app, localURL
 for (const [i, id] of views.entries()) {
   const b = document.createElement('button')
-  b.textContent = ['全景', '侧面', '车尾', '细节', '俯视'][i]
+  b.textContent = [
+    '全景',
+    '侧面',
+    '车尾',
+    '细节',
+    '俯视',
+    '前轮',
+    '正后',
+    '正前',
+    '另一侧',
+    '斜俯视',
+  ][i]
   b.onclick = () => app.view(id)
   $('#views').append(b)
 }

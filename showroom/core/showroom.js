@@ -11,6 +11,13 @@ import { halls, defaultHall } from '../halls/halls.js'
 import { createLighting } from '../lighting/lighting.js'
 import { resources } from './resources.js'
 
+// Even a memory hit can lead straight into synchronous GPU setup. Give the
+// browser a chance to paint pending UI before that work starts.
+function yieldForPaint() {
+  if (document.hidden) return
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+}
+
 /**
  * Bind a viewer to a canvas. Alpine Hall loads from the shared hall asset directory.
  * Pass a directory URL ending in "/" as hallAssets to override its location.
@@ -23,6 +30,8 @@ export function createShowroom(
   canvas,
   {
     vehicle,
+    cache,
+    initialCamera,
     initialView = 'overview',
     initialHall = defaultHall,
     hallAssets = '/halls/',
@@ -32,7 +41,7 @@ export function createShowroom(
     onChange,
   },
 ) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: false })
+  const renderer = cache?.renderer ?? new T.WebGLRenderer({ canvas, antialias: false })
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(29, 1, 0.035, 100)
   const assets = resources()
@@ -47,7 +56,9 @@ export function createShowroom(
     ao: true,
   }
   const finishes = vehicle.finishes ?? []
-  let car,
+  let reusable = false,
+    root,
+    car,
     mirrors,
     lighting,
     render,
@@ -55,7 +66,7 @@ export function createShowroom(
     frame,
     disposed = false
   const lifetime = new AbortController()
-  const library = hallLibrary(hallAssets, lifetime.signal)
+  const library = cache?.library ?? hallLibrary(hallAssets, lifetime.signal)
   let preload
   let hall,
     pendingHall,
@@ -80,9 +91,11 @@ export function createShowroom(
     }
     let maps
     try {
+      const paint = hall && yieldForPaint()
       const task = preload ?? library.get(id)
       preload = undefined
       maps = await task
+      if (paint) await paint
     } catch (error) {
       if (disposed || request !== ticket) return
       // Keep the last successful hall on a failed switch. During initial loading
@@ -157,6 +170,7 @@ export function createShowroom(
   function resize() {
     const w = Math.max(1, canvas.clientWidth),
       h = Math.max(1, canvas.clientHeight)
+    const changed = camera.aspect !== w / h
     camera.aspect = w / h
     camera.updateProjectionMatrix()
     // Cap both pixel density and total pixels. Every full-size render target
@@ -166,7 +180,7 @@ export function createShowroom(
       h,
       Math.min(window.devicePixelRatio, 2, Math.sqrt(4200000 / (w * h))),
     )
-    if (rig.active) view(rig.active, true)
+    if (changed && rig.active) view(rig.active, true)
     else dirty = true
   }
   const observer = new ResizeObserver(resize)
@@ -213,32 +227,48 @@ export function createShowroom(
     observer.disconnect()
     controls.dispose()
     mirrors?.dispose()
-    car?.dispose?.()
+    if (!cache || !reusable) car?.dispose?.()
     lighting?.dispose()
-    library.dispose()
+    if (!cache) library.dispose()
     render?.dispose()
     assets.track(scene)
     assets.dispose()
     scene.clear()
-    renderer.dispose()
+    if (cache && reusable) {
+      // dispose() released GPU allocations, including shader bindings to the
+      // old shadow textures. Three reuploads the retained CPU data on reuse.
+      car.doors?.(0)
+      cache.store(vehicle, { root, car, mirrors })
+    }
+    if (!cache) renderer.dispose()
   }
   async function load() {
     await setHall(initialHall)
-    const loaded = await loadModel({
-      signal: lifetime.signal,
-      vehicle,
-      scene,
-      assets,
-      isDisposed: () => disposed,
-      onProgress,
-    })
-    if (!loaded || disposed) return false
-    const { root, bake } = loaded
-    // Preparation can split meshes and replace materials. Mirror fitting and the
-    // cabin pass must inspect the resulting glass, even on the first frame.
-    car = await vehicle.prepare(root, bake, lifetime.signal)
+    if (cache?.has(vehicle)) await yieldForPaint()
     if (disposed) return false
-    mirrors = sideMirrors(root, vehicle.mirrorGlass)
+    const cached = cache?.take(vehicle)
+    if (cached) {
+      reusable = true
+      root = cached.root
+      car = cached.car
+      mirrors = cached.mirrors
+      scene.add(root)
+    } else {
+      const loaded = await loadModel({
+        signal: lifetime.signal,
+        vehicle,
+        scene,
+        assets,
+        isDisposed: () => disposed,
+        onProgress,
+      })
+      if (!loaded || disposed) return false
+      root = loaded.root
+      // Fit mirrors only once. They replace the original glass material.
+      car = await vehicle.prepare(root, loaded.bake, lifetime.signal)
+      if (disposed) return false
+      mirrors = sideMirrors(root, vehicle.mirrorGlass)
+    }
     pose = vehicle.pose ?? car.pose
     render = pipeline(renderer, root)
     lighting = createLighting(
@@ -261,6 +291,9 @@ export function createShowroom(
       notify()
     }
     resize()
+    // Restore after hall setup and sizing, before the first visible frame.
+    if (initialCamera && rig.active === initialView) setCamera(initialCamera)
+    reusable = true
     observer.observe(canvas)
     frame = requestAnimationFrame(draw)
     return true
@@ -272,7 +305,13 @@ export function createShowroom(
   })
   return {
     ready,
-    view,
+    view(id, instant) {
+      // A deliberate preset selection during loading overrides the saved pose.
+      initialCamera = undefined
+      view(id, instant)
+    },
+    turn: rig.turn,
+    zoom: rig.zoom,
     setHall,
     setCamera,
     setColor,
@@ -281,6 +320,10 @@ export function createShowroom(
     setDoors,
     dispose,
     camera,
+    get cameraState() {
+      // A rapid second switch must carry the last visible pose forward.
+      return frames ? rig.snapshot() : initialCamera
+    },
     scene,
     finishes,
     get hall() {

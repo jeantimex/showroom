@@ -3,15 +3,16 @@
 import { views } from '../showroom/index.js'
 const $ = (s) => document.querySelector(s)
 const pressed = (el, on) => el.setAttribute('aria-pressed', on)
-const buttons = [...document.querySelectorAll('nav button')]
+const buttons = [...document.querySelectorAll('nav button:not(#more-views)')]
 const controls = [...document.querySelectorAll('#effects input')]
 export { $, buttons, controls }
 export function updateControls(app, { view, spin, open, finish, emit, hall }) {
   document.body.classList.toggle('gallery', !window.__app)
   document.body.classList.toggle('alpine', hall === 'alpine')
   document.body.classList.toggle('tunnel', hall === 'vector')
-  if (view) $('.title').hidden = view === 'detail' || view === 'roof'
+  if (view) $('.title').hidden = ['detail', 'roof', 'wheel'].includes(view)
   buttons.forEach((b, i) => pressed(b, views[i] === view))
+  pressed($('#more-views'), views.indexOf(view) >= 5)
   pressed($('#spin'), spin)
   pressed($('#doors'), open)
   pressed($('#emit'), emit)

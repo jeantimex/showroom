@@ -18,6 +18,22 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+/* Keep a compositor animation running while Three uploads the new scene. */
+@media (prefers-reduced-motion: no-preference) {
+  #loading:not([data-mode='intro']) .load-art {
+    animation: reveal-art 0.85s ease-in-out infinite alternate;
+  }
+  @keyframes reveal-art {
+    from {
+      opacity: 0.72;
+      transform: scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+}
 .load-panel {
   width: min(65vw, 32vh, 320px);
 }

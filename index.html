@@ -183,6 +183,18 @@
       <nav aria-label="Camera views">
         <button>Overview</button><button>Profile</button><button>Rear</button><button>Detail</button
         ><button>Roof</button>
+        <button
+          id="more-views"
+          popovertarget="extra-views"
+          aria-label="More camera views"
+          title="More camera views"
+        >
+          <i data-lucide="ellipsis"></i>
+        </button>
+        <div id="extra-views" popover>
+          <button>Front wheel</button><button>Back</button><button>Front</button
+          ><button>Opposite side</button><button>High angle</button>
+        </div>
       </nav>
       <button hidden id="doors" aria-label="Toggle doors and tailgate">
         <i data-lucide="car-front"></i><span>Open doors</span>
@@ -209,6 +221,16 @@
       <p>
         Drag to orbit in 360°, scroll or pinch to zoom, and choose a paint color. Toggle the vehicle
         lights to see their reflections on the floor.
+      </p>
+      <h3>Keyboard shortcuts</h3>
+      <p>
+        Press 1 through 5 for the main views. Use 6 for the front wheel, 7 for the back, 8 for the
+        front, 9 for the opposite side and 0 for a high angle. Use the arrow keys to orbit and tilt.
+        Hold [ to zoom in or ] to zoom out.
+      </p>
+      <p>
+        Press V for vehicle, R for room or C for color, then a number. Count from 1 in menu or
+        swatch order.
       </p>
       <p>Try these views in the real-time Three.js viewer.</p>
       <ul>

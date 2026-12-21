@@ -1,6 +1,7 @@
 // Mount one viewer per selected car. Keep history navigation and hall changes independent so
 // switching rooms preserves the current finish.
 import { beginLoading, showError } from './loading.js'
+import { setupShortcuts } from './shortcuts.js'
 import { setupMusic } from './music.js'
 import { enableCapture } from './capture.js'
 import {
@@ -25,7 +26,13 @@ import {
   Info,
   X,
 } from 'lucide'
-import { createShowroom, views, halls, defaultHall } from '../showroom/index.js'
+import {
+  createShowroom,
+  createShowroomCache,
+  views,
+  halls,
+  defaultHall,
+} from '../showroom/index.js'
 import { catalog } from '../vehicles/catalog.js'
 
 createIcons({
@@ -44,6 +51,13 @@ createIcons({
 })
 const initialView = () => (location.hash === '#roof' ? 'roof' : 'overview')
 let app
+const canvas = $('canvas')
+const compactMemory = navigator.deviceMemory <= 4 || matchMedia('(pointer: coarse)').matches
+const cache = createShowroomCache(
+  canvas,
+  import.meta.env.BASE_URL + 'halls/',
+  compactMemory ? 2 : 5,
+)
 const syncMusic = setupMusic($('#music'), $('#soundtrack'), $('#spectrum'))
 const hallPicker = $('#hall')
 if (import.meta.env.HAS_GARAGE) {
@@ -76,17 +90,19 @@ const picker = $('#model')
 for (const [id, item] of Object.entries(catalog)) picker.add(new Option(item.label, id))
 setupToolbar(picker, catalog)
 function mount(id) {
-  const loading = beginLoading(app ? 'vehicle' : 'intro', catalog[id].label)
+  const { vehicle, label } = catalog[id]
+  const initialCamera = app?.cameraState
+  const loading = beginLoading(app ? 'vehicle' : 'intro', label)
   app?.dispose()
   picker.value = id
   hallPicker.value = selectedHall()
-  const { vehicle } = catalog[id]
   showVehicle(catalog[id])
-  app = createShowroom($('canvas'), {
+  app = createShowroom(canvas, {
+    cache,
+    initialCamera,
     vehicle,
     initialView: initialView(),
     initialHall: hallPicker.value,
-    hallAssets: import.meta.env.BASE_URL + 'halls/',
     onHallError(error, current) {
       // The renderer kept the previous room. Repair this history entry so Back
       // does not immediately retry the failed download.
@@ -139,7 +155,23 @@ window.addEventListener('popstate', () => {
   }
 })
 mount(selected())
-buttons.forEach((el, i) => (el.onclick = () => app.view(views[i])))
+const extraViews = $('#extra-views')
+buttons.forEach((el, i) => {
+  const key = String((i + 1) % 10)
+  el.setAttribute('aria-keyshortcuts', key)
+  el.onclick = () => {
+    if (extraViews.matches(':popover-open')) extraViews.hidePopover()
+    app.view(views[i])
+  }
+})
+setupShortcuts({
+  picker,
+  hallPicker,
+  buttons,
+  colors: $('#colors'),
+  turn: (x, y) => app.turn(x, y),
+  zoom: (direction) => app.zoom(direction, true),
+})
 window.addEventListener('hashchange', () => app.view(initialView()))
 const toggle = (e) => e.currentTarget.getAttribute('aria-pressed') !== 'true'
 $('#emit').onclick = (e) => app.setEffects({ emit: toggle(e) })

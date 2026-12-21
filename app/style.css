@@ -607,7 +607,7 @@ nav button[aria-pressed='true'] {
     top: 0;
     width: min(100%, 440px);
     display: grid;
-    grid-template-columns: 1.32fr 1fr 0.9fr 1fr 0.85fr;
+    grid-template-columns: 1.32fr 1fr 0.9fr 1fr 0.85fr 0.65fr;
     padding: 3px;
   }
   nav button {
@@ -698,5 +698,44 @@ nav button[aria-pressed='true'] {
   .links a,
   .links button {
     width: 34px;
+  }
+}
+
+/* Secondary views stay within thumb reach without doubling the width of the dock. */
+#more-views {
+  width: 38px;
+  padding: 0;
+}
+#extra-views {
+  inset: auto 0 calc(clamp(16px, 4.4vh, 54px) + 56px);
+  margin: 0 auto;
+  padding: 5px;
+  border: 1px solid #ffffff30;
+  border-radius: 22px;
+  background: #101419ed;
+  backdrop-filter: blur(22px);
+  color: white;
+  pointer-events: auto;
+}
+#extra-views:popover-open {
+  display: grid;
+  width: min(166px, 85vw);
+}
+#extra-views button {
+  justify-content: flex-start;
+  padding: 0 14px;
+}
+@media (max-width: 820px), (max-height: 570px) {
+  #more-views {
+    width: 100%;
+  }
+  #extra-views {
+    bottom: calc(var(--bottom) + 110px);
+  }
+}
+@media (max-height: 570px) {
+  #extra-views {
+    bottom: calc(var(--bottom) + 50px);
+    max-height: calc(100dvh - 70px);
   }
 }

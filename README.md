@@ -35,6 +35,20 @@ Each hall has its own looping soundtrack. Music starts automatically when the br
 
 Use **Detail** to inspect the lamps or **Roof** to look straight down. The sliders button opens the rendering controls. Toggle one effect at a time with the camera stationary to see what it contributes. Add `#roof` to a shared URL to open the top view.
 
+Switching vehicles preserves the camera position, orbit target and zoom. Press a camera preset again to frame the new model to its own dimensions. The page keeps up to five prepared vehicles in memory, including the current car, or two on coarse-pointer devices and browsers reporting 4 GB of memory or less. Revisiting a cached car skips downloading and preparing its meshes. Reloading the page clears the cache.
+
+### Keyboard controls
+
+| Keys                         | Action                                                                     |
+| ---------------------------- | -------------------------------------------------------------------------- |
+| `1` through `5`              | Overview, profile, rear three-quarter, detail, roof                        |
+| `6` through `0`              | Front wheel, straight back, straight front, opposite side, high angle      |
+| Left / Right, Up / Down      | Orbit horizontally or tilt the camera. Hold two arrows to move diagonally. |
+| `[` and `]`                  | Zoom in and out. Tap for a step or hold for continuous zoom.               |
+| `V`, `R` or `C` then a digit | Select a vehicle, room or paint color in menu order, starting at 1.        |
+
+Press the digit within 1.5 seconds of the letter. For example, `V1`, `R3`, `C2` selects the first car, third room and second swatch. The **More camera views** button beside **Roof** opens the five additional angles on touchscreens.
+
 ### Chiron render gallery
 
 Open the [interactive Chiron](https://jeantimex.github.io/showroom/?car=bugatti&hall=alpine) or [set up the local model](#run-the-chiron-locally). Compare the same car in [Underground Garage](https://jeantimex.github.io/showroom/?car=bugatti&hall=garage) or [export the garage locally](#run-underground-garage-locally). These stills show [vasu30122009's model and scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) with adapted materials, lighting and baked occlusion. See [asset terms](ASSETS.md).

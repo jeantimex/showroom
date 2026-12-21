@@ -5,7 +5,9 @@ import * as T from 'three'
 const maps = new WeakMap()
 
 export function selfShadow(renderer, root) {
-  const size = 1024
+  // A 6.6 m span at 2048 gives 3.2 mm per texel. The nose supports
+  // and mirror stalks can disappear between samples at half this resolution.
+  const size = 2048
   const depth = new T.DepthTexture(size, size)
   depth.compareFunction = T.LessEqualCompare
   depth.minFilter = depth.magFilter = T.LinearFilter
@@ -91,7 +93,7 @@ export function installSelfShadow(shader, root) {
       float texel=1./float(textureSize(carDepth,0).x);
       q.z-=texel*(.65+length(slope));
       // Indoor light banks subtend a wider angle than the Alpine sun.
-      float spread=dot(sun,sun)>0.?5.:8.;
+      float spread=dot(sun,sun)>0.?2.2:10.;
       float blocked=0.;
       vec2 direction=vec2(1.,0.);
       vec2 offset;
@@ -113,9 +115,13 @@ export function installSelfShadow(shader, root) {
     #include <aomap_fragment>
     vec3 receiver=inverseTransformDirection(normal,viewMatrix);
     float shade=carShade(roomPoint,receiver,daylightSlope);
-    if(dot(daylightSlope,daylightSlope)>0.)shade*=roofLight(roomPoint,daylightSlope);
+    // Roof beams block direct sun, but nearby parts still occlude skylight.
+    if(dot(daylightSlope,daylightSlope)>0.)shade*=mix(.4,1.,roofLight(roomPoint,daylightSlope));
     reflectedLight.indirectDiffuse*=1.-shade;
     reflectedLight.indirectSpecular*=1.-.72*shade;
+    #ifdef USE_CLEARCOAT
+      clearcoatSpecularIndirect*=1.-.48*shade;
+    #endif
   `,
     )
 }

@@ -5,10 +5,11 @@ import { installProjection } from '../lighting/projection.js'
 import { finishShader } from './finishes.js'
 import * as T from 'three'
 
-export function metallicPaint(mat, height) {
+export function metallicPaint(mat, height, flakeDensity = 0) {
   mat.defines.SHOWROOM_PAINT = 1
-  mat.clearcoatRoughness = 0.064
+  mat.clearcoatRoughness = 0.064 + 0.027 * flakeDensity
   mat.onBeforeCompile = (s) => {
+    s.uniforms.flakeDensity = { value: flakeDensity }
     s.uniforms.carHeight = { value: height }
     // Keep the weave's relative contrast around the selected body colour.
     if (mat.defines.CARBON_WEAVE)
@@ -40,7 +41,7 @@ export function metallicPaint(mat, height) {
     s.fragmentShader =
       `
       varying vec3 paintPoint;
-      uniform float carHeight;
+      uniform float carHeight,flakeDensity;
       vec3 paintNoise(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
         p+=dot(p,p.yxz+33.33);
@@ -81,6 +82,10 @@ export function metallicPaint(mat, height) {
         #endif
         float sampleSize=length(fwidth(paintPoint));
         float fade=1.-smoothstep(.0003,.00165,sampleSize);
+        // Dense flakes screen the diffuse base and redirect more light
+        // into a broad metallic reflection underneath the clear varnish.
+        float loading=flakeDensity*metalnessFactor;
+        metalnessFactor+=.48*loading*(1.-metalnessFactor);
         float grazing=1.-saturate(dot(normal,normalize(vViewPosition)));
         // A longer path through tinted binder darkens the base at grazing angles.
         #ifndef CARBON_WEAVE
@@ -118,7 +123,7 @@ export function metallicPaint(mat, height) {
         #include <lights_physical_fragment>
         vec3 f0=material.specularColorBlended;
         material.specularF90=.12+.78*max(f0.r,max(f0.g,f0.b));
-        material.roughness+=.025*(1.-fade);
+        material.roughness+=.025*(1.-fade)+.08*loading;
       `,
         )
         .replace(
@@ -195,7 +200,7 @@ export function studioReflections(car) {
       compile.call(this, s, renderer)
       finishShader(s, mat.defines)
       installProjection(s, car)
-      if (!mat.transparent) installSelfShadow(s, car)
+      if (!mat.transparent || mat.defines.SHADOW_DECAL) installSelfShadow(s, car)
       s.fragmentShader = s.fragmentShader.replace(
         '#include <lights_fragment_maps>',
         `
@@ -207,17 +212,26 @@ export function studioReflections(car) {
             float facing=saturate(dot(geometryViewDir,normal));
             #ifndef CARBON_WEAVE
               vec3 flakeNormal=normalize(normal+grain*.16*fade);
-              float width=mix(.23,.135,fade);
+              float width=mix(.23,.135,fade)-.055*loading*(1.-fade);
               vec3 flakes=getIBLRadiance(geometryViewDir,flakeNormal,width);
               float weight=metalnessFactor*mix(.055,.46,smoothstep(.18,.93,facing));
+              // Keep the broad base dominant at grazing angles. Tilted flakes
+              // catch a tighter image of the softboxes on face-on panels.
+              weight=mix(weight,.68*mix(.26,1.,facing),loading);
               radiance=mix(radiance,flakes,weight);
+              // Return a small neutral component from exposed aluminium flakes.
+              // Only bright incident light can lift the pigment toward silver.
+              float glint=dot(flakes,vec3(.2126,.7152,.0722));
+              float silver=loading*weight*smoothstep(.4,2.4,glint)*(1.-.8*fade);
+              material.diffuseColor=mix(material.diffuseColor,vec3(.65),.38*silver);
+              iblIrradiance*=1.-.10*loading;
             #endif
             #ifdef USE_CLEARCOAT
               // Share the existing coat energy between a sharp reflection
               // and a faint broader halo from microscopic surface texture.
               float hazeWidth=min(1.,material.clearcoatRoughness+.13);
               vec3 haze=getIBLRadiance(geometryViewDir,geometryClearcoatNormal,hazeWidth);
-              clearcoatRadiance=mix(clearcoatRadiance,haze,.17*(1.-.58*facing));
+              clearcoatRadiance=mix(clearcoatRadiance,haze,(.17+.22*loading)*(1.-.58*facing));
             #endif
           #endif
           // Diffuse fill is fixed in world space. Reduce the lower

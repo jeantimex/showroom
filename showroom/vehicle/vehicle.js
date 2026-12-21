@@ -23,6 +23,7 @@ export function vehicle({
   length = 4.7,
   mirrorGlass,
   paint = [],
+  flakeDensity = 0,
   glass = [],
   windows: windowNames,
   windowTransmission = 0.65,
@@ -38,6 +39,8 @@ export function vehicle({
   aoUrl,
   bevel = false,
 }) {
+  if (!Number.isFinite(flakeDensity) || flakeDensity < 0 || flakeDensity > 1)
+    throw Error('Expected flakeDensity between 0 and 1')
   if (!url && !create) throw Error('Provide a vehicle URL or create() factory')
   if (!Number.isFinite(length) || length <= 0) throw Error('Expected a positive display length')
   // Resolve by name so changing the default never reorders swatches or shared palettes.
@@ -110,7 +113,7 @@ export function vehicle({
       return pending?.then ? pending.then(finish) : finish()
       function finish() {
         const strength = { value: 1 }
-        for (const paint of paints.values()) metallicPaint(paint, size.y)
+        for (const paint of paints.values()) metallicPaint(paint, size.y, flakeDensity)
         for (const m of lamps)
           if (m.name === projector && headlamps.length) projectorLens(m, headlamps)
         if (bake) applyBake(root, bake, strength)

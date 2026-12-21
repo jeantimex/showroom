@@ -84,6 +84,27 @@ try {
     for (let i = 1; i < low.length / 2; i += 4) if (low[i] < 22) shadows++
     assert(shadows > (low.length / 8) * 0.08, 'Garage bloom washed out the ceiling')
   }
+  // The upright on the SF-26 nose casts a narrow shadow to the right.
+  // Compare two strips on the same paint, clear of the panel seam and decals.
+  await p.setViewportSize({ width: 800, height: 420 })
+  await p.goto(base + '?capture=1&car=sf26&hall=alpine')
+  await settle('alpine')
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'mast' },
+      camera: { position: [0.03, 1.67, 1.67], target: [0.04, 0.59, 1.58], fov: 21 },
+    }),
+  )
+  await settle('alpine')
+  const mast = await capture('screenshots/sf26-mast.png')
+  function noseRed(y) {
+    let sum = 0
+    for (let x = 420; x < 443; x++) for (let j = y; j < y + 6; j++) sum += mast[4 * (800 * j + x)]
+    return sum / (23 * 6)
+  }
+  const mastContrast = noseRed(166) - noseRed(198)
+  assert(mastContrast > 26 && mastContrast < 62, 'SF-26 nose shadow contrast ' + mastContrast)
+  await p.setViewportSize({ width: 1280, height: 720 })
   // Low three-quarter cameras for comparison with the London and Geneva photos.
   for (const [car, position] of [
     ...(chiron ? [['bugatti', [3.7, 0.57, 5.7]]] : []),

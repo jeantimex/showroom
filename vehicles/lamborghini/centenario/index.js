@@ -22,6 +22,7 @@ export default {
     length: 4.98,
     mirrorGlass: 'material_31',
     wheels: [0.851, 1.23, 1.47],
+    flakeDensity: 0.72,
     paint: ['Carbon_R', 'Material'],
     windows: ['material_32'],
     glass: ['Glass'],

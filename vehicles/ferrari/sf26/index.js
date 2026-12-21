@@ -39,6 +39,9 @@ export default {
           m.roughness = 0.4
         }
         if (m.transparent) {
+          // Decals receive the same shadow as the panel beneath them. Their
+          // transparent carrier sheets must never cast rectangular shadows.
+          if (/decals|numbers/.test(m.name)) m.defines.SHADOW_DECAL = 1
           m.depthWrite = false
           m.polygonOffset = true
           m.polygonOffsetFactor = -1

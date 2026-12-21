@@ -31,6 +31,7 @@ export default {
     length: 4.78,
     wheels: [0.865, 1.262, 1.457],
     mirrorGlass: 'mirror_glass_door',
+    flakeDensity: 0.72,
     paint: ['paint_body'],
     windows: ['glass', 'glass_door'],
     glass: ['lamp_front_lens', 'lamp_rear_lens'],

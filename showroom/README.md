@@ -67,7 +67,8 @@ viewer.setEffects({ night: true })
 
 ```sh
 python -m pip install numpy embreex
-node tools/bake.mjs public/models/aventador/scene.gltf public/models/aventador.ao
+node tools/bake.mjs public/models/aventador-lp700.glb public/models/aventador-lp700.ao
+node tools/bake.mjs public/models/db5.glb public/models/db5.ao
 node tools/bake.mjs public/models/roadster.glb public/models/roadster.ao
 node tools/bake.mjs public/models/model-y.glb public/models/model-y.ao --model-y
 ```
@@ -113,7 +114,8 @@ Model Y 模型来自 [jamesalmeida 的 Tesla Infotainment](https://github.com/ja
 
 - [Bugatti Chiron Super Sport 300+](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) by vasu30122009，作品页标注 CGTrader Royalty Free License (no AI)。展厅版本调整了材质、灯光和遮蔽。
 
-以下两款模型的随附许可文件或 glTF 元数据标注 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。展示时修改了车漆、灯光、玻璃和轮胎等材质，生成了单独的顶点遮蔽数据。
+以下三款模型的随附许可文件或 glTF 元数据标注 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。展示时修改了车漆、灯光、玻璃和轮胎等材质，生成了单独的顶点遮蔽数据。
 
-- [Lamborghini Gallardo 2010](https://sketchfab.com/3d-models/lamborghini-gallardo-2010-ff0eb2242d0e42eb8b7034b4db639e56) by [Artem P](https://sketchfab.com/temp0.crazy)，来自 [threejslambo](https://github.com/apuroop-busetty/threejslambo)。原包的 license.txt 标注另一款车，现按 scene.gltf 内嵌元数据署名，保留旧链接参数 `aventador`。
+- [Lamborghini Aventador LP 700-4](https://sketchfab.com/3d-models/free-lamborghini-aventador-lp-700-4-df69d51ba10146f79c8c765810ca2132) by SDC Performance ([Aurelion](https://github.com/gilddelgado/aurelion/blob/33f8014b7011a25cdc05319c0677407debe74c18/assets/models/aventador-lp700-4.glb))
+- [Aston Martin DB5](https://sketchfab.com/3d-models/aston-martin-db5-24de747640094583b0287d1c8adaca4e) by [jpo1703](https://sketchfab.com/jpo1703) ([Objaverse](https://huggingface.co/datasets/allenai/objaverse/blob/main/glbs/000-076/24de747640094583b0287d1c8adaca4e.glb))
 - [Lamborghini Centenario Roadster SDC](https://sketchfab.com/3d-models/lamborghini-centenario-roadster-sdc-938d3e3642cf4ea895c62c2a4bf6fc08) by [SDC Performance](https://sketchfab.com/Lambo_SC04)，来自 [Lamborghini-3D-Landing](https://github.com/LynnT-2003/Lamborghini-3D-Landing/tree/main/public/models)。

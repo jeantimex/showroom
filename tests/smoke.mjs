@@ -1,5 +1,7 @@
 // Fail on external network requests and browser errors while exercising the main navigation and
 // responsive layout.
+import { catalog } from './catalog.mjs'
+import { chiron } from './demo-assets.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { base, snapshot } from './browser.mjs'
@@ -22,12 +24,11 @@ try {
     process.exitCode = 1
     return route.abort()
   })
-  const chiron = process.env.SHOWROOM_CHIRON === '1'
-  const count = chiron ? 4 : 3
+  const count = Object.keys(catalog).length
   const model = p.waitForResponse(
     (r) =>
       r.url() ===
-        new URL(chiron ? 'models/bugatti.glb' : 'models/aventador/scene.gltf', base).href && r.ok(),
+        new URL(chiron ? 'models/bugatti.glb' : 'models/aventador-lp700.glb', base).href && r.ok(),
   )
   await Promise.all([p.goto(base), model])
   await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })

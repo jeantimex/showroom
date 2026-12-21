@@ -1,31 +1,66 @@
-// Keep export-specific dimensions and material names beside the model credits.
-import { finishes, tune } from '../shared.js'
+// The SDC model uses the Aurelion meshopt export, with doors closed and
+// axles levelled before baking. Rebuild the AO if the vertex order changes.
+import { finishes } from '../shared.js'
+import { finishParts } from '../../../showroom/vehicle/finishes.js'
 
+import { fitSidewalls } from '../../../showroom/vehicle/sidewalls.js'
+
+const roles = new Map([
+  ['tyre', 'rubber'],
+  ['wheel_rim', 'alloy'],
+  ['brake_disc', 'rotor'],
+  ['brake_caliper', 'enamel'],
+])
 export default {
-  // Preserve shared URLs. The glTF asset metadata identifies the mesh as Artem P's Gallardo.
   id: 'aventador',
   order: 30,
   brand: 'Lamborghini',
-  model: 'Gallardo',
-  year: '2010',
-  artist: 'Artem P',
+  model: 'Aventador',
+  trim: 'LP 700-4',
+  compactLabel: 'Aventador',
+  year: '2011',
+  artist: 'SDC Performance',
   source:
-    'https://sketchfab.com/3d-models/lamborghini-gallardo-2010-ff0eb2242d0e42eb8b7034b4db639e56',
+    'https://sketchfab.com/3d-models/free-lamborghini-aventador-lp-700-4-df69d51ba10146f79c8c765810ca2132',
   license: 'CC BY 4.0',
   licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
   spec: {
-    bevel: true,
-    url: 'aventador/scene.gltf',
-    aoUrl: 'aventador.ao',
-    length: 4.94,
-    mirrorGlass: 'mirror',
-    wheels: [0.916, 1.252, 1.638],
-    paint: ['paint'],
-    windows: ['glass'],
-    glass: ['glass_trans', 'glass_lens'],
-    finishes,
-    defaultFinish: 'Rosso',
-    tune,
-    lights: { emission_1: [0xf5faff, 2, 10], light_glow_back: [0xff1305, 0.6, 4] },
+    url: 'aventador-lp700.glb',
+    aoUrl: 'aventador-lp700.ao',
+    length: 4.78,
+    wheels: [0.865, 1.262, 1.457],
+    mirrorGlass: 'mirror_glass_door',
+    paint: ['paint_body'],
+    windows: ['glass', 'glass_door'],
+    glass: ['lamp_front_lens', 'lamp_rear_lens'],
+    finishes: [['Arancio Argos', '#ee570b', 0.68, 0.32], ...finishes.slice(1)],
+    defaultFinish: 'Arancio Argos',
+    lights: {
+      lamp_front_emitter: [0xf5faff, 1.5, 6],
+      lamp_rear_emitter: [0xff1305, 0.65, 4],
+      high_brake: [0xff1305, 0.25, 2.8],
+    },
+    tune(root) {
+      root.traverse((mesh) => {
+        if (mesh.material?.name === 'brake_caliper') mesh.material.color.set(0xe55309)
+      })
+      finishParts(root, (name) => roles.get(name))
+    },
+  },
+  adapt(preset) {
+    // Separate the centre brake strip before the optics pass registers
+    // emitters so it responds to the same lighting switches as the tail lamps.
+    const prepare = preset.prepare
+    preset.prepare = (root, bake) => {
+      const strip = root.getObjectByName('Object_68')
+      if (strip?.material?.name === 'lamp_front_emitter') {
+        strip.material = strip.material.clone()
+        strip.material.name = 'high_brake'
+        strip.material.color.set(0x820800)
+      }
+      const car = prepare(root, bake)
+      fitSidewalls(root, [1.262, 0.335], [-1.457, 0.356])
+      return car
+    }
   },
 }

@@ -22,7 +22,14 @@ try {
   await settle()
   const cars = Object.keys(catalog)
   // These exports have calibrated tyre, material and glass assertions below.
-  const calibrated = ['aventador', 'centenario', 'model-y']
+  const calibrated = [
+    'aventador',
+    'centenario',
+    'model-y',
+    'db5',
+    'sf26',
+    ...(catalog.bugatti ? ['bugatti'] : []),
+  ]
   for (const id of calibrated) assert.ok(catalog[id], 'Missing baseline vehicle ' + id)
   assert.equal(await p.inputValue('#model'), catalog.bugatti ? 'bugatti' : 'aventador')
   assert.deepEqual(
@@ -37,7 +44,12 @@ try {
     }, id)
     await settle()
     const entry = catalog[id]
-    const expectedPaint = { aventador: 'Rosso', 'model-y': 'Pearl White Multi-Coat' }[id]
+    const expectedPaint = {
+      aventador: 'Arancio Argos',
+      db5: 'Silver Birch',
+      sf26: 'Rosso',
+      'model-y': 'Pearl White Multi-Coat',
+    }[id]
     if (expectedPaint) {
       assert.equal(await p.locator('#finish').textContent(), expectedPaint)
       assert.equal(await p.getAttribute('#colors [aria-pressed=true]', 'title'), expectedPaint)
@@ -72,9 +84,14 @@ try {
         const minima = Array(4).fill(Infinity)
         scene.traverseVisible((mesh) => {
           if (
-            !['Material_7255', 'tire', 'pneu.005', 'CSR2_Wheel1A_Tire', 'Rubber_Rough'].includes(
-              mesh.material?.name,
-            )
+            ![
+              'tyre_tread',
+              'Material_7255',
+              'tyre',
+              'pneu.005',
+              'CSR2_Wheel1A_Tire',
+              'Rubber_Rough',
+            ].includes(mesh.material?.name)
           )
             return
           const { position } = mesh.geometry.attributes
@@ -105,7 +122,7 @@ try {
         finishes.includes('SHOWROOM_PAINT') && finishes.includes('TYRE_GRAIN'),
         id + ' paint or rubber missing',
       )
-      if (id !== 'centenario')
+      if (id !== 'centenario' && id !== 'db5')
         assert(finishes.includes('TURNED_ROTOR'), id + ' disc material missing')
       console.log(
         id,
@@ -133,6 +150,23 @@ try {
       )
       await settle()
     }
+  }
+  // At sill height the open DB5 shell used to leave a bright gap
+  // between the axles. Check the actual floor, away from both tyres.
+  await p.setViewportSize({ width: 780, height: 450 })
+  await p.goto(base + '?capture=1&car=db5&hall=alpine')
+  await settle()
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'custom', night: false },
+      camera: { position: [2.35, 0.24, 0.1], target: [0.4, 0.18, 0.1], fov: 26 },
+    }),
+  )
+  await settle()
+  const sill = await pixels(p, 'screenshots/db5-sill.png')
+  for (let x = 180; x <= 600; x += 10) {
+    const green = (y) => sill.data[4 * (y * sill.width + x) + 1]
+    assert(green(300) < green(392) * 0.36, 'DB5 underbody light leak at ' + x)
   }
   // Follow the cyan reflection across the Model Y rear door. A facet in
   // the original paint abruptly changed its slope near scanline 200.
@@ -246,7 +280,9 @@ try {
         let y = 220
         while (y < 270 && g(y) > 110) y++
         while (y < 270 && g(y) < 140) y++
-        assert(y < 270 && g(y + 6) > 213, 'Dark spike under light bar at ' + x)
+        // Follow the curved seal past its antialiasing fringe. Compare
+        // with the adjacent paint so room exposure cannot mask a dark spike.
+        assert(y < 270 && g(y + 8) > g(y + 13) - 14, 'Dark spike under light bar at ' + x)
       }
     }
   }
@@ -382,7 +418,9 @@ try {
   await p.setViewportSize({ width: 580, height: 330 })
   for (const [id, x, y, z] of [
     ['model-y', 0.97, 1.16, 0.623],
-    ['aventador', 1.15, 0.94, 0.53],
+    ['aventador', 1.023, 0.87, 0.658],
+    ['db5', 0.791, 0.95, 0.373],
+    ['sf26', 0.608, 0.773, 0.418],
     ['centenario', 1.02, 0.84, 0.64],
     ...(cars.includes('bugatti') ? [['bugatti', 0.99, 0.86, 0.68]] : []),
   ]) {

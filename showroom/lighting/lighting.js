@@ -64,7 +64,7 @@ export function createLighting(renderer, scene, footprint, lowProfile, root, doo
         bakeRoom(night)
         scene.environment = map.texture
         scene.environmentIntensity =
-          { alpine: 0.93, rotunda: 0.94, vector: 1.68, garage: 0.92 }[space] * (night ? 1.78 : 1)
+          { alpine: 0.85, rotunda: 0.73, vector: 1.5, garage: 0.88 }[space] * (night ? 1.78 : 1)
       }
     }
   }

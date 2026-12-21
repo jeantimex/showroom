@@ -24,7 +24,7 @@ export function captureRoom({ renderer, scene, hall, space, night, evening, foot
       uniforms: {
         garageFloor: { value: hall.floor },
         footprint: { value: footprint },
-        floorBounce: { value: floorAlbedo[space].clone().multiplyScalar(night ? 0.085 : 0.34) },
+        floorBounce: { value: floorAlbedo[space].clone().multiplyScalar(night ? 0.085 : 0.24) },
       },
       vertexShader: `
         varying vec2 floorPoint;

@@ -47,6 +47,7 @@ const hallPicker = $('#hall')
 if (import.meta.env.HAS_GARAGE) {
   hallPicker.add(new Option('Underground', 'garage'))
   $('#garage-credit').hidden = false
+  if (!catalog.bugatti) $('#garage-credit a').href = '?hall=garage'
 }
 const availableHalls = halls.filter((id) => id !== 'garage' || import.meta.env.HAS_GARAGE)
 // Resolve the hall independently so older links keep their selected vehicle.

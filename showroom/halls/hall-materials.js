@@ -107,12 +107,13 @@ export function surface(type, maps, night, probe, id) {
         if(probe>.5){
           vec3 hdr=min(texture2D(sourceHDR,uvHDR).rgb,vec3(48.));
           if(roof){
-            // Preserve the skylight's diffuse fill in the room capture.
-            outgoingLight=mix(vec3(1.6,1.86,2.25)*mix(2.,.8,night),hdr*4.,.72*(1.-night));
+            // Keep the skylight dominant over the perimeter glazing.
+            outgoingLight=mix(vec3(1.6,1.86,2.25)*mix(1.5,.8,night),hdr*3.4,.72*(1.-night));
             #include <opaque_fragment>
             return;
           }
-          landscape=hdr*2.;
+          // Attenuate side fill in the lighting probe without dimming the view outside.
+          landscape=hdr*mix(1.16,2.,night);
         }
         float f=.042+.958*pow(1.-abs(dot(normal,normalize(vViewPosition))),5.);
         float border=roof?1.:smoothstep(0.,.012,abs(fract((point.x+point.z)/1.8+.5)-.5));

@@ -3,7 +3,7 @@
 import { CABIN_GLASS_LAYER } from '../core/layers.js'
 import * as T from 'three'
 
-// Fit z = ax + by + c to each exterior pane. The two Gallardo mirrors share
+// Fit z = ax + by + c to each exterior pane. Both panes may share
 // one mesh, while the Chiron uses the same finish on its interior mirror.
 function pane(points) {
   const center = new T.Vector3()
@@ -74,7 +74,9 @@ export function sideMirrors(root, materialName) {
     if (!mesh.isMesh || mesh.material.name !== materialName) return
     const pos = mesh.geometry.attributes.position
     const bounds = new T.Box3().setFromObject(mesh, true)
-    if (Math.max(bounds.max.x, -bounds.min.x) < 0.8) return
+    // Compact racing mirrors sit inboard of the front wheels. Reject
+    // only central panes, including the interior mirror on road cars.
+    if (Math.max(bounds.max.x, -bounds.min.x) < 0.5) return
     meshes.push(mesh)
     for (let i = 0; i < pos.count; i++) {
       const p = new T.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)

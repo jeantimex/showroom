@@ -1,5 +1,6 @@
 // Check lighting, reflection stability and input behavior in real browser frames after the
 // requested room has loaded.
+import { chiron, hasGarage } from './demo-assets.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
@@ -40,8 +41,6 @@ try {
   await p.goto(base + '?capture=1&car=aventador&hall=studio')
   await settle('alpine')
   assert.equal(await p.inputValue('#model'), 'aventador')
-  const chiron = process.env.SHOWROOM_CHIRON === '1'
-  const hasGarage = process.env.SHOWROOM_GARAGE === '1'
   assert.equal(await p.locator('#garage-credit').evaluate((el) => !el.hidden), hasGarage)
   assert.deepEqual(
     await p.locator('#hall option').evaluateAll((options) => options.map((option) => option.value)),
@@ -139,11 +138,13 @@ try {
   for (const [car, hero] of [
     ['aventador', 'alpine'],
     ['centenario', 'rotunda'],
+    ['db5', 'alpine'],
+    ['sf26', 'alpine'],
     ['model-y', 'vector'],
   ]) {
     await p.goto(base + '?capture=1&car=' + car + '&hall=' + hero)
     await settle(hero)
-    const day = await capture('screenshots/hall-' + hero + '.png')
+    const day = await capture('screenshots/hall-' + hero + '-' + car + '.png')
     // Changing paint must not change the illumination or regenerate the probe.
     const finishes = await p.evaluate(async () => {
       const { scene } = window.__app
@@ -178,7 +179,7 @@ try {
     for (let i = 1; i < day.length; i += 4) if (Math.abs(day[i] - night[i]) > 8) changed++
     assert(changed > day.length / 40, hero + ' night lighting did not change')
     await p.evaluate((id) => {
-      const z = id === 'model-y' ? 1.48 : 1.24
+      const z = id === 'model-y' ? 1.48 : id === 'db5' || id === 'sf26' ? 1.5 : 1.26
       window.__app.applyShot({
         state: { id: 'wheel', night: false },
         camera: { position: [2.45, 0.53, z + 0.88], target: [0.9, 0.37, z], fov: 31 },

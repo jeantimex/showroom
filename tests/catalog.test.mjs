@@ -6,7 +6,9 @@ import { catalog } from './catalog.mjs'
 
 for (const [id, { vehicle }] of Object.entries(catalog)) {
   for (const path of [vehicle.url, vehicle.aoUrl]) {
-    if (path) assert.ok(statSync(path).isFile(), id + ' missing asset ' + path)
+    if (!path) continue
+    const file = id === 'bugatti' ? path.replace(/^public\//, 'local-assets/') : path
+    assert.ok(statSync(file).isFile(), id + ' missing asset ' + file)
   }
 }
 const extra = {

@@ -1,6 +1,7 @@
 // Mount one viewer per selected car. Keep history navigation and hall changes independent so
 // switching rooms preserves the current finish.
 import { beginLoading, showError } from './loading.js'
+import { closePanel } from './panels.js'
 import { setupShortcuts } from './shortcuts.js'
 import { setupMusic } from './music.js'
 import { enableCapture } from './capture.js'
@@ -138,7 +139,7 @@ function mount(id) {
 }
 function selected() {
   const key = new URL(location.href).searchParams.get('car')
-  return Object.hasOwn(catalog, key) ? key : catalog.bugatti ? 'bugatti' : 'aventador'
+  return key in catalog ? key : catalog.bugatti ? 'bugatti' : 'aventador'
 }
 picker.onchange = () => {
   const url = new URL(location.href)
@@ -160,7 +161,7 @@ buttons.forEach((el, i) => {
   const key = String((i + 1) % 10)
   el.setAttribute('aria-keyshortcuts', key)
   el.onclick = () => {
-    if (extraViews.matches(':popover-open')) extraViews.hidePopover()
+    closePanel(extraViews)
     app.view(views[i])
   }
 })

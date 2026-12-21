@@ -88,7 +88,7 @@ export function vehicle({
           if (!windows.has(mat)) windows.set(mat, glazing(0.86))
           return windows.get(mat)
         }
-        if (mat.emissive && Object.hasOwn(lights, mat.name)) lamps.add(mat)
+        if (mat.emissive && Object.prototype.hasOwnProperty.call(lights, mat.name)) lamps.add(mat)
         if (!paint.includes(mat.name)) return mat
         if (!paints.has(mat)) {
           const body = physicalBase(mat)

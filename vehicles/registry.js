@@ -2,6 +2,14 @@
 // validate the same definitions that populate the showroom.
 import { vehicle } from '../showroom/index.js'
 
+function isHttps(link) {
+  try {
+    return new URL(link).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 export function createCatalog(definitions, base, modelBytes = {}, includeChiron = false) {
   const catalog = Object.create(null)
   // Leave gaps in the order values so a new entry can sit between existing cars.
@@ -21,14 +29,13 @@ export function createCatalog(definitions, base, modelBytes = {}, includeChiron 
     } = definition
     if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(id))
       throw Error('Invalid vehicle ID: ' + id)
-    if (Object.hasOwn(catalog, id)) throw Error('Duplicate vehicle ID: ' + id)
+    if (id in catalog) throw Error('Duplicate vehicle ID: ' + id)
     for (const key of ['brand', 'model', 'artist', 'source', 'license']) {
       if (typeof definition[key] !== 'string' || !definition[key].trim())
         throw Error(id + ' missing ' + key)
     }
     for (const link of [source, licenseUrl]) {
-      if (!URL.canParse(link) || new URL(link).protocol !== 'https:')
-        throw Error(id + ' requires HTTPS credit links')
+      if (!isHttps(link)) throw Error(id + ' requires HTTPS credit links')
     }
     if (!spec?.url && typeof spec?.create !== 'function')
       throw Error(id + ' needs a model URL or factory')

@@ -1,11 +1,28 @@
 // Reflect viewer state in the controls. The order of the navigation buttons follows the public
 // views array.
+import { closePanel } from './panels.js'
 import { views } from '../showroom/index.js'
 const $ = (s) => document.querySelector(s)
 const pressed = (el, on) => el.setAttribute('aria-pressed', on)
 const buttons = [...document.querySelectorAll('nav button:not(#more-views)')]
 const controls = [...document.querySelectorAll('#effects input')]
 export { $, buttons, controls }
+// Use the same sRGB image for the button and caption. Automatic dark mode
+// can remap CSS background colors independently of the WebGL paint.
+const samples = new Map()
+function paintSample(hex) {
+  if (!hex) return 'none'
+  if (!samples.has(hex)) {
+    const chip = document.createElement('canvas')
+    chip.width = chip.height = 1
+    const ctx = chip.getContext('2d')
+    ctx.fillStyle = hex
+    ctx.fillRect(0, 0, 1, 1)
+    samples.set(hex, 'url(' + chip.toDataURL() + ')')
+  }
+  return samples.get(hex)
+}
+
 export function updateControls(app, { view, spin, open, finish, emit, hall }) {
   document.body.classList.toggle('gallery', !window.__app)
   document.body.classList.toggle('alpine', hall === 'alpine')
@@ -18,7 +35,7 @@ export function updateControls(app, { view, spin, open, finish, emit, hall }) {
   pressed($('#emit'), emit)
   $('#doors span').textContent = open ? 'Close doors' : 'Open doors'
   $('#finish').textContent = app.finishes[finish]?.[0] ?? ''
-  $('#finish').style.setProperty('--paint', app.finishes[finish]?.[1] ?? 'transparent')
+  $('#finish').style.setProperty('--paint', paintSample(app.finishes[finish]?.[1]))
   Array.from($('#colors').children).forEach((b, j) => pressed(b, finish === j))
 }
 const landingTitle = document.title
@@ -45,7 +62,7 @@ export function showFinishes(app) {
     const b = document.createElement('button')
     b.title = name
     b.setAttribute('aria-label', name)
-    b.style.setProperty('--paint', hex)
+    b.style.setProperty('--paint', paintSample(hex))
     b.onclick = () => app.setColor(i)
     $('#colors').append(b)
   })
@@ -74,14 +91,14 @@ export function setupToolbar(picker, catalog) {
       const item = catalog[option.value]
       option.text = compact.matches ? (item.compactLabel ?? item.label) : item.label
     }
-    if (tools.matches(':popover-open')) tools.hidePopover()
+    closePanel(tools)
     if (compact.matches) tools.setAttribute('popover', 'auto')
     else tools.removeAttribute('popover')
   }
   sync()
   compact.addEventListener('change', sync)
   tools.addEventListener('click', (event) => {
-    if (event.target.closest('button') && tools.matches(':popover-open')) tools.hidePopover()
+    if (event.target.closest('button')) closePanel(tools)
   })
   $('#full').hidden = !document.fullscreenEnabled
 }

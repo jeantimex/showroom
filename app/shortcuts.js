@@ -1,5 +1,6 @@
 // Prefixes work as a short sequence or a chord. Read the live picker order so
 // builds with optional assets and cars with different palettes stay in sync.
+import { isOpen } from './panels.js'
 export function setupShortcuts({ picker, hallPicker, buttons, colors, turn, zoom }) {
   let prefix, deadline
   function reset() {
@@ -43,7 +44,7 @@ export function setupShortcuts({ picker, hallPicker, buttons, colors, turn, zoom
       event.isComposing ||
       event.target.isContentEditable ||
       event.target.closest('input, textarea, select, [role=textbox]') ||
-      document.querySelector('#about:popover-open')
+      isOpen(document.querySelector('#about'))
     )
       return reset()
     const key = event.key.toLowerCase()

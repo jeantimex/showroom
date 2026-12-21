@@ -11,7 +11,12 @@ const tracks = {
 }
 
 export function setupMusic(button, audio, canvas) {
-  const context = new AudioContext()
+  const Audio = window.AudioContext ?? window.webkitAudioContext
+  if (!Audio) {
+    button.hidden = true
+    return () => {}
+  }
+  const context = new Audio()
   const gain = context.createGain()
   gain.gain.value = 0
   context.createMediaElementSource(audio).connect(gain)

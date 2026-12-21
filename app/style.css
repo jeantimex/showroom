@@ -247,25 +247,41 @@ h1 span {
     transition: none;
   }
 }
+/* Pigment samples have one fixed sRGB palette in every appearance. */
+#colors,
+#colors button,
+#finish:before {
+  color-scheme: only light;
+}
+#colors button:before,
+#finish:before {
+  forced-color-adjust: none;
+}
 #finish:before {
   content: '';
   width: 12px;
   height: 12px;
-  background: var(--paint);
+  background: var(--paint) center / cover;
   border: 1px solid #fff7;
   border-radius: 50%;
 }
 #colors {
   position: fixed;
   right: var(--edge);
-  top: 50vh;
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
+  height: max-content;
+  margin-block: auto;
   flex-direction: column;
   padding: 8px 5px;
   gap: 2px;
 }
 #colors button {
   position: relative;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-appearance: none;
+  appearance: none;
   width: 40px;
   height: 42px;
   background: none;
@@ -274,15 +290,18 @@ h1 span {
   content: '';
   width: 27px;
   aspect-ratio: 1;
+  pointer-events: none;
   border-radius: 50%;
   border: 1px solid #ffffff85;
   background:
     linear-gradient(158deg, #ffffffad, #ffffff1f 36%, #0004 49%, #0006 55%, transparent 85%),
-    var(--paint);
+    var(--paint) center / cover;
   transition: transform 0.2s;
 }
-#colors button:hover:before {
-  transform: scale(1.08);
+@media (hover: hover) and (pointer: fine) {
+  #colors button:hover:before {
+    transform: scale(1.08);
+  }
 }
 #colors button[aria-pressed='true']:before {
   outline: 2px solid #fff;
@@ -587,10 +606,11 @@ nav button[aria-pressed='true'] {
     right: max(4px, env(safe-area-inset-right));
     padding: 0;
     gap: 0;
-    top: 51dvh;
+    top: 2vh;
   }
   #colors button {
     width: 44px;
+    height: clamp(32px, 6vh, 44px);
     height: clamp(32px, 6dvh, 44px);
   }
   #colors button:before {
@@ -677,6 +697,7 @@ nav button[aria-pressed='true'] {
     height: 36px;
   }
   #colors button {
+    height: min(36px, (100vh - var(--top) - var(--bottom) - 100px)/6);
     height: min(36px, (100dvh - var(--top) - var(--bottom) - 100px)/6);
   }
   #colors button:before {
@@ -738,4 +759,23 @@ nav button[aria-pressed='true'] {
     bottom: calc(var(--bottom) + 50px);
     max-height: calc(100dvh - 70px);
   }
+}
+
+.legacy-panels [popover]:not([data-open]) {
+  display: none;
+}
+.legacy-panels [popover][data-open] {
+  position: fixed;
+  z-index: 4;
+  pointer-events: auto;
+}
+.legacy-panels #extra-views[data-open] {
+  display: grid;
+  width: min(166px, 85vw);
+}
+.legacy-panels #about {
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  max-height: 85vh;
 }

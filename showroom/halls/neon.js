@@ -35,7 +35,7 @@ export function neonTube(points) {
     path.append(new T.QuadraticBezierCurve3(before, corner, after), 8)
     start = after
   }
-  path.append(new T.LineCurve3(start, vertices.at(-1)))
+  path.append(new T.LineCurve3(start, vertices[vertices.length - 1]))
   return path
 }
 

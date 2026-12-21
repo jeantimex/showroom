@@ -1,6 +1,14 @@
 // Disambiguate Model Y parts that share imported materials so trim and glazing can respond
 // independently.
-import { CanvasTexture, Float32BufferAttribute, SRGBColorSpace, Vector3 } from 'three'
+import {
+  Box3,
+  BufferGeometry,
+  CanvasTexture,
+  Float32BufferAttribute,
+  Sphere,
+  SRGBColorSpace,
+  Vector3,
+} from 'three'
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Separate by part before the vehicle adapter assigns its shared finishes.
@@ -20,6 +28,46 @@ export function separateYParts(root) {
     mesh.material.name = role
     if (role === 'Y_Reflector') reflector(mesh.material)
   })
+}
+
+// The export groups the windshield, B-pillars and quarter panes into one
+// transparent draw. Its combined centre sorts behind the far door at shallow
+// front angles. Give each pane its own bounds while sharing the vertex data.
+export function separateYGlass(root) {
+  const mesh = root.getObjectByName('body_mesh_3')
+  if (!mesh?.material?.userData.pane) return
+  mesh.updateWorldMatrix(true, false)
+  const { attributes, index } = mesh.geometry
+  const local = new Vector3(),
+    world = new Vector3()
+  const panes = new Map()
+  for (let i = 0; i < index.count; i += 3) {
+    const first = index.getX(i)
+    world.fromBufferAttribute(attributes.position, first).applyMatrix4(mesh.matrixWorld)
+    // These cuts fall in the empty gaps between disconnected surfaces.
+    const side = world.x > 0 ? 'left' : 'right'
+    const name = world.z > 0 ? 'windshield' : side + (world.z < -0.8 ? '_quarter' : '_pillar')
+    if (!panes.has(name)) panes.set(name, { indices: [], bounds: new Box3() })
+    const { indices, bounds } = panes.get(name)
+    for (let j = i; j < i + 3; j++) {
+      const vertex = index.getX(j)
+      indices.push(vertex)
+      bounds.expandByPoint(local.fromBufferAttribute(attributes.position, vertex))
+    }
+  }
+  for (const [name, { indices, bounds }] of panes) {
+    const part = name === 'windshield' ? mesh : mesh.clone(false)
+    const geometry = new BufferGeometry()
+    Object.assign(geometry.attributes, attributes)
+    geometry.setIndex(indices)
+    geometry.boundingBox = bounds
+    geometry.boundingSphere = bounds.getBoundingSphere(new Sphere())
+    part.geometry = geometry
+    if (part !== mesh) {
+      part.name = 'model_y_' + name
+      mesh.parent.add(part)
+    }
+  }
 }
 
 function displayPlate(mesh) {

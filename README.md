@@ -139,7 +139,9 @@ If a reflected tube zigzags across a door, inspect vertex normals, shared edges 
 
 [Glazing](showroom/vehicle/glazing.js) separates the light reflected by the pane from the background transmitted through it. A Fresnel term increases reflection toward grazing angles. In simplified form the blend is `reflection + background × transmission × (1 − Fresnel)`. This lets the windshield reflect a bright window while preserving cabin detail.
 
-When floating-point color buffers are available, [the cabin pass](showroom/render/refraction.js) copies the scene behind the windows, including view depth. It approximates a 5 mm parallel glass pane, shifts the sample by at most five pixels and suppresses offsets near depth discontinuities and screen edges. It cannot recover objects outside the frame. A mesh that mixes opaque trim with glass stays in the main pass, so split the panes before export.
+When floating-point color buffers are available, [the cabin pass](showroom/render/refraction.js) copies the scene behind the windows, including view depth. The shader estimates pane thickness from orientation, ranging from 4 mm on the sides to 5.6 mm overhead. It uses the refracted path length to attenuate transmission and adds a subtle green tint to the transmitted scene. The offset is capped at five pixels and fades near depth discontinuities and screen edges. It cannot recover objects outside the frame. A mesh that mixes opaque trim with glass stays in the main pass, so split the panes before export.
+
+Keep transparent panes on different sides of the cabin in separate meshes for back-to-front sorting. The [Model Y adapter](vehicles/tesla/model-y/parts.js) separates its windshield, pillars and quarter panes after loading the vertex bake. Each piece has its own sorting centre and shares the original vertex buffers.
 
 Lamp covers, emissive elements and cabin glass are separate roles. Turn **Headlamp glass** and **Lamp emission** off independently to spot an incorrectly assigned mesh. [Bloom](showroom/render/effects.js) thresholds bright HDR samples before filtering so a narrow luminous strip can glow without turning the entire housing white.
 

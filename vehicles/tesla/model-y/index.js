@@ -1,6 +1,6 @@
 // Split shared Tesla materials before generic preparation, then tune individual parts after their
 // final materials exist.
-import { finishYPart, separateYParts } from './parts.js'
+import { finishYPart, separateYGlass, separateYParts } from './parts.js'
 import { refineModelY } from './panel-normals.js'
 import { finishParts } from '../../../showroom/vehicle/finishes.js'
 
@@ -78,6 +78,7 @@ export default {
     preset.prepare = (root, bake) => {
       separateYParts(root)
       const car = prepare(root, bake)
+      separateYGlass(root)
       root.traverse((mesh) => {
         if (mesh.isMesh) finishYPart(mesh)
       })

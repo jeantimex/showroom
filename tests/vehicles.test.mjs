@@ -313,6 +313,41 @@ try {
     bent > 500 && bent < on.width * on.height * 0.12,
     'Unexpected window refraction coverage ' + bent,
   )
+  // The far door once sorted in front of the windshield between 24 and
+  // 25 degrees. Track the same patch on either side, with both glass paths.
+  await p.setViewportSize({ width: 780, height: 450 })
+  for (const refract of [false, true]) {
+    if (refract) await p.evaluate(() => document.querySelector('#refraction').click())
+    for (const sign of [-1, 1]) {
+      const samples = []
+      for (const degrees of [24, 25]) {
+        const angle = (sign * degrees * Math.PI) / 180
+        await p.evaluate(
+          (a) =>
+            window.__app.applyShot({
+              state: { id: 'custom', night: false },
+              camera: {
+                position: [6 * Math.sin(a), 1.55, 6 * Math.cos(a)],
+                target: [0, 1.31, 0.74],
+                fov: 11,
+              },
+            }),
+          angle,
+        )
+        await settle()
+        const { data } = await pixels(p, undefined, {
+          x: sign > 0 ? 245 : 498,
+          y: 185,
+          width: 37,
+          height: 60,
+        })
+        let green = 0
+        for (let i = 1; i < data.length; i += 4) green += data[i]
+        samples.push(green / (37 * 60))
+      }
+      assert(Math.abs(samples[0] - samples[1]) < 10, 'Windshield brightness jumped: ' + samples)
+    }
+  }
   if (cars.includes('bugatti')) {
     // Catch one-pixel glints on the upper Chiron seal as the camera moves.
     await p.setViewportSize({ width: 900, height: 320 })

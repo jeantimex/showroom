@@ -86,7 +86,9 @@ export function rotunda({ ring, disk, add }) {
   disk(4.08, 4.32, 4.28, [0.44, 0.36, 0.29], stone)
   fixture(4.08, 4.36, 0.055)
   ring(4.18, 5.06, 1.33, [0.65, 0.61, 0.53], stone)
-  disk(0, 4.22, 5.7, [1.45, 1.32, 1.14], light)
+  // Broad daylight above the warm perimeter. The fixture shader restores
+  // the warmer lamp color at night without breaking the merged light batch.
+  disk(0, 4.22, 5.7, [1.52, 1.57, 1.62], light)
   for (const r of [5.3, 9.8]) {
     disk(r - 0.015, r + 0.053, 4.31, gold, metal)
     disk(r, r + 0.038, 4.307, warm, light)

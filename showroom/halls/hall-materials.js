@@ -131,6 +131,17 @@ export function surface(type, maps, night, probe, id) {
       )
     } else if (type === 3) {
       if (id === 'rotunda') {
+        // Only the oculus diffuser sits above the ceiling. Change its vertex
+        // color for both the reflected and emitted terms, including the probe.
+        s.vertexShader =
+          'uniform float night;\n' +
+          s.vertexShader.replace(
+            '#include <color_vertex>',
+            `
+            #include <color_vertex>
+            if(position.y>5. && night>.5)vColor.rgb=vec3(1.45,1.32,1.14);
+          `,
+          )
         // The 30 mm diffuser projects to less than one mirror pixel at grazing
         // angles. Spread its flux across a wider strip in the floor pass only.
         s.vertexShader = s.vertexShader.replace(

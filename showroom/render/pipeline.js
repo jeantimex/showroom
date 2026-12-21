@@ -7,6 +7,13 @@ import { jitter, resolve } from './resolve.js'
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 
+// Linear camera gains include exposure and white balance. Keep them fixed
+// across finishes and camera angles. Uncalibrated views use unity gain.
+const neutral = new T.Vector3(1, 1, 1)
+const cameraGains = {
+  rotunda: { day: new T.Vector3(0.89, 1.01, 1.13) },
+}
+
 // Resolve the transparent optical layers before tone mapping and display conversion.
 export function pipeline(renderer, root) {
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
@@ -28,6 +35,7 @@ export function pipeline(renderer, root) {
       blending: T.NormalBlending,
       uniforms: {
         sampleWeight: { value: 1 },
+        cameraGain: { value: neutral },
         glow: { value: bloom.texture },
         occlusion: { value: gtao.texture },
         night: { value: 0 },
@@ -41,6 +49,7 @@ export function pipeline(renderer, root) {
       fragmentShader: `
       varying vec2 v;
       uniform vec2 size,planes;
+      uniform vec3 cameraGain;
       uniform float ao,night,sampleWeight; uniform sampler2D glow,occlusion;
       uniform sampler2D frame,depthMap;
       float depth(vec2 p){
@@ -75,6 +84,7 @@ export function pipeline(renderer, root) {
           if(weight>0.)c*=mix(1.,contact(),weight);
         }
         c+=texture2D(glow,v).rgb*.16;
+        c*=cameraGain;
         c*=mix(vec3(1.),vec3(.94,.98,1.08),night*(1.-smoothstep(0.,.3,lum)));
         c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.02);
         float l=max(.0001,dot(c,vec3(.2126,.7152,.0722)));
@@ -104,6 +114,8 @@ export function pipeline(renderer, root) {
     // Keep their local halo without spreading light across the whole room.
     bloom.render(renderer, target, night, hall === 'garage' ? 2 : undefined)
     pass.material.uniforms.night.value = Number(night)
+    pass.material.uniforms.cameraGain.value =
+      cameraGains[hall]?.[night ? 'night' : 'day'] ?? neutral
     // Restore the centred projection before other consumers read the camera.
     jitter(camera, size, 0)
     finish(renderer, pass, size, index)

@@ -46,11 +46,33 @@ try {
     await p.locator('#hall option').evaluateAll((options) => options.map((option) => option.value)),
     ['alpine', 'rotunda', 'vector', ...(hasGarage ? ['garage'] : [])],
   )
-  // The mirror blocks the overhead key across the white door. Sample
-  // below the baked contact patch, away from the handle and shoulder crease.
   await p.setViewportSize({ width: 960, height: 540 })
   await p.goto(base + '?capture=1&car=model-y&hall=rotunda')
   await settle('rotunda')
+  // Keep the broad key neutral on Pearl White without losing the warm room.
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'oak-daylight' },
+      camera: { position: [5.3, 1.48, 6.8], target: [0, 0.78, 0], fov: 26 },
+    }),
+  )
+  await settle('rotunda')
+  const oak = await capture('screenshots/oak-daylight.png')
+  function patch(x, y) {
+    const rgb = [0, 0, 0]
+    for (let j = y; j < y + 15; j++)
+      for (let i = x; i < x + 20; i++)
+        for (let c = 0; c < 3; c++) rgb[c] += oak[4 * (960 * j + i) + c] / 300
+    return rgb
+  }
+  const hood = patch(277, 266)
+  const wall = patch(100, 105)
+  assert(Math.min(...hood) > 190 && Math.max(...hood) < 248, 'Oak hood exposure ' + hood)
+  assert(Math.max(...hood) - Math.min(...hood) < 15, 'Oak hood color cast ' + hood)
+  assert(wall[0] - wall[2] > 30, 'Missing warmth in Oak Rotunda ' + wall)
+
+  // The mirror blocks the overhead key across the white door. Sample
+  // below the baked contact patch, away from the handle and shoulder crease.
   await p.evaluate(() =>
     window.__app.applyShot({
       state: { id: 'mirror-shadow' },

@@ -40,6 +40,7 @@
     <link rel="stylesheet" href="/app/style.css" />
   </head>
   <body>
+    <audio id="soundtrack" loop preload="none"></audio>
     <canvas aria-label="%FEATURED_CAR% 3D view. Drag to orbit and scroll to zoom."></canvas>
     <div id="loading" data-mode="intro">
       <div class="load-panel">
@@ -137,6 +138,9 @@
             <path d="M11 5Q22 5 22 12T11 19Q8 12 11 5ZM6 6 2 8M6 11 2 13M6 16 2 18" />
           </svg>
         </button>
+        <button id="music" aria-label="Hall music" title="Hall music" aria-pressed="false" disabled>
+          <i data-lucide="music" aria-hidden="true"></i>
+        </button>
         <button id="full" aria-label="Toggle fullscreen" title="Toggle fullscreen">
           <i data-lucide="maximize"></i>
         </button>
@@ -156,6 +160,7 @@
       <div class="label">%FEATURED_MAKE% <b>/</b> %FEATURED_YEAR%</div>
       <h1>%FEATURED_MODEL%</h1>
       <div id="finish" aria-live="polite"></div>
+      <canvas id="spectrum" width="336" height="64" aria-hidden="true" hidden></canvas>
     </section>
     <noscript>
       <section class="fallback">

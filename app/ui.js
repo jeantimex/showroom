@@ -66,7 +66,7 @@ export function setupToolbar(picker, catalog) {
     row.append(link(model + ' by ' + artist, source), ' / ', link(license, licenseUrl))
     $('#asset-credits').append(row)
   }
-  const compact = matchMedia('(max-width: 740px), (max-height: 570px)')
+  const compact = matchMedia('(max-width: 820px), (max-height: 570px)')
   const tools = $('#viewer-tools')
   const sync = () => {
     for (const option of picker.options) {

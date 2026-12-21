@@ -1,6 +1,7 @@
 // Mount one viewer per selected car. Keep history navigation and hall changes independent so
 // switching rooms preserves the current finish.
 import { beginLoading, showError } from './loading.js'
+import { setupMusic } from './music.js'
 import { enableCapture } from './capture.js'
 import {
   $,
@@ -16,6 +17,7 @@ import {
   SlidersHorizontal,
   Rotate3d,
   Maximize,
+  Music,
   CarFront,
   Warehouse,
   ChevronDown,
@@ -31,6 +33,7 @@ createIcons({
     SlidersHorizontal,
     Rotate3d,
     Maximize,
+    Music,
     CarFront,
     Warehouse,
     ChevronDown,
@@ -41,6 +44,7 @@ createIcons({
 })
 const initialView = () => (location.hash === '#roof' ? 'roof' : 'overview')
 let app
+const syncMusic = setupMusic($('#music'), $('#soundtrack'), $('#spectrum'))
 const hallPicker = $('#hall')
 if (import.meta.env.HAS_GARAGE) {
   hallPicker.add(new Option('Underground', 'garage'))
@@ -94,7 +98,10 @@ function mount(id) {
       showError('Hall unavailable. Please try again.')
     },
     onProgress: loading.progress,
-    onChange: (state) => updateControls(app, state),
+    onChange(state) {
+      updateControls(app, state)
+      syncMusic(state.hall)
+    },
   })
   showFinishes(app)
   // Each mount reuses the same loading label. A slow response from the previous

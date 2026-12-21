@@ -1,11 +1,14 @@
 // Fail on external network requests and browser errors while exercising the main navigation and
 // responsive layout.
 import { catalog } from './catalog.mjs'
-import { chiron } from './demo-assets.mjs'
+import { chiron, hasGarage } from './demo-assets.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { base, snapshot } from './browser.mjs'
-const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
+const browser = await chromium.launch({
+  channel: 'chrome',
+  args: ['--enable-unsafe-swiftshader', '--mute-audio'],
+})
 try {
   const p = await browser.newPage({ viewport: { width: 1200, height: 760 } })
   p.on('console', (m) => console.log(m.text().slice(0, 1400)))
@@ -52,6 +55,33 @@ try {
   }
   await p.keyboard.press('Escape')
   console.log('Loaded', await p.inputValue('#model'), 'in Alpine Hall')
+  const music = p.locator('#music')
+  const playing = (file) =>
+    p.waitForFunction((track) => {
+      const audio = document.querySelector('#soundtrack')
+      return (
+        audio.currentSrc.endsWith('/music/' + track + '.mp3') &&
+        !audio.paused &&
+        audio.currentTime > 0 &&
+        !document.querySelector('#spectrum').hidden
+      )
+    }, file)
+  assert.equal(await music.getAttribute('aria-pressed'), 'true')
+  await playing('alpine-hall')
+  for (const [hall, file] of [
+    ['rotunda', 'oak-rotunda'],
+    ['vector', 'light-tunnel'],
+    ...(hasGarage ? [['garage', 'underground']] : []),
+    ['alpine', 'alpine-hall'],
+  ]) {
+    await p.selectOption('#hall', hall)
+    await playing(file)
+    await p.waitForSelector('#loading', { state: 'detached' })
+  }
+  await music.click()
+  await p.waitForSelector('#spectrum.releasing:visible')
+  await music.click()
+  await playing('alpine-hall')
   // Keep the Model Y paint and door checks independent of the landing defaults.
   // A vehicle selection supersedes an in-flight room transition.
   await p.selectOption('#hall', 'rotunda')
@@ -78,6 +108,15 @@ try {
     { width: 734, height: 343 },
   ]) {
     await p.setViewportSize(viewport)
+    await p.click('#tool-toggle')
+    await music.click()
+    if (viewport.width === 393) {
+      await p.waitForFunction(
+        () =>
+          document.querySelector('#soundtrack').paused &&
+          document.querySelector('#spectrum').hidden,
+      )
+    } else await playing('alpine-hall')
     await p.click('#tool-toggle')
     await p.click('#lab')
     await p.waitForSelector('#effects:popover-open')

@@ -84,7 +84,7 @@ export function pipeline(renderer, root) {
       }`,
     }),
   )
-  const render = (scene, camera, ao, night, index, refraction) => {
+  const render = (scene, camera, ao, night, index, refraction, hall) => {
     renderer.getDrawingBufferSize(size)
     jitter(camera, size, index)
     target.setSize(size.x, size.y)
@@ -100,7 +100,9 @@ export function pipeline(renderer, root) {
     renderer.render(scene, camera)
     if (cabin && refraction) cabin.draw(renderer, scene, camera)
     if (ao) gtao.render(renderer, camera, size)
-    bloom.render(renderer, target, night)
+    // Rows of fluorescents fill the frame at low angles in Underground.
+    // Keep their local halo without spreading light across the whole room.
+    bloom.render(renderer, target, night, hall === 'garage' ? 2 : undefined)
     pass.material.uniforms.night.value = Number(night)
     // Restore the centred projection before other consumers read the camera.
     jitter(camera, size, 0)

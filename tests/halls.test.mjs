@@ -68,6 +68,22 @@ try {
   const contrast = (doorLight(300) + doorLight(510)) / 2 - doorLight(410)
   assert(contrast > 15 && contrast < 48, 'Mirror shadow contrast ' + contrast)
   await p.setViewportSize({ width: 1280, height: 720 })
+  // Looking up at several rows of tubes used to wash out even the dark
+  // columns and ceiling gaps far from any lamp.
+  if (hasGarage) {
+    await switchTo('garage')
+    await p.evaluate(() =>
+      window.__app.applyShot({
+        state: { id: 'garage-low' },
+        camera: { position: [2, 0.42, 5.9], target: [0, 1.14, 0.1], fov: 37 },
+      }),
+    )
+    await settle('garage')
+    const low = await capture('screenshots/garage-low.png')
+    let shadows = 0
+    for (let i = 1; i < low.length / 2; i += 4) if (low[i] < 22) shadows++
+    assert(shadows > (low.length / 8) * 0.08, 'Garage bloom washed out the ceiling')
+  }
   // Low three-quarter cameras for comparison with the London and Geneva photos.
   for (const [car, position] of [
     ...(chiron ? [['bugatti', [3.7, 0.57, 5.7]]] : []),

@@ -115,10 +115,11 @@ export function bloomPass(type) {
         pass.dispose()
       }
     },
-    render(renderer, input, night) {
+    render(renderer, input, night, levels = down.length) {
       uniforms.threshold.value = night ? 1.6 : 1.4
       let source = input
-      for (const [i, dest] of down.entries()) {
+      for (let i = 0; i < levels; i++) {
+        const dest = down[i]
         const divisor = i === 0 ? 4 : 2
         dest.setSize(
           Math.max(1, Math.floor(source.width / divisor)),
@@ -131,11 +132,11 @@ export function bloomPass(type) {
         reduce.render(renderer)
         source = dest
       }
-      for (let i = up.length - 1; i >= 0; i--) {
+      for (let i = levels - 2; i >= 0; i--) {
         const dest = up[i]
         dest.setSize(down[i].width, down[i].height)
         uniforms.stepUV.value.set(1.5 / source.width, 1.5 / source.height)
-        uniforms.gain.value.set(weights[i], i === up.length - 1 ? weights[i + 1] : 1)
+        uniforms.gain.value.set(weights[i], i === levels - 2 ? weights[i + 1] : 1)
         uniforms.src.value = source.texture
         uniforms.fine.value = down[i].texture
         renderer.setRenderTarget(dest)

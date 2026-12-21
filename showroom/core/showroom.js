@@ -188,7 +188,7 @@ export function createShowroom(
     if (sample < sampleCount) {
       if (sample === 0 && mirrors) lighting.drawMirrors(mirrors, camera)
       lighting.beginSample(sample)
-      render(scene, camera, effects.ao, effects.night, sample++, effects.refraction)
+      render(scene, camera, effects.ao, effects.night, sample++, effects.refraction, hall)
       dirty = false
     }
   }

@@ -138,7 +138,6 @@ try {
   for (const [car, hero] of [
     ['aventador', 'alpine'],
     ['centenario', 'rotunda'],
-    ['db5', 'alpine'],
     ['sf26', 'alpine'],
     ['model-y', 'vector'],
   ]) {
@@ -179,7 +178,7 @@ try {
     for (let i = 1; i < day.length; i += 4) if (Math.abs(day[i] - night[i]) > 8) changed++
     assert(changed > day.length / 40, hero + ' night lighting did not change')
     await p.evaluate((id) => {
-      const z = id === 'model-y' ? 1.48 : id === 'db5' || id === 'sf26' ? 1.5 : 1.26
+      const z = id === 'model-y' ? 1.48 : id === 'sf26' ? 1.5 : 1.26
       window.__app.applyShot({
         state: { id: 'wheel', night: false },
         camera: { position: [2.45, 0.53, z + 0.88], target: [0.9, 0.37, z], fov: 31 },

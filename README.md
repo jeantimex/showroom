@@ -18,12 +18,9 @@ Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag t
 | Lamborghini Aventador LP 700-4  | [Alpine Hall](https://jeantimex.github.io/showroom/?car=aventador&hall=alpine)   | Skylight reflections, tire contact and shadows beneath the front splitter |
 | Lamborghini Centenario Roadster | [Oak Rotunda](https://jeantimex.github.io/showroom/?car=centenario&hall=rotunda) | Warm rings of light sweeping over blue paint                              |
 | Ferrari SF-26                   | [Alpine Hall](https://jeantimex.github.io/showroom/?car=sf26&hall=alpine)        | Open cockpit, slick tyres and selectable paint beneath the racing decals  |
-| Aston Martin DB5                | [Alpine Hall](https://jeantimex.github.io/showroom/?car=db5&hall=alpine)         | Silver Birch paint, chrome wire wheels and the BMT 216A plates            |
 | Tesla Model Y Performance       | [Light Tunnel](https://jeantimex.github.io/showroom/?car=model-y&hall=vector)    | Switch to night and follow the neon reflections across adjacent panels    |
 
 ![Ferrari SF-26 in Alpine Hall](docs/sf26-alpine.jpg)
-
-![Silver Birch Aston Martin DB5 in Alpine Hall](docs/db5-alpine.jpg)
 
 ![Showroom interface with the vehicle and hall selectors, paint swatches and camera presets](docs/showroom-controls.jpg)
 

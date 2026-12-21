@@ -18,12 +18,6 @@ const shots = [
     camera: { position: [4.5, 1.57, 6.3], target: [0, 0.52, 0.36], fov: 24 },
   },
   {
-    name: 'db5-alpine',
-    car: 'db5',
-    hall: 'alpine',
-    camera: { position: [3.8, 1.12, 5.6], target: [0, 0.64, 0.38], fov: 25 },
-  },
-  {
     name: 'centenario-rotunda',
     car: 'centenario',
     hall: 'rotunda',

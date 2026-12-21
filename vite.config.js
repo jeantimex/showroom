@@ -35,9 +35,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
         chiron ? 'Bugatti Chiron' : 'Lamborghini Aventador LP 700-4',
       ),
       'import.meta.env.FEATURED_BRANDS': JSON.stringify(
-        chiron
-          ? 'Bugatti, Lamborghini, Ferrari, Aston Martin and Tesla'
-          : 'Lamborghini, Ferrari, Aston Martin and Tesla',
+        chiron ? 'Bugatti, Lamborghini, Ferrari and Tesla' : 'Lamborghini, Ferrari and Tesla',
       ),
       'import.meta.env.HAS_CHIRON': JSON.stringify(chiron),
       'import.meta.env.HALL_COUNT': JSON.stringify(garage ? 'four' : 'three'),

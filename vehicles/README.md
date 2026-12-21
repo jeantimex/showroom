@@ -44,6 +44,7 @@ const options = {
 - Set `spec.defaultFinish` to a finish name to select it on load without changing swatch order. If omitted, the first finish is selected.
 - Omit `windows` for automatic cabin glass detection. An empty array disables detection.
 - Each hall supplies its own lighting. Set `aoUrl` relative to `public/models/` for a baked occlusion map. Rebuild the AO data if vertex order changes.
+- A finish can supply a fifth entry such as `{ specular: "#ff9824", ior: 1.94, coat: 0.45 }` to approximate a pearl reflection under the clearcoat. The Aventador uses this for Arancio Argos. These are rendering parameters estimated from photographs.
 - Set `spec.flakeDensity` from 0 to 1 to tune the metallic base under the clearcoat. The default is 0. Both Lamborghini presets use 0.72. Check broad panels in Alpine Hall and the narrow fluorescent highlights in Underground before changing the paint swatches.
 - Use `spec.tune(root, signal)` for material or geometry corrections. A hook can return a promise. Forward the abort signal to background jobs and finish all vertex changes before the promise resolves so the AO offsets remain valid. For work before material matching, see the [Model Y adapter](tesla/model-y/index.js). Keep related helpers beside the definition.
 - Run `npm run verify` to exercise each entry in Chrome, including credits, camera views and paint switching when multiple finishes are available. Add close-up checks for model-specific details as needed.

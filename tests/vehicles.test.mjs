@@ -128,6 +128,36 @@ try {
         gaps.map((mm) => mm.toFixed(3)),
       )
     }
+    if (id === 'aventador') {
+      // Lock the sky reflection and sample the hood clear of seams and the badge.
+      await p.setViewportSize({ width: 800, height: 420 })
+      await p.evaluate(() =>
+        window.__app.applyShot({
+          state: { id: 'paint-check' },
+          camera: { position: [0.13, 1.97, 6.45], target: [0, 0.53, 0], fov: 25 },
+        }),
+      )
+      const hood = async (name) => {
+        await p.getByTitle(name).evaluate((b) => b.click())
+        await settle()
+        const { data, width } = await pixels(p)
+        const rgb = [0, 0, 0]
+        for (let y = 253; y < 273; y++)
+          for (let x = 345; x < 375; x++)
+            for (let c = 0; c < 3; c++) rgb[c] += data[(y * width + x) * 4 + c] / 600
+        return rgb
+      }
+      const orange = await hood('Arancio Argos')
+      const red = await hood('Rosso Mars')
+      assert(orange[0] > 180 && orange[1] - orange[2] > 25, 'Pale or pink Argos ' + orange)
+      assert(red[0] > 170 && red[0] - red[1] > 115 && orange[1] - red[1] > 24, 'Mars finish ' + red)
+      const restored = await hood('Arancio Argos')
+      assert(
+        restored.every((v, i) => Math.abs(v - orange[i]) < 2),
+        'Pearl finish changed after repaint',
+      )
+      await p.setViewportSize({ width: 1050, height: 650 })
+    }
     // Aim down at the floor beyond the bumper. Verify actual illumination
     // independently of visible lens pixels and the planar reflection.
     if (calibrated.includes(id)) {

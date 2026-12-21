@@ -1,0 +1,71 @@
+<svg id="still" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" width="960" height="340" role="img" aria-labelledby="title description">
+  <title id="title">From skylight to reflection</title>
+  <desc id="description">A probe captures the lit room. PMREM filters it into progressively softer reflections. Glossy paint and rough rubber sample different levels.</desc>
+  <style>
+    text { font: 17px Arial, sans-serif; fill: #c0cede }
+    .label { font: bold 14px monospace; letter-spacing: 1.5px; fill: #caf783 }
+    .head { font: bold 21px Arial, sans-serif; fill: #f5f9ff }
+    .flow { stroke-dasharray: 7 12; animation: flow 1.8s linear infinite }
+    @keyframes flow { to { stroke-dashoffset: -57 } }
+
+    :target * { animation: none !important }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1">
+      <stop stop-color="#192330"/><stop offset="1" stop-color="#0c121b"/>
+    </linearGradient>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#caf783"/>
+    </marker>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#86caff"/><stop offset="1" stop-color="#e4f3ff"/>
+    </linearGradient>
+    <linearGradient id="metal" x2=".1" y2="1">
+      <stop stop-color="#213d59"/><stop offset=".32" stop-color="#9cd4ff"/>
+      <stop offset=".48" stop-color="#1a3657"/><stop offset=".5" stop-color="#090f1b"/>
+      <stop offset=".85" stop-color="#354f65"/><stop offset="1" stop-color="#7595ac"/>
+    </linearGradient>
+    <radialGradient id="rubber" cx=".38" cy=".2" r=".85">
+      <stop stop-color="#8195a6"/><stop offset=".5" stop-color="#354251"/><stop offset=".88" stop-color="#141e29"/><stop offset="1" stop-color="#253443"/>
+    </radialGradient>
+    <filter id="medium"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="8"/></filter>
+    <g id="capture">
+      <rect width="178" height="38" fill="#395573"/>
+      <path d="M0 4H178V16H0Z" fill="#ecfaff"/>
+      <path d="M26 0V38M68 0V38M110 0V38M152 0V38" stroke="#203449" stroke-width="8"/>
+      <path d="M0 26H178V38H0Z" fill="#111822"/>
+    </g>
+  </defs>
+  <rect width="960" height="340" rx="18" fill="url(#bg)"/>
+  <text class="label" x="32" y="39">01 / ROOM PROBE</text>
+  <text class="label" x="380" y="39">02 / PMREM</text>
+  <text class="label" x="656" y="39">03 / SURFACE</text>
+  <g stroke="#304357" stroke-width="2">
+    <path fill="url(#sky)" d="M40 72H302L253 119H88Z"/>
+    <path d="M40 72V240L88 207V119ZM302 72V240L253 207V119Z" fill="#34475a"/>
+    <path d="M88 119H253V207H88Z" fill="#5b7489"/>
+    <path fill="#283746" d="M40 240 88 207H253L302 240Z"/>
+    <path d="M64 96H278M104 72 130 119V207M171 72V119M237 72 212 119V207" fill="none" stroke-width="5"/>
+  </g>
+  <path d="M171 162 69 87H270Z" fill="#c6ecff" opacity=".14"/>
+  <path class="flow" d="M73 87 171 162M268 87 171 162M61 216 171 162M278 216 171 162" stroke="#e4faff" stroke-width="2"/>
+  <circle cx="171" cy="162" r="16" fill="#142330" stroke="#caf783" stroke-width="2"/>
+  <circle cx="171" cy="162" r="6" fill="#caf783"/>
+  <path d="M314 158H364M573 158H632" stroke="#caf783" stroke-width="2" marker-end="url(#tip)"/>
+  <use href="#capture" x="380" y="82"/>
+  <use href="#capture" x="380" y="140" filter="url(#medium)"/>
+  <use href="#capture" x="380" y="198" filter="url(#soft)"/>
+  <circle cx="718" cy="151" r="63" fill="url(#metal)" stroke="#719abb"/>
+  <path d="M665 128Q698 87 763 120L769 132Q700 104 663 141Z" fill="#effcff"/>
+  <path d="M685 104 690 133M716 98V130M747 104 741 130" stroke="#173246" stroke-width="5"/>
+  <circle cx="866" cy="151" r="63" fill="url(#rubber)" stroke="#526677"/>
+  <g text-anchor="middle">
+    <text x="718" y="242">Paint</text><text x="866" y="242">Rubber</text>
+    <text class="head" x="171" y="285">Capture the hall</text>
+    <text class="head" x="469" y="285">Filter by roughness</text>
+    <text class="head" x="791" y="285">Sample the reflection</text>
+    <text x="171" y="312">1 m above the floor</text><text x="469" y="312">Sharp to blurred</text><text x="791" y="312">One room, two finishes</text>
+  </g>
+</svg>

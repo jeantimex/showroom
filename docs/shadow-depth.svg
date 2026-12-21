@@ -1,0 +1,82 @@
+<svg id="still" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" width="960" height="340" role="img" aria-labelledby="title description">
+  <title id="title">Why the Ferrari nose support casts a shadow</title>
+  <desc id="description">Parallel rays hit a narrow support before they reach the nose. Depth comparisons near the edge mix lit and blocked samples, softening the shadow across paint and decals.</desc>
+  <style>
+    text { font: 17px Arial, sans-serif; fill: #c0cede }
+    .label { font: bold 14px monospace; letter-spacing: 1.5px; fill: #caf783 }
+    .head { font: bold 21px Arial, sans-serif; fill: #f5f9ff }
+    .flow { stroke-dasharray: 7 12; animation: flow 1.8s linear infinite }
+    @keyframes flow { to { stroke-dashoffset: -57 } }
+
+    :target * { animation: none !important }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1">
+      <stop stop-color="#192330"/><stop offset="1" stop-color="#0c121b"/>
+    </linearGradient>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#caf783"/>
+    </marker>
+    <linearGradient id="red" x2="0" y2="1">
+      <stop stop-color="#ff6150"/><stop offset=".38" stop-color="#cb201b"/><stop offset="1" stop-color="#5b0d19"/>
+    </linearGradient>
+    <linearGradient id="penumbra">
+      <stop stop-color="#250e17" stop-opacity=".66"/><stop offset=".78" stop-color="#250e17" stop-opacity=".66"/>
+      <stop offset="1" stop-color="#250e17" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <rect width="24" height="24" fill="none" stroke="#718195" stroke-opacity=".4"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="340" rx="18" fill="url(#bg)"/>
+  <text class="label" x="32" y="39">01 / LIGHT VIEW</text>
+  <text class="label" x="494" y="39">02 / DEPTH TEST</text>
+  <text class="label" x="746" y="39">03 / RESULT</text>
+  <path d="M32 226H433V256H32Z" fill="url(#red)"/>
+  <path d="M198 226 198 96 341 226Z" fill="#090e16" opacity=".72"/>
+  <path d="M198 226H357V251H198Z" fill="url(#penumbra)"/>
+  <g stroke-width="2" fill="none">
+    <path class="flow" d="M13 115 127 220M54 77 180 192M300 115 414 219" stroke="#caf783" marker-end="url(#tip)"/>
+    <path d="M199 203 223 225M199 98 338 225" stroke="#758598" stroke-dasharray="4 5"/>
+  </g>
+  <path d="M183 226V96H198V226" stroke="#aec3da" stroke-width="2" fill="#374859"/>
+  <circle cx="190" cy="99" r="5" fill="#caf783"/>
+  <path d="M201 89H247" stroke="#90a0b4"/>
+  <text x="254" y="94">Support</text>
+  <text x="235" y="208" fill="#e2e9f1">Blocked</text>
+  <path d="M437 163H476M676 163H721" stroke="#caf783" stroke-width="2" marker-end="url(#tip)"/>
+  <g>
+    <rect x="494" y="80" width="168" height="168" fill="#203349"/>
+    <path d="M494 80H588L567 248H494Z" fill="#0b111b"/>
+    <rect x="494" y="80" width="168" height="168" fill="url(#grid)"/>
+    <circle cx="578" cy="164" r="68" fill="none" stroke="#bbccdf" stroke-dasharray="3 5"/>
+    <circle cx="580" cy="164" r="3.6" fill="#caf783"/>
+    <circle cx="574" cy="168" r="3.6" fill="#899ab3"/>
+    <circle cx="579" cy="154" r="3.6" fill="#caf783"/>
+    <circle cx="587" cy="175" r="3.6" fill="#caf783"/>
+    <circle cx="560" cy="161" r="3.6" fill="#899ab3"/>
+    <circle cx="597" cy="152" r="3.6" fill="#caf783"/>
+    <circle cx="571" cy="189" r="3.6" fill="#899ab3"/>
+    <circle cx="564" cy="137" r="3.6" fill="#899ab3"/>
+    <circle cx="610" cy="176" r="3.6" fill="#caf783"/>
+    <circle cx="543" cy="178" r="3.6" fill="#899ab3"/>
+    <circle cx="596" cy="126" r="3.6" fill="#caf783"/>
+    <circle cx="592" cy="208" r="3.6" fill="#caf783"/>
+    <circle cx="535" cy="139" r="3.6" fill="#899ab3"/>
+    <circle cx="631" cy="152" r="3.6" fill="#caf783"/>
+    <circle cx="545" cy="211" r="3.6" fill="#899ab3"/>
+    <circle cx="570" cy="103" r="3.6" fill="#899ab3"/>
+  </g>
+  <path d="M750 84H921L900 246H729Z" fill="url(#red)"/>
+  <path d="M761 131H883L872 206H750Z" fill="#f0f3f7" opacity=".93"/>
+  <path d="M750 84H844L823 246H729Z" fill="url(#penumbra)"/>
+  <g text-anchor="middle">
+    <text class="head" x="229" y="286">Find the nearest surface</text>
+    <text x="229" y="312">The upright intercepts the light.</text>
+    <text class="head" x="578" y="286">Filter 16 samples</text>
+    <text x="578" y="312">Green samples are lit.</text>
+    <text class="head" x="829" y="286">Shade both layers</text>
+    <text x="829" y="312">Paint and decal</text>
+  </g>
+</svg>

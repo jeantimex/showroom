@@ -1,0 +1,68 @@
+<svg id="still" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" width="960" height="340" role="img" aria-labelledby="title description">
+  <title id="title">Light paths in automotive paint</title>
+  <desc id="description">The outer clearcoat reflects a narrow white highlight. Angled flakes redirect a wider tinted reflection. Pigment determines the base color.</desc>
+  <style>
+    text { font: 17px Arial, sans-serif; fill: #c0cede }
+    .label { font: bold 14px monospace; letter-spacing: 1.5px; fill: #caf783 }
+    .head { font: bold 21px Arial, sans-serif; fill: #f5f9ff }
+    .flow { stroke-dasharray: 7 12; animation: flow 1.8s linear infinite }
+    @keyframes flow { to { stroke-dashoffset: -57 } }
+    .sweep { animation: slide 4s ease-in-out infinite alternate }
+    @keyframes slide { from { transform: translateX(-120px) } to { transform: translateX(122px) } }
+    :target * { animation: none !important }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1">
+      <stop stop-color="#192330"/><stop offset="1" stop-color="#0c121b"/>
+    </linearGradient>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#caf783"/>
+    </marker>
+    <linearGradient id="orange" x2=".12" y2="1">
+      <stop stop-color="#76200f"/><stop offset=".19" stop-color="#ff7138"/>
+      <stop offset=".41" stop-color="#fe480f"/><stop offset=".66" stop-color="#a51b06"/>
+      <stop offset=".7" stop-color="#6b1507"/><stop offset="1" stop-color="#300c07"/>
+    </linearGradient>
+    <linearGradient id="coat" x2=".8" y2=".3">
+      <stop stop-color="#5aa3c7" stop-opacity=".4"/><stop offset=".63" stop-color="#d9faff" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#467591" stop-opacity=".5"/>
+    </linearGradient>
+    <pattern id="flakes" width="50" height="29" patternUnits="userSpaceOnUse">
+      <path d="M2 8 17 5M22 21 36 24M39 11 48 6" stroke="#ffdb8d" stroke-width="3"/>
+      <path d="M4 24 12 20M23 10 30 12" stroke="#8d3216" stroke-width="3"/>
+    </pattern>
+    <clipPath id="panel"><path d="M601 111Q710 63 922 95L922 234Q790 210 601 264Z"/></clipPath>
+    <linearGradient id="sweep">
+      <stop stop-color="white" stop-opacity="0"/><stop offset=".47" stop-color="white" stop-opacity=".32"/>
+      <stop offset=".52" stop-color="white" stop-opacity=".9"/><stop offset=".56" stop-color="white" stop-opacity=".26"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="340" rx="18" fill="url(#bg)"/>
+  <text class="label" x="32" y="39">PAINT / CROSS SECTION</text>
+  <text class="label" x="601" y="39">AS THE VIEW CHANGES</text>
+  <path d="M38 205H342V258H38Z" fill="#be320c"/>
+  <path d="M38 207H342" stroke="#ff7232" stroke-width="4"/>
+  <path d="M38 157H342V205H38Z" fill="#d95b22"/>
+  <path d="M38 157H342V205H38Z" fill="url(#flakes)"/>
+  <path d="M38 111H342V157H38Z" fill="url(#coat)" stroke="#afe1fc"/>
+  <g fill="none" stroke-width="2.5" stroke="#caf783">
+    <path d="M62 60 132 111 202 60" marker-end="url(#tip)"/>
+    <path d="M132 111 167 177 272 111 313 60" opacity=".55"/>
+    <path class="flow" d="M132 111 167 177 272 111 313 60" marker-end="url(#tip)"/>
+  </g>
+  <path d="M151 182 182 173" stroke="#ffffda" stroke-width="5"/>
+  <path d="M342 130H367M342 180H367M342 230H367" stroke="#8494a7"/>
+  <text class="head" x="377" y="130">Clearcoat</text><text x="377" y="150">Sharp reflections</text>
+  <text class="head" x="377" y="181">Flakes</text><text x="377" y="201">Broader highlights</text>
+  <text class="head" x="377" y="232">Pigment</text><text x="377" y="252">Body color</text>
+  <g clip-path="url(#panel)">
+    <rect x="600" y="72" width="323" height="198" fill="url(#orange)"/>
+    <path d="M596 137Q749 56 929 110" fill="none" stroke="#ffdac2" stroke-width="5"/>
+    <path d="M595 217Q741 195 929 201" stroke="#ff9554" fill="none"/>
+    <path class="sweep" d="M700 60H873V272H700Z" fill="url(#sweep)"/>
+  </g>
+  <text x="38" y="306">The coat reflects the room above the colored base.</text>
+  <text x="601" y="306">The highlight follows the curve.</text>
+</svg>

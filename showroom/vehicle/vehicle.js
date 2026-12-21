@@ -112,6 +112,8 @@ export function vehicle({
       const pending = tune?.(root, signal)
       return pending?.then ? pending.then(finish) : finish()
       function finish() {
+        let coatEnabled = true,
+          coatLevel = 1
         const strength = { value: 1 }
         for (const paint of paints.values()) metallicPaint(paint, size.y, flakeDensity)
         for (const m of lamps)
@@ -134,17 +136,23 @@ export function vehicle({
           footprint: [size.x * 0.34, length * 0.37, ...(wheels ?? [size.x * 0.41, length * 0.29])],
           pose: defaultPose(size),
           color(i) {
-            const [, hex, metal = 0.85, rough = 0.36] = finishes[i]
+            const [, hex, metal = 0.85, rough = 0.36, optics] = finishes[i]
+            coatLevel = optics?.coat ?? 1
             for (const m of paints.values()) {
+              m.clearcoat = coatEnabled ? coatLevel : 0
               m.color.set(hex)
               m.metalness = metal
               m.roughness = rough
+              // Reused materials must lose the pearl tint on the next swatch.
+              m.specularColor.set(optics?.specular ?? 0xffffff)
+              m.ior = optics?.ior ?? 1.5
             }
           },
           effects(coat, ao) {
             strength.value = Number(ao)
+            coatEnabled = coat
             for (const m of paints.values()) {
-              m.clearcoat = Number(coat)
+              m.clearcoat = coat ? coatLevel : 0
               m.needsUpdate = true
             }
           },

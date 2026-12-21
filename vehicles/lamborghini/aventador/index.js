@@ -35,7 +35,18 @@ export default {
     paint: ['paint_body'],
     windows: ['glass', 'glass_door'],
     glass: ['lamp_front_lens', 'lamp_rear_lens'],
-    finishes: [['Arancio Argos', '#ee570b', 0.68, 0.32], ...finishes.slice(1)],
+    // Arancio Argos (8B8B) is a pearl finish. A warm reflection under
+    // the neutral clearcoat keeps bright panels orange under a cool skylight.
+    finishes: [
+      ['Arancio Argos', '#ff4104', 0.08, 0.34, { specular: '#ff9824', ior: 1.94, coat: 0.45 }],
+      ...finishes
+        .slice(1)
+        .map((finish) =>
+          finish[0] === 'Rosso'
+            ? ['Rosso Mars', '#f51208', 0.04, 0.33, { specular: '#ff7156', coat: 0.5 }]
+            : finish,
+        ),
+    ],
     defaultFinish: 'Arancio Argos',
     projector: 'lamp_front_reflector',
     headlamps: [{ origin: [0.719, 0.591, 1.86], width: 0.29, power: 1, radii: [0.038, 0.038] }],

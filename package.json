@@ -19,6 +19,7 @@
     "verify": "npm run lint && npm run format:check && npm run test:catalog && npm run build && node tests/preview.mjs",
     "test:catalog": "node tests/catalog.test.mjs",
     "docs:shots": "npm run build && node tools/readme-shots.mjs",
+    "docs:shots:licensed": "vite build --mode licensed-pages && node tools/readme-shots.mjs --licensed",
     "build:pages:licensed": "vite build --base=/showroom/ --mode licensed-pages",
     "build:pages:chiron": "vite build --base=/showroom/ --mode chiron-pages",
     "build:pages": "vite build --base=/showroom/"

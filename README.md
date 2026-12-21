@@ -8,7 +8,14 @@
 
 Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag to orbit, pinch or scroll to zoom, and use the vertical swatches to compare finishes. The car stays in place while you change the room or toggle the vehicle lights.
 
-**Try a lighting comparison.** Switch the Aventador from Alpine Hall to Light Tunnel and follow the change from broad skylight reflections to narrow neon strips across the same paint.
+[Open the Aventador in Alpine Hall](https://jeantimex.github.io/showroom/?car=aventador&hall=alpine). Switch between **Arancio Argos** and **Rosso Mars** without moving the camera. Then switch to Light Tunnel and watch how the same hood bends the neon reflections.
+
+<details>
+<summary>Compare Rosso Mars from the same camera</summary>
+
+![Rosso Mars red Aventador LP 700-4 from the same low angle in Alpine Hall](docs/aventador-rosso-mars.jpg)
+
+</details>
 
 ## Explore the collection
 
@@ -101,16 +108,21 @@ Pages serves these files publicly. Git ignore rules keep them out of new source 
 
 ## How the renderer works
 
-The image combines physically based materials, precomputed lighting and a few deliberate approximations. The renderer uses rasterization. It captures the room for indirect lighting, renders separate views for planar reflections and uses screen-space data for small optical effects. Each technique solves a different problem.
+Start with a straight line in the ceiling. Its reflection tells you how the hood curves, its width tells you how rough the paint is, and a break in the line can reveal a panel seam. The renderer combines physically based rendering (PBR), a captured lighting environment and separate reflection cameras to preserve those cues as you orbit.
+
+The four diagrams below are animated SVGs. Each also works as a still illustration when reduced motion is enabled.
 
 ### 1. Give the bodywork something to reflect
 
 A polished hood reads as curved because a straight beam bends in its reflection. A uniformly bright environment can flatten that cue. Alpine Hall has bright glazing separated by dark mullions, a roof grid and concrete supports. A broad highlight reveals the panel shape, while a narrow seam exposes mistakes in the normals.
 
-The lighting pipeline has three stages.
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/room-lighting.svg#still">
+  <img src="docs/room-lighting.svg" alt="Room lighting flows into a probe one metre above the floor. Filtering lets paint reflect crisp window frames while rubber shows a soft gradient.">
+</picture>
 
 1. **Light the architecture.** [The hall library](showroom/halls/library.js) loads a 1K HDR panorama for daylight. Alpine Hall also uses a separate 8K-wide mountain panorama for the visible view through the glass. This keeps distant landscape detail independent of the texture used to light rough surfaces. Embedded viewers can also enable night lighting with a [shared set of softboxes](showroom/lighting/softboxes.js).
-2. **Capture the room from the car.** [The room probe](showroom/lighting/probe.js) temporarily offsets the architecture so the capture point sits one metre above the floor. It includes a simplified ground surface with reduced bounce under the car. Three.js prefilters this capture with PMREM, which lets rough materials sample a blurrier version of the same surroundings.
+2. **Capture the room from the car.** [The room probe](showroom/lighting/probe.js) temporarily offsets the architecture so the capture point sits one metre above the floor. It includes a simplified ground surface with reduced bounce under the car. Three.js produces a prefiltered mipmapped radiance environment map (PMREM), which lets rough materials sample a blurrier version of the same surroundings.
 3. **Reuse the capture.** [The lighting controller](showroom/lighting/lighting.js) rebuilds the probe when the room or day/night state changes. Orbiting and changing paint reuse it. Rebuilding on every frame would add work without moving the capture point.
 
 In Alpine Hall the skylight supplies the key light. The side panes transmit less light into the probe so the doors and lower panels stay darker than the hood. This leaves the visible mountain panorama unchanged. Compare a light and dark paint from the same angle before changing a hall's intensity.
@@ -123,6 +135,11 @@ In Alpine Hall the floor and paint project the same roof grid along the sun dire
 
 ![Blue Centenario Roadster in Oak Rotunda under warm circular lighting](docs/centenario-rotunda.jpg)
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/paint-layers.svg#still">
+  <img src="docs/paint-layers.svg" alt="A cutaway shows light reflecting from clearcoat and metallic flakes above the pigment. A highlight moves across the curved panel.">
+</picture>
+
 [The vehicle adapter](showroom/vehicle/vehicle.js) upgrades matched body materials to Three.js physical materials. [The paint shader](showroom/vehicle/materials.js) modifies specific shader chunks so the body can keep its original texture information while responding to the selected finish.
 
 - **Base color and roughness** control the broad response. At grazing angles a tint adjustment darkens the pigment. A height-based reduction in indirect light keeps low rocker panels from receiving as much fill as the roof.
@@ -130,6 +147,8 @@ In Alpine Hall the floor and paint project the same roof grid along the sun dire
 - **Clearcoat** carries the sharp reflection of the room. A small procedural normal variation mimics orange peel. Screen-space derivatives fade the variation and grain when a pixel covers too much surface to resolve them.
 - **Panel edges** can use [an optional shader bevel](showroom/vehicle/bevel.js). It blends toward a neighboring normal over about 1.65 mm and fades out when the bevel is too small on screen. This rounds a highlight but leaves the silhouette unchanged.
 - **Material-specific details** stay with the model. The [Chiron](vehicles/bugatti/chiron/index.js) retains weave contrast when recolored. The [Model Y](vehicles/tesla/model-y/panel-normals.js) refines selected panels and window seals before shading.
+
+The [Aventador](vehicles/lamborghini/aventador/index.js) uses different reflection settings for each finish. Arancio Argos has a warm pearl reflection beneath the clearcoat. Rosso Mars has a less metallic base and a softer red reflection. The values approximate [Arancio Argos](https://www.flickr.com/photos/79753790@N07/albums/72177720324652050) and [Rosso Mars](https://www.flickr.com/photos/79753790@N07/50480811588) in dealer photographs. Changing swatches resets the specular tint, index of refraction and clearcoat strength together.
 
 The [Ferrari SF-26](vehicles/ferrari/sf26/index.js) stores several colors in one paint texture. A red mask confines swatch changes to the racing red panels and preserves the white and carbon areas. The sponsor graphics remain separate. For tyres without texture maps, the [sidewall helper](showroom/vehicle/sidewalls.js) uses each axle's position and rolling radius to align moulded lettering and ribs. The SF-26 keeps its supplied slicks and sidewall maps.
 
@@ -141,11 +160,16 @@ The toolbar toggles the vehicle lights independently of daylight. Each road car 
 
 [Glazing](showroom/vehicle/glazing.js) separates the light reflected by the pane from the background transmitted through it. A Fresnel term increases reflection toward grazing angles. In simplified form the blend is `reflection + background × transmission × (1 − Fresnel)`. This lets the windshield reflect a bright window while preserving cabin detail.
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/cabin-glass.svg#still">
+  <img src="docs/cabin-glass.svg" alt="The renderer saves the cabin and depth, shifts the glass sample by up to five pixels, then adds moving reflections of the room.">
+</picture>
+
 When floating-point color buffers are available, [the cabin pass](showroom/render/refraction.js) copies the scene behind the windows, including view depth. The shader estimates pane thickness from orientation, ranging from 4 mm on the sides to 5.6 mm overhead. It uses the refracted path length to attenuate transmission and adds a subtle green tint to the transmitted scene. The offset is capped at five pixels and fades near depth discontinuities and screen edges. It cannot recover objects outside the frame. A mesh that mixes opaque trim with glass stays in the main pass, so split the panes before export.
 
 Keep transparent panes on different sides of the cabin in separate meshes for back-to-front sorting. The [Model Y adapter](vehicles/tesla/model-y/parts.js) separates its windshield, pillars and quarter panes after loading the vertex bake. Each piece has its own sorting centre and shares the original vertex buffers.
 
-Lamp covers, emissive elements and cabin glass are separate roles. Turn **Headlamp glass** and **Vehicle lights** off independently to spot an incorrectly assigned mesh. [Bloom](showroom/render/effects.js) thresholds bright HDR samples before filtering so a narrow luminous strip can glow without turning the entire housing white.
+Lamp covers, emissive elements and cabin glass are separate roles. Turn **Headlamp glass** and **Vehicle lights** off independently to spot an incorrectly assigned mesh. [Bloom](showroom/render/effects.js) thresholds bright HDR samples before filtering so a narrow luminous strip can glow without turning the entire housing white. Underground uses only the two finest bloom levels to keep the fluorescent tubes bright without washing out the garage.
 
 ### 4. Anchor the tires and control reflected light
 
@@ -161,7 +185,12 @@ A car can appear to float even when its lowest vertex touches the floor. Check a
 | Projected masks         | Contact under the chassis and a directional shadow in Alpine Hall  | [Car shadow](showroom/lighting/car-shadow.js) and [pier projection](showroom/halls/alpine.js)  |
 | Part-specific materials | Rubber grain, alloy, enamel and circular machining marks on rotors | [Finish roles](showroom/vehicle/finishes.js)                                                   |
 
-The car casts shadows on itself using a 2048 x 2048 depth map. Alpine Hall uses the floor shadow's daylight direction. Other halls approximate the dominant overhead light bank with one direction. A 16-sample filter softens the edges and adjusts the depth comparison for the slope of each panel. The renderer reuses the map while orbiting and changing paint, then updates it when the light direction or door pose changes. The Ferrari decals receive shadows without casting the outline of their transparent backing. Glass and emissive output stay clear.
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/shadow-depth.svg#still">
+  <img src="docs/shadow-depth.svg" alt="Light hits the SF-26 nose support first. Sixteen depth comparisons soften the resulting shadow across the paint and racing decal.">
+</picture>
+
+Look at the upright on the SF-26 nose. From the light's point of view, the upright is closer than the paint beneath it. The renderer records the nearest opaque surface in a 2048 x 2048 depth map. For each visible point on the car, it compares the point's distance from the light with that stored depth. Alpine Hall uses the floor shadow's daylight direction. Other halls approximate the dominant overhead light bank with one direction. A 16-sample filter softens the edges and adjusts the depth comparison for the slope of each panel. The renderer reuses the map while orbiting and changing paint, then updates it when the light direction or door pose changes. The Ferrari decals receive shadows without casting the outline of their transparent backing. Glass and emissive output stay clear.
 
 The [floor reflector](showroom/lighting/reflector.js) renders a mirrored view with four samples and power-of-two texture dimensions. [The floor material](showroom/lighting/hall-floor.js) filters the mip chain according to roughness, occlusion, texture resolution and the room. This keeps a thin light from alternating between bright and dark rows as the camera moves. The side mirrors use [separate reflected cameras](showroom/vehicle/side-mirrors.js) fitted to each glass plane. They skip recursive mirror reflections and retain the floor shadows.
 
@@ -170,6 +199,8 @@ The [floor reflector](showroom/lighting/reflector.js) renders a mirrored view wi
 ![Pearl white Tesla Model Y under cyan and pink neon arches with colored reflections on the tunnel floor](docs/model-y-tunnel.jpg)
 
 [The frame loop](showroom/core/showroom.js) caps the drawing buffer at twice CSS resolution and about 4.2 million pixels. The camera uses [time-based inertia](showroom/camera/orbit.js). During motion the renderer displays the central sample. Once the view stops changing, [the resolve pass](showroom/render/resolve.js) averages nine subpixel positions, including the centre. Any visual change starts the sequence over.
+
+The car, baked occlusion and initial hall assets download in parallel. [Web Workers](showroom/core/worker-task.js) decode the HDR panorama and refine the [Model Y panels](vehicles/tesla/model-y/panels.worker.js). Switching cars terminates the old viewer's workers. GPU uploads and the first room capture still run on the main thread.
 
 The composite combines occlusion and bloom in linear color, rolls off highlights with a film curve and applies display color conversion at the end. When the final sample is complete the viewer skips further draws until something changes. For a screenshot, wait for `viewer.settled` after `viewer.ready`. The model can be loaded several frames before the final edges are clean.
 
@@ -228,7 +259,7 @@ For the first load, you can omit everything inside `spec` except `url` and `leng
 | `spec.windows`                   | Omit for automatic detection, or use an empty array to disable it. Adjust `windowTransmission` for tint.                                                                |
 | `spec.mirrorGlass`               | Name the mirror surface only. Both exterior panes must be present. Their planes are fitted at load time and assume fixed housings.                                      |
 | `spec.bevel`                     | Enable for hard static body edges. Expanded geometry takes extra memory. Check distant highlights as well as close-ups.                                                 |
-| `spec.tune(root)`                | Make export-specific material or geometry corrections after shared material matching. See [Lamborghini finishes](vehicles/lamborghini/shared.js).                       |
+| `spec.tune(root, signal)`        | Return a promise for asynchronous corrections and forward the abort signal to workers. See [Lamborghini finishes](vehicles/lamborghini/shared.js).                      |
 | `adapt(preset)`                  | Wrap preparation when a model needs work before matching or after preparation. See [Model Y](vehicles/tesla/model-y/index.js).                                          |
 
 ### 3. Bake optional occlusion
@@ -286,6 +317,7 @@ Use `viewer.setHall('rotunda')` to change rooms while preserving the vehicle. Us
 | `npm run test:catalog`                                    | Model discovery, required credits, duplicate IDs and asset paths                                                     |
 | `npm test`, `npm run test:vehicles`, `npm run test:halls` | Individual browser suites with Vite running. Override the server with `SHOWROOM_URL`, including a trailing slash.    |
 | `npm run docs:shots`                                      | Rebuild and refresh the six 1600 × 900 JPEGs in [docs](docs/) using [the camera definitions](tools/readme-shots.mjs) |
+| `npm run docs:shots:licensed`                             | Refresh all ten screenshots including the Chiron and Underground. Requires both optional local exports.              |
 | `npm run visual`                                          | Save optional regression captures under the ignored `screenshots/` directory with Vite running                       |
 | `npm run format`, `npm run lint:fix`                      | Apply Prettier formatting and available ESLint fixes                                                                 |
 | `uvx ruff check tools`, `uvx ruff format --check tools`   | Check the optional Python exporter and baking scripts                                                                |

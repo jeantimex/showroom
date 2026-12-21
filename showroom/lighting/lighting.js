@@ -1,5 +1,6 @@
 // Coordinate lighting and floor state across hall transitions. Release room-specific GPU
 // resources before installing the next room.
+import { selfShadow } from './self-shadow.js'
 import { roomProjection } from './projection.js'
 import { projectCar } from './car-shadow.js'
 import { hallFloor } from './hall-floor.js'
@@ -7,9 +8,25 @@ import { architecture } from '../halls/halls.js'
 import { lightingMaps } from './softboxes.js'
 import { floorReflector } from './reflector.js'
 import { captureRoom } from './probe.js'
-export function createLighting(renderer, scene, footprint, lowProfile, root, doors = []) {
+export function createLighting(
+  renderer,
+  scene,
+  footprint,
+  lowProfile,
+  root,
+  doors = [],
+  headlamps = [],
+) {
   const { evening, flat } = lightingMaps(renderer, lowProfile)
   const { floor, original, mirror, beginSample } = floorReflector(scene, footprint)
+  original.uniforms.headlamps = {
+    value: headlamps.map(({ origin: [x, y, z], width, power }) => ({
+      origin: { x, y, z },
+      width,
+      power,
+    })),
+  }
+  original.uniforms.lampsOn = { value: false }
   let contact, cast
   let hall, space, map, bakedNight
   function clearRoom() {
@@ -39,8 +56,11 @@ export function createLighting(renderer, scene, footprint, lowProfile, root, doo
     map = next
     bakedNight = night
   }
+  const shadow = selfShadow(renderer, root)
   const projection = roomProjection(root)
-  function update(night, boxes, mirror) {
+  function update(night, boxes, mirror, emit) {
+    original.uniforms.lampsOn.value = emit
+    shadow.update(space, hall?.shadows?.sun, night, boxes)
     projection(boxes ? space : null, !night && hall?.shadows?.sun)
     scene.environment = flat.texture
     original.uniforms.dark.value = Number(night)
@@ -75,7 +95,7 @@ export function createLighting(renderer, scene, footprint, lowProfile, root, doo
     clearRoom()
     hall = next
     space = id
-    update.refreshShadow()
+    refreshFloor()
     floor.material = hallFloor(
       maps.floor,
       original.uniforms,
@@ -88,6 +108,10 @@ export function createLighting(renderer, scene, footprint, lowProfile, root, doo
     scene.add(hall.room)
   }
   update.refreshShadow = () => {
+    shadow.refresh()
+    refreshFloor()
+  }
+  function refreshFloor() {
     contact ??= projectCar(renderer, root, doors)
     contact.refresh()
     if (hall?.shadows) {
@@ -97,6 +121,7 @@ export function createLighting(renderer, scene, footprint, lowProfile, root, doo
   }
   update.dispose = () => {
     clearRoom()
+    shadow.dispose()
     contact?.dispose()
     cast?.dispose()
     for (const target of [evening, flat, mirror]) target.dispose()

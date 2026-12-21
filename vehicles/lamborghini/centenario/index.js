@@ -31,6 +31,8 @@ export default {
       levelRoadster(root)
       tune(root)
     },
+    projector: 'LIGT_BLC',
+    headlamps: [{ origin: [0.768, 0.537, 1.897], width: 0.32, power: 1, radii: [0.039, 0.024] }],
     lights: { LIGT_BLC: [0xf5faff, 0.64, 8], LIGT_RED: [0xff1808, 0.5, 4] },
   },
 }

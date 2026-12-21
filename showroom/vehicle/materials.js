@@ -1,5 +1,6 @@
 // Apply paint, baked occlusion and environment corrections to Three.js shader chunks. Recheck
 // insertion points when upgrading Three.js.
+import { installSelfShadow } from '../lighting/self-shadow.js'
 import { installProjection } from '../lighting/projection.js'
 import { finishShader } from './finishes.js'
 import * as T from 'three'
@@ -107,6 +108,13 @@ export function metallicPaint(mat, height) {
         .replace(
           '#include <lights_physical_fragment>',
           `
+        // Aluminium flakes return some neutral light through the pigment.
+        // Preserve luminance and leave the clearcoat and nonmetallic paint alone.
+        // Blend in square-root space so warm colours keep their hue.
+        const vec3 weights=vec3(.2126,.7152,.0722);
+        float energy=dot(diffuseColor.rgb,weights);
+        vec3 tint=mix(sqrt(diffuseColor.rgb),vec3(sqrt(energy)),.28*metalnessFactor);
+        diffuseColor.rgb=tint*tint*(energy/max(dot(tint*tint,weights),1.e-7));
         #include <lights_physical_fragment>
         vec3 f0=material.specularColorBlended;
         material.specularF90=.12+.78*max(f0.r,max(f0.g,f0.b));
@@ -187,6 +195,7 @@ export function studioReflections(car) {
       compile.call(this, s, renderer)
       finishShader(s, mat.defines)
       installProjection(s, car)
+      if (!mat.transparent) installSelfShadow(s, car)
       s.fragmentShader = s.fragmentShader.replace(
         '#include <lights_fragment_maps>',
         `

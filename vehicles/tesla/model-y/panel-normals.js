@@ -1,6 +1,13 @@
 // Refine the Model Y topology before attaching baked occlusion. Rebuild the AO file when changing
 // vertex order or subdivision.
-import { BufferGeometry, Float32BufferAttribute, Vector3, Matrix4, MathUtils } from 'three'
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Float32BufferAttribute,
+  Vector3,
+  Matrix4,
+  MathUtils,
+} from 'three'
 
 // Model Y roof cross-sections measured on the glass seam (metres, front to rear).
 // Interpolate the crest while retaining the original section widths and gaps.
@@ -32,7 +39,8 @@ function crest(z) {
 }
 
 // Shared by the offline baker and viewer. Their vertex order must match.
-export function refineModelY(root) {
+export function refineModelY(root, dispatch) {
+  const meshes = []
   root.position.y -= 0.00035
   root.updateMatrixWorld(true)
   root.traverse((mesh) => {
@@ -57,8 +65,42 @@ export function refineModelY(root) {
     const trim = /^(body_mesh_1[12]|door_.._dummy_mesh_[345])$/.test(mesh.name)
     const lamps = mesh.name === 'body_mesh_4' || mesh.material.name === 'front_white_light'
     if (mesh.material.name === 'paint' || mesh.material.userData.pane || trim || lamps)
-      refinePanel(mesh)
+      meshes.push(mesh)
   })
+  // Preserve decoded values (including normalized integer attributes) and
+  // traversal order so the browser and offline baker generate the same vertices.
+  function unpack(attr) {
+    const out = new Float64Array(attr.count * 3)
+    const v = new Vector3()
+    for (let i = 0; i < attr.count; i++) v.fromBufferAttribute(attr, i).toArray(out, i * 3)
+    return out
+  }
+  const panels = meshes.map(({ name, material, geometry, matrixWorld }) => ({
+    name,
+    paint: material.name === 'paint',
+    pane: !!material.userData.pane,
+    lamp: material.name === 'front_white_light',
+    matrix: matrixWorld.toArray(),
+    positions: unpack(geometry.attributes.position),
+    directions: unpack(geometry.attributes.normal),
+    index: geometry.index.array,
+  }))
+  function apply(results) {
+    results ??= panels.map(refinePanel)
+    meshes.forEach((mesh, i) => {
+      const { position, normal, index } = results[i]
+      const g = new BufferGeometry()
+      g.setIndex(new BufferAttribute(index, 1))
+      g.setAttribute('position', new BufferAttribute(position, 3))
+      g.setAttribute('normal', new BufferAttribute(normal, 3))
+      if (panels[i].paint) {
+        mesh.material.defines.SMOOTH_PANEL = 1
+        mesh.material.clearcoatRoughness = 0.078
+      }
+      mesh.geometry = g
+    })
+  }
+  return dispatch ? dispatch(panels).then(apply) : apply()
 }
 
 // Shared curvature fields in metres. Subtract the chord at each split to
@@ -71,27 +113,27 @@ function hood(z) {
   return -0.25 * Math.max(0, z - 1.47) ** 2
 }
 
-function refinePanel(mesh) {
-  const paint = mesh.material.name === 'paint'
-  const polish = paint || mesh.name === 'body_mesh_1' || mesh.name === 'body_mesh_3'
-  const src = mesh.geometry
-  const { position, normal } = src.attributes
+export function refinePanel({ name, paint, pane, lamp, matrix, positions, directions, index }) {
+  const polish = paint || name === 'body_mesh_1' || name === 'body_mesh_3'
+  const matrixWorld = new Matrix4().fromArray(matrix)
+  const position = new BufferAttribute(positions, 3)
+  const normal = new BufferAttribute(directions, 3)
   const points = [],
     normals = [],
     faces = [],
     splits = new Map()
-  const scale = new Vector3().setFromMatrixScale(mesh.matrixWorld)
-  const toWorld = mesh.matrixWorld
+  const scale = new Vector3().setFromMatrixScale(matrixWorld)
+  const toWorld = matrixWorld
     .clone()
     .multiply(new Matrix4().makeScale(1 / scale.x, 1 / scale.y, 1 / scale.z))
   const local = toWorld.clone().invert()
   const up = new Vector3(0, 1, 0).transformDirection(local)
   const forward = new Vector3(0, 0, 1).transformDirection(local)
   const across = new Vector3(1, 0, 0).transformDirection(local)
-  const sideGlass = mesh.material.userData.pane && mesh.name.startsWith('door_')
-  const fender = paint || mesh.name === 'body_mesh_11'
-  const front = fender || mesh.name === 'body_mesh_4' || mesh.material.name === 'front_white_light'
-  const bonnet = mesh.name === 'bonnet_dummy_mesh'
+  const sideGlass = pane && name.startsWith('door_')
+  const fender = paint || name === 'body_mesh_11'
+  const front = fender || name === 'body_mesh_4' || lamp
+  const bonnet = name === 'bonnet_dummy_mesh'
   function nearArch(p) {
     return Math.abs(p.x) > 0.8 && p.y > 0.34 && p.y < 0.95 && Math.abs(Math.abs(p.z) - 1.45) < 0.6
   }
@@ -248,8 +290,8 @@ function refinePanel(mesh) {
   // The original light strips fork into a wedge at the outer corners.
   // Span the measured lower and upper rim with two continuous diffusers.
   // Each pair references the unmodified GLB, ordered from grille to fender.
-  let indices = src.index.array
-  if (/^headlight_[lr]$/.test(mesh.name) && position.count === 69) {
+  let indices = index
+  if (/^headlight_[lr]$/.test(name) && position.count === 69) {
     // Leave the importer's black divider behind the lit surface. The cover
     // sits 6-9 mm ahead of the diffuser at the outer corner.
     for (let i = 0; i < points.length; i++) {
@@ -257,7 +299,7 @@ function refinePanel(mesh) {
       points[i].addScaledVector(forward, lift)
       world[i].z += lift
     }
-    const left = mesh.name === 'headlight_l'
+    const left = name === 'headlight_l'
     const bottom = left
       ? [38, 34, 32, 29, 26, 27, 28, 21, 19]
       : [67, 68, 62, 30, 29, 26, 25, 22, 20]
@@ -318,7 +360,7 @@ function refinePanel(mesh) {
       area[b] += w
       area[c] += w
     }
-  const radius = mesh.name.startsWith('bonnet') ? 0.18 : mesh.name === 'body_mesh_2' ? 0.145 : 0.118
+  const radius = name.startsWith('bonnet') ? 0.18 : name === 'body_mesh_2' ? 0.145 : 0.118
   const grid = new Map(),
     clusters = new Map()
   const cell = (p) =>
@@ -330,7 +372,7 @@ function refinePanel(mesh) {
     points.forEach((p, i) => {
       if (!area[i]) return
       const n = normals[i]
-      if (bonnet || mesh.name === 'body_mesh_2') {
+      if (bonnet || name === 'body_mesh_2') {
         const key = Math.floor(p.x * 50) + Math.floor(p.y * 50) * 256 + Math.floor(p.z * 50) * 65536
         if (!clusters.has(key)) clusters.set(key, [])
         const bucket = clusters.get(key)
@@ -362,7 +404,7 @@ function refinePanel(mesh) {
     const k = cell(p),
       n = normals[i]
     const pillar =
-      mesh.name === 'body_mesh_3' &&
+      name === 'body_mesh_3' &&
       Math.abs(world[i].x) > 0.63 &&
       Math.abs(world[i].z + 0.33) < 0.12 &&
       world[i].y > 1.05 &&
@@ -408,11 +450,5 @@ function refinePanel(mesh) {
   })
   const g = new BufferGeometry()
   g.setIndex(faces)
-  g.setAttribute('position', new Float32BufferAttribute(xyz, 3))
-  g.setAttribute('normal', new Float32BufferAttribute(smooth, 3))
-  if (paint) {
-    mesh.material.defines.SMOOTH_PANEL = 1
-    mesh.material.clearcoatRoughness = 0.078
-  }
-  mesh.geometry = g
+  return { position: new Float32Array(xyz), normal: new Float32Array(smooth), index: g.index.array }
 }

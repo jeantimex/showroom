@@ -128,6 +128,30 @@ try {
         gaps.map((mm) => mm.toFixed(3)),
       )
     }
+    // Aim down at the floor beyond the bumper. Verify actual illumination
+    // independently of visible lens pixels and the planar reflection.
+    if (calibrated.includes(id)) {
+      await p.evaluate(() => {
+        document.querySelector('#mirror').click()
+        window.__app.applyShot({
+          state: { id: 'beam', emit: true },
+          camera: { position: [0, 5, 4.6], target: [0, 0, 4.55], fov: 28 },
+        })
+      })
+      await settle()
+      const on = await pixels(p)
+      await p.evaluate(() => document.querySelector('#emit').click())
+      await settle()
+      const off = await pixels(p)
+      let brighter = 0
+      for (let i = 1; i < on.data.length; i += 4) if (on.data[i] - off.data[i] > 12) brighter++
+      assert(id === 'sf26' ? brighter < 100 : brighter > 5000, id + ' beam coverage ' + brighter)
+      await p.evaluate(() => {
+        document.querySelector('#mirror').click()
+        window.__app.applyShot({ state: { id: 'overview', emit: true } })
+      })
+      await settle()
+    }
     // New cars can ship with a fixed finish. Exercise switching whenever a second finish exists.
     if (calibrated.includes(id) || entry.vehicle.finishes.length > 1) {
       const before = await pixels(p)
@@ -142,10 +166,7 @@ try {
       console.log(id, 'paint pixels changed', changed)
     }
     for (const view of ['detail', 'roof', 'rear', 'profile']) {
-      await p.evaluate(
-        (id) => window.__app.applyShot({ state: { id, night: id === 'rear' } }),
-        view,
-      )
+      await p.evaluate((id) => window.__app.applyShot({ state: { id } }), view)
       await settle()
     }
   }
@@ -158,7 +179,7 @@ try {
   await p.getByTitle('Quicksilver').evaluate((b) => b.click())
   await p.evaluate(() =>
     window.__app.applyShot({
-      state: { id: 'panel', night: false },
+      state: { id: 'panel' },
       camera: { position: [2.54, 1.14, -0.01], target: [0.93, 0.76, -0.74], fov: 27 },
     }),
   )
@@ -190,14 +211,14 @@ try {
   await p.setViewportSize({ width: 740, height: 390 })
   await p.evaluate(() =>
     window.__app.applyShot({
-      state: { id: 'quarter', night: false },
+      state: { id: 'quarter' },
       camera: { position: [-1.36, 1.559, -1.87], target: [-0.723, 1.233, -1.37], fov: 20 },
     }),
   )
   await settle()
   await snapshot(p, 'screenshots/model-y-quarter.png')
   await p.setViewportSize({ width: 1280, height: 720 })
-  await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: false } }))
+  await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview' } }))
   await p.getByTitle('Pearl White Multi-Coat').evaluate((b) => b.click())
   await settle()
   await snapshot(p, 'screenshots/model-y-pearl.png')
@@ -209,10 +230,11 @@ try {
     ['left-drl', [1.53, 1.02, 2.91], [0.8, 0.809, 2.025], 9],
     ['right-drl', [-1.53, 1.02, 2.91], [-0.8, 0.809, 2.025], 9],
   ]) {
-    await p.evaluate(
-      (camera) => window.__app.applyShot({ state: { id: 'close', night: false }, camera }),
-      { position, target, fov },
-    )
+    await p.evaluate((camera) => window.__app.applyShot({ state: { id: 'close' }, camera }), {
+      position,
+      target,
+      fov,
+    })
     await settle()
     const img = await pixels(p, 'screenshots/model-y-' + name + '.png')
     const greenAt = (x, y) => img.data[(y * img.width + x) * 4 + 1]
@@ -233,7 +255,7 @@ try {
   await p.setViewportSize({ width: 630, height: 435 })
   await p.evaluate(() =>
     window.__app.applyShot({
-      state: { id: 'bumper', night: false },
+      state: { id: 'bumper' },
       camera: { position: [1.74, 1.13, 3.99], target: [0.407, 0.596, 2.12], fov: 22 },
     }),
   )
@@ -249,10 +271,11 @@ try {
     ['lightbar', [0.52, 1.75, 2.9], [0.46, 0.77, 2.23], 16],
     ['hood', [1.36, 1.24, 1.96], [0.34, 0.963, 1.87], 18],
   ]) {
-    await p.evaluate(
-      (camera) => window.__app.applyShot({ state: { id: 'close', night: false }, camera }),
-      { position, target, fov },
-    )
+    await p.evaluate((camera) => window.__app.applyShot({ state: { id: 'close' }, camera }), {
+      position,
+      target,
+      fov,
+    })
     await settle()
     const img = await pixels(p, 'screenshots/model-y-' + name + '.png')
     if (name === 'lightbar') {
@@ -277,14 +300,14 @@ try {
     ['wheel', [2.25, 0.55, 2.03], [0.82, 0.365, 1.48], 35],
     ['tail', [0.77, 1.11, -4.85], [0, 0.91, -2.12], 29],
   ]) {
-    await p.evaluate(
-      (camera) => window.__app.applyShot({ state: { id: 'finish', night: false }, camera }),
-      { position, target, fov },
-    )
+    await p.evaluate((camera) => window.__app.applyShot({ state: { id: 'finish' }, camera }), {
+      position,
+      target,
+      fov,
+    })
     await settle()
     await snapshot(p, 'screenshots/model-y-' + name + '.png')
   }
-  await p.evaluate(() => document.querySelector('#night').click())
   await settle()
   const lit = await pixels(p)
   await p.evaluate(() => document.querySelector('#emit').click())
@@ -298,7 +321,7 @@ try {
   await settle()
   await p.evaluate(() =>
     window.__app.applyShot({
-      state: { id: 'window', night: false },
+      state: { id: 'window' },
       camera: { position: [2.45, 1.56, 1.9], target: [0.35, 1.03, 0.15], fov: 29 },
     }),
   )
@@ -325,7 +348,7 @@ try {
         await p.evaluate(
           (a) =>
             window.__app.applyShot({
-              state: { id: 'custom', night: false },
+              state: { id: 'custom' },
               camera: {
                 position: [6 * Math.sin(a), 1.55, 6 * Math.cos(a)],
                 target: [0, 1.31, 0.74],
@@ -357,7 +380,7 @@ try {
       await p.evaluate(
         (dy) =>
           window.__app.applyShot({
-            state: { id: 'seal', night: false },
+            state: { id: 'seal' },
             camera: { position: [2.43, 1.09 + dy, -0.26], target: [0.8, 0.961, -0.26], fov: 21 },
           }),
         dy,
@@ -394,7 +417,7 @@ try {
     await p.evaluate(
       (dx) =>
         window.__app.applyShot({
-          state: { id: 'mirror', night: false },
+          state: { id: 'mirror' },
           camera: { target: [1.025, 0.832, 0.666], position: [1.315 + dx, 0.787, 0.956], fov: 29 },
         }),
       dx,
@@ -419,7 +442,7 @@ try {
   await p.setViewportSize({ width: 820, height: 570 })
   await p.evaluate(() =>
     window.__app.applyShot({
-      state: { id: 'door', night: false },
+      state: { id: 'door' },
       camera: { target: [-0.94, 0.555, 0.48], position: [-2.39, 0.695, 0.08], fov: 29 },
     }),
   )
@@ -457,7 +480,7 @@ try {
           fov: 21,
         }
         await p.evaluate(
-          (camera) => window.__app.applyShot({ state: { id: 'mirror', night: false }, camera }),
+          (camera) => window.__app.applyShot({ state: { id: 'mirror' }, camera }),
           camera,
         )
         await settle()

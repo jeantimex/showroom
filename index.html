@@ -8,7 +8,7 @@
     <title>Interactive 3D Car Showroom | %FEATURED_BRANDS%</title>
     <meta
       name="description"
-      content="Explore the %FEATURED_CAR%, Centenario, Ferrari SF-26 and Tesla Model Y in 3D. Rotate each car, switch paint colors and compare day and night lighting."
+      content="Explore the %FEATURED_CAR%, Centenario, Ferrari SF-26 and Tesla Model Y in 3D. Rotate each car, switch paint colors and toggle the headlights."
     />
     <link rel="canonical" href="https://jeantimex.github.io/showroom/" />
     <meta name="robots" content="index,follow,max-image-preview:large" />
@@ -123,8 +123,19 @@
         <button id="spin" aria-label="Auto rotate" title="Auto rotate">
           <i data-lucide="rotate-3d"></i>
         </button>
-        <button id="night" aria-label="Night lighting" title="Night lighting">
-          <i data-lucide="moon"></i>
+        <button id="emit" aria-label="Vehicle lights" title="Vehicle lights" aria-pressed="true">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M11 5Q22 5 22 12T11 19Q8 12 11 5ZM6 6 2 8M6 11 2 13M6 16 2 18" />
+          </svg>
         </button>
         <button id="full" aria-label="Toggle fullscreen" title="Toggle fullscreen">
           <i data-lucide="maximize"></i>
@@ -138,7 +149,6 @@
       <label>Ambient occlusion<input id="ao" type="checkbox" checked /></label>
       <label>Window refraction<input id="refraction" type="checkbox" checked /></label>
       <label>Headlamp glass<input id="lenses" type="checkbox" checked /></label>
-      <label>Lamp emission<input id="emit" type="checkbox" checked /></label>
       <label>Floor reflection<input id="mirror" type="checkbox" checked /></label>
     </div>
 
@@ -192,8 +202,8 @@
       </button>
       <h2 id="about-heading">Interactive 3D Car Showroom</h2>
       <p>
-        Drag to orbit in 360°, scroll or pinch to zoom, and choose a paint color. Switch to night
-        lighting to see how each finish reflects the room.
+        Drag to orbit in 360°, scroll or pinch to zoom, and choose a paint color. Toggle the vehicle
+        lights to see their reflections on the floor.
       </p>
       <p>Try these views in the real-time Three.js viewer.</p>
       <ul>

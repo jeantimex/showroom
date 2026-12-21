@@ -6,7 +6,7 @@ const pressed = (el, on) => el.setAttribute('aria-pressed', on)
 const buttons = [...document.querySelectorAll('nav button')]
 const controls = [...document.querySelectorAll('#effects input')]
 export { $, buttons, controls }
-export function updateControls(app, { view, spin, open, finish, night, hall }) {
+export function updateControls(app, { view, spin, open, finish, emit, hall }) {
   document.body.classList.toggle('gallery', !window.__app)
   document.body.classList.toggle('alpine', hall === 'alpine')
   document.body.classList.toggle('tunnel', hall === 'vector')
@@ -14,7 +14,7 @@ export function updateControls(app, { view, spin, open, finish, night, hall }) {
   buttons.forEach((b, i) => pressed(b, views[i] === view))
   pressed($('#spin'), spin)
   pressed($('#doors'), open)
-  pressed($('#night'), night)
+  pressed($('#emit'), emit)
   $('#doors span').textContent = open ? 'Close doors' : 'Open doors'
   $('#finish').textContent = app.finishes[finish]?.[0] ?? ''
   $('#finish').style.setProperty('--paint', app.finishes[finish]?.[1] ?? 'transparent')

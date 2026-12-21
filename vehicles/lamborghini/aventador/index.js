@@ -1,3 +1,4 @@
+import { fitHeadlights } from './headlights.js'
 // The SDC model uses the Aurelion meshopt export, with doors closed and
 // axles levelled before baking. Rebuild the AO if the vertex order changes.
 import { finishes } from '../shared.js'
@@ -35,12 +36,16 @@ export default {
     glass: ['lamp_front_lens', 'lamp_rear_lens'],
     finishes: [['Arancio Argos', '#ee570b', 0.68, 0.32], ...finishes.slice(1)],
     defaultFinish: 'Arancio Argos',
+    projector: 'lamp_front_reflector',
+    headlamps: [{ origin: [0.719, 0.591, 1.86], width: 0.29, power: 1, radii: [0.038, 0.038] }],
     lights: {
-      lamp_front_emitter: [0xf5faff, 1.5, 6],
+      lamp_front_reflector: [0xe1efff, 5, 8],
+      lamp_front_emitter: [0xe3f3ff, 1.05, 2.2],
       lamp_rear_emitter: [0xff1305, 0.65, 4],
       high_brake: [0xff1305, 0.25, 2.8],
     },
     tune(root) {
+      fitHeadlights(root)
       root.traverse((mesh) => {
         if (mesh.material?.name === 'brake_caliper') mesh.material.color.set(0xe55309)
       })

@@ -136,8 +136,13 @@ export default {
       ['Rouge', '#ad1016', 0.74, 0.34],
       ['Blanc', '#eceae5', 0.58, 0.32],
     ],
+    projector: 'headlight',
+    headlamps: [
+      { origin: [0.741, 0.582, 1.919], width: 0.32, power: 0.56, radii: [0.026, 0.018] },
+      { origin: [0.829, 0.589, 1.873], width: 0.22, power: 0.44, radii: [0.026, 0.018] },
+    ],
     lights: {
-      headlight: [0xeff7ff, 0.16, 9],
+      headlight: [0xeff7ff, 5, 9],
       'Park light': [0xf4faff, 2, 5],
       'brake light': [0xff1708, 1, 4],
       'brake park light': [0xff1605, 1.4, 4],

@@ -19,7 +19,7 @@ export function enableCapture(app) {
       applyShot({ state, camera }) {
         if (views.includes(state.id)) app.view(state.id, true)
         else app.setCamera(camera)
-        app.setEffects({ night: state.night })
+        if (state.emit !== undefined) app.setEffects({ emit: state.emit })
       },
     }
   }

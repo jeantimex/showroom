@@ -54,7 +54,9 @@ export function createShowroom(
     pose,
     frame,
     disposed = false
-  const library = hallLibrary(hallAssets)
+  const lifetime = new AbortController()
+  const library = hallLibrary(hallAssets, lifetime.signal)
+  let preload
   let hall,
     pendingHall,
     request = 0
@@ -71,11 +73,16 @@ export function createShowroom(
     // the latest choice once the car's footprint and lighting are available.
     if (!lighting) {
       initialHall = id
+      preload = library.get(id)
+      // Observe early failures until the car is ready to handle room fallback.
+      preload.catch(() => {})
       return
     }
     let maps
     try {
-      maps = await library.get(id)
+      const task = preload ?? library.get(id)
+      preload = undefined
+      maps = await task
     } catch (error) {
       if (disposed || request !== ticket) return
       // Keep the last successful hall on a failed switch. During initial loading
@@ -138,7 +145,7 @@ export function createShowroom(
   function setEffects(patch) {
     Object.assign(effects, patch)
     const { night, boxes, mirror, lenses, emit, coat, ao } = effects
-    lighting?.(night, boxes, mirror)
+    lighting?.(night, boxes, mirror, emit)
     car?.optics?.(night, lenses, emit)
     car?.effects?.(coat, ao)
     notify()
@@ -189,6 +196,7 @@ export function createShowroom(
   function dispose() {
     if (disposed) return
     disposed = true
+    lifetime.abort()
     cancelAnimationFrame(frame)
     observer.disconnect()
     controls.dispose()
@@ -203,7 +211,9 @@ export function createShowroom(
     renderer.dispose()
   }
   async function load() {
+    await setHall(initialHall)
     const loaded = await loadModel({
+      signal: lifetime.signal,
       vehicle,
       scene,
       assets,
@@ -214,7 +224,8 @@ export function createShowroom(
     const { root, bake } = loaded
     // Preparation can split meshes and replace materials. Mirror fitting and the
     // cabin pass must inspect the resulting glass, even on the first frame.
-    car = vehicle.prepare(root, bake)
+    car = await vehicle.prepare(root, bake, lifetime.signal)
+    if (disposed) return false
     mirrors = sideMirrors(root, vehicle.mirrorGlass)
     pose = vehicle.pose ?? car.pose
     render = pipeline(renderer, root)
@@ -225,6 +236,7 @@ export function createShowroom(
       car.lowProfile,
       root,
       car.doorNodes ?? (car.doors ? [root] : []),
+      vehicle.headlamps,
     )
     // A selection during startup can supersede the initial request. Wait for a
     // real room before rendering, even when the stale request finishes first.

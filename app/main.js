@@ -15,7 +15,6 @@ import {
   createIcons,
   SlidersHorizontal,
   Rotate3d,
-  Moon,
   Maximize,
   CarFront,
   Warehouse,
@@ -31,7 +30,6 @@ createIcons({
   icons: {
     SlidersHorizontal,
     Rotate3d,
-    Moon,
     Maximize,
     CarFront,
     Warehouse,
@@ -137,7 +135,7 @@ mount(selected())
 buttons.forEach((el, i) => (el.onclick = () => app.view(views[i])))
 window.addEventListener('hashchange', () => app.view(initialView()))
 const toggle = (e) => e.currentTarget.getAttribute('aria-pressed') !== 'true'
-$('#night').onclick = (e) => app.setEffects({ night: toggle(e) })
+$('#emit').onclick = (e) => app.setEffects({ emit: toggle(e) })
 $('#effects').onchange = () =>
   app.setEffects(Object.fromEntries(controls.map((el) => [el.id, el.checked])))
 $('#spin').onclick = (e) => app.setSpin(toggle(e))

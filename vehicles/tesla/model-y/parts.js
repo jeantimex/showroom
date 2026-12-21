@@ -18,6 +18,7 @@ export function separateYParts(root) {
     if (!mesh.isMesh) return
     const name = mesh.name
     let role
+    if (name === 'body_mesh_5') role = 'Y_Projector'
     if (/^wheels.*_mesh_2$/.test(name)) role = 'Y_Rim'
     if (/^wheels.*_mesh_7$/.test(name)) role = 'Y_Insert'
     if (name === 'boot_dummy_mesh_1') role = 'Y_Badge'

@@ -1,6 +1,7 @@
 // Split shared Tesla materials before generic preparation, then tune individual parts after their
 // final materials exist.
 import { finishYPart, separateYGlass, separateYParts } from './parts.js'
+import { runWorker } from '../../../showroom/core/worker-task.js'
 import { refineModelY } from './panel-normals.js'
 import { finishParts } from '../../../showroom/vehicle/finishes.js'
 
@@ -13,8 +14,14 @@ const finishes = [
   ['Solid Black', '#121319', 0.48, 0.32],
 ]
 
-function tune(root) {
-  refineModelY(root)
+async function tune(root, signal) {
+  await refineModelY(root, (panels) =>
+    runWorker(
+      () => new Worker(new URL('./panels.worker.js', import.meta.url), { type: 'module' }),
+      panels,
+      signal,
+    ),
+  )
   const roles = new Map([
     ['Rubber_Rough', 'rubber'],
     ['Y_Rim', 'alloy'],
@@ -65,7 +72,10 @@ export default {
     windows: ['glass_base', 'Material_2125773440'],
     windowTransmission: 0.26,
     glass: ['glass_headlight', 'glass_headlight77'],
+    projector: 'Y_Projector',
+    headlamps: [{ origin: [0.778, 0.641, 2.075], width: 0.38, power: 1, radii: [0.04, 0.024] }],
     lights: {
+      Y_Projector: [0xe1efff, 5, 8],
       front_white_light: [0xf6fbff, 0.68, 2.6],
       back_red_Light: [0xff1204, 1.3, 4],
       Y_Tail: [0xff0802, 1.1, 3],
@@ -75,9 +85,9 @@ export default {
   },
   adapt(preset) {
     const prepare = preset.prepare
-    preset.prepare = (root, bake) => {
+    preset.prepare = async (root, bake, signal) => {
       separateYParts(root)
-      const car = prepare(root, bake)
+      const car = await prepare(root, bake, signal)
       separateYGlass(root)
       root.traverse((mesh) => {
         if (mesh.isMesh) finishYPart(mesh)

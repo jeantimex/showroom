@@ -1,5 +1,6 @@
 // Translate a model specification into a prepared vehicle. Keep asset-specific mesh names and
 // corrections in the calling preset.
+import { projectorLens } from './projector.js'
 import { bevelPanels } from './bevel.js'
 import { physicalBase } from './finishes.js'
 import { studioReflections, applyBake, metallicPaint } from './materials.js'
@@ -31,6 +32,8 @@ export function vehicle({
   wheels,
   pose,
   lights = {},
+  headlamps = [],
+  projector,
   tune,
   aoUrl,
   bevel = false,
@@ -48,9 +51,10 @@ export function vehicle({
     create,
     pose,
     mirrorGlass,
+    headlamps,
     finishes,
     aoUrl,
-    prepare(root, bake) {
+    prepare(root, bake, signal) {
       const bounds = new T.Box3().setFromObject(root, true)
       const center = bounds.getCenter(new T.Vector3())
       const size = bounds.getSize(new T.Vector3())
@@ -101,41 +105,47 @@ export function vehicle({
         throw Error('No paint material matched the vehicle finishes')
       // Match the offline baker's vertex order. Apply model-specific subdivisions
       // before attaching AO, then let bevel expansion duplicate the AO attributes.
-      tune?.(root)
-      const strength = { value: 1 }
-      for (const paint of paints.values()) metallicPaint(paint, size.y)
-      if (bake) applyBake(root, bake, strength)
-      if (bevel) bevelPanels(root, new Set(paints.values()))
-      studioReflections(root)
-      return {
-        optics(night, lenses, emit) {
-          for (const mat of lamps) {
-            const [hex, day, power] = lights[mat.name]
-            mat.emissive.set(hex)
-            mat.emissiveIntensity = emit ? (night ? power : day) : 0
-          }
-          for (const mat of windows.values()) mat.visible = lenses
-        },
-        lowProfile: size.y / length < 0.29,
-        // Floor shader layout in metres: shadow half-width, half-length, half-track,
-        // front axle distance and optional rear axle distance from the centre.
-        footprint: [size.x * 0.34, length * 0.37, ...(wheels ?? [size.x * 0.41, length * 0.29])],
-        pose: defaultPose(size),
-        color(i) {
-          const [, hex, metal = 0.85, rough = 0.36] = finishes[i]
-          for (const m of paints.values()) {
-            m.color.set(hex)
-            m.metalness = metal
-            m.roughness = rough
-          }
-        },
-        effects(coat, ao) {
-          strength.value = Number(ao)
-          for (const m of paints.values()) {
-            m.clearcoat = Number(coat)
-            m.needsUpdate = true
-          }
-        },
+      // Async presets must finish rebuilding geometry before AO is attached.
+      const pending = tune?.(root, signal)
+      return pending?.then ? pending.then(finish) : finish()
+      function finish() {
+        const strength = { value: 1 }
+        for (const paint of paints.values()) metallicPaint(paint, size.y)
+        for (const m of lamps)
+          if (m.name === projector && headlamps.length) projectorLens(m, headlamps)
+        if (bake) applyBake(root, bake, strength)
+        if (bevel) bevelPanels(root, new Set(paints.values()))
+        studioReflections(root)
+        return {
+          optics(night, lenses, emit) {
+            for (const mat of lamps) {
+              const [hex, day, power] = lights[mat.name]
+              mat.emissive.set(hex)
+              mat.emissiveIntensity = emit ? (night ? power : day) : 0
+            }
+            for (const mat of windows.values()) mat.visible = lenses
+          },
+          lowProfile: size.y / length < 0.29,
+          // Floor shader layout in metres: shadow half-width, half-length, half-track,
+          // front axle distance and optional rear axle distance from the centre.
+          footprint: [size.x * 0.34, length * 0.37, ...(wheels ?? [size.x * 0.41, length * 0.29])],
+          pose: defaultPose(size),
+          color(i) {
+            const [, hex, metal = 0.85, rough = 0.36] = finishes[i]
+            for (const m of paints.values()) {
+              m.color.set(hex)
+              m.metalness = metal
+              m.roughness = rough
+            }
+          },
+          effects(coat, ao) {
+            strength.value = Number(ao)
+            for (const m of paints.values()) {
+              m.clearcoat = Number(coat)
+              m.needsUpdate = true
+            }
+          },
+        }
       }
     },
     yaw,

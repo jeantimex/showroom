@@ -6,6 +6,26 @@ import * as T from 'three'
 
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 
+import { runWorker } from '../core/worker-task.js'
+
+async function loadHDR(url, signal) {
+  const response = await fetch(url, { signal })
+  if (!response.ok) throw Error('Missing environment ' + url)
+  const bytes = await response.arrayBuffer()
+  const image =
+    (await runWorker(
+      () => new Worker(new URL('./hdr.worker.js', import.meta.url), { type: 'module' }),
+      bytes,
+      signal,
+    )) ?? new HDRLoader().parse(bytes)
+  const { data, width, height, type, colorSpace, minFilter, magFilter, flipY, generateMipmaps } =
+    image
+  const texture = new T.DataTexture(data, width, height, T.RGBAFormat, type)
+  Object.assign(texture, { colorSpace, minFilter, magFilter, flipY, generateMipmaps })
+  texture.needsUpdate = true
+  return texture
+}
+
 const environments = {
   alpine: 'alps_field',
   rotunda: 'wooden_lounge',
@@ -21,7 +41,7 @@ const names = {
 }
 
 // Keep only one request per file, including during a rapid sequence of changes.
-export function hallLibrary(base) {
+export function hallLibrary(base, signal) {
   const cache = new Map(),
     loader = new T.TextureLoader()
   let disposed = false
@@ -60,8 +80,7 @@ export function hallLibrary(base) {
         return task
       }
       const hdr = file.endsWith('.hdr')
-      const task = (hdr ? new HDRLoader() : loader)
-        .loadAsync(base + file)
+      const task = (hdr ? loadHDR(base + file, signal) : loader.loadAsync(base + file))
         .then((texture) => {
           if (disposed) {
             texture.dispose()

@@ -27,7 +27,6 @@ const shots = [
     name: 'model-y-tunnel',
     car: 'model-y',
     hall: 'vector',
-    night: true,
     camera: { position: [3.4, 0.96, 6.3], target: [0, 0.89, 0.35], fov: 33 },
   },
   {
@@ -49,14 +48,14 @@ try {
   page.on('response', (r) => {
     if (!r.ok() && r.status() >= 400) errors.push(r.url())
   })
-  for (const { name, car, hall, camera, view = 'overview', night = false, ui } of shots) {
+  for (const { name, car, hall, camera, view = 'overview', ui } of shots) {
     const url = new URL(server.resolvedUrls.local[0])
     url.search = new URLSearchParams({ car, hall, capture: '1' })
     await page.goto(url.href)
     await page.waitForFunction((h) => window.__app?.hall === h && window.__app.settled, hall)
     await page.evaluate(
-      ({ camera, view, night, ui }) => {
-        window.__app.applyShot({ state: { id: camera ? 'custom' : view, night }, camera })
+      ({ camera, view, ui }) => {
+        window.__app.applyShot({ state: { id: camera ? 'custom' : view }, camera })
         if (ui) {
           document
             .querySelectorAll('header,footer,.title')
@@ -64,7 +63,7 @@ try {
           document.body.classList.add('gallery')
         }
       },
-      { camera, view, night, ui },
+      { camera, view, ui },
     )
     await page.waitForFunction(() => window.__app.settled)
     if (errors.length) throw new Error(errors.join('\n'))

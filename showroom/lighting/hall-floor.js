@@ -20,6 +20,8 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
     roughness: polished ? 0.235 : 0.39,
     metalness: 0,
   })
+  const count = uniforms.headlamps.value.length
+  if (count) mat.defines.HEADLAMP_COUNT = count
   if (space === 'rotunda') mat.defines.OAK_ROTUNDA = 1
   if (baked) mat.defines.GARAGE_FLOOR = 1
   if (shadows) mat.defines.ALPINE_PIERS = 1
@@ -34,7 +36,16 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
       s.uniforms.sunSlope = { value: shadows.sun }
       s.uniforms.maskSpan = { value: shadows.span }
     }
-    for (const k of ['carSize', 'rearAxle', 'tDiffuse', 'textureMatrix', 'strength', 'dark'])
+    for (const k of [
+      'headlamps',
+      'lampsOn',
+      'carSize',
+      'rearAxle',
+      'tDiffuse',
+      'textureMatrix',
+      'strength',
+      'dark',
+    ])
       s.uniforms[k] = uniforms[k]
     s.vertexShader =
       'varying vec3 world;varying vec4 mirrorUV;uniform mat4 textureMatrix;\n' +
@@ -67,6 +78,25 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
         uniform vec2 sunSlope;
         ${skylight}
         uniform float maskSpan;
+      #endif
+      #ifdef HEADLAMP_COUNT
+        struct Projector { vec3 origin; float width; float power; };
+        uniform Projector headlamps[HEADLAMP_COUNT];
+        uniform bool lampsOn;
+        // Angular low-beam distribution on the actual floor. A broad skirt
+        // surrounds the narrower hot spot. The lens cuts off steep rays.
+        float beam(Projector lamp, float side, vec3 n) {
+          vec3 d=world-lamp.origin*vec3(side,1.,1.);
+          float forward=max(.01,d.z);
+          vec2 slope=vec2(d.x*side,-d.y)/forward;
+          float lateral=(slope.x-.045)/lamp.width;
+          float core=exp(-1.9*lateral*lateral);
+          float skirt=exp(-.46*lateral*lateral);
+          float vertical=1.-smoothstep(.08,.54,slope.y);
+          float pattern=vertical*(core*vertical+.15*skirt);
+          float incidence=max(0.,dot(n,-normalize(d)));
+          return lamp.power*pattern*incidence/max(.25,dot(d,d));
+        }
       #endif
       uniform vec4 carSize;
       uniform float rearAxle,strength,dark;
@@ -182,6 +212,16 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           reflectedLight.indirectDiffuse=tile*shade*occlusion;
         #else
           reflectedLight.indirectDiffuse*=shade*occlusion;
+        #endif
+        #ifdef HEADLAMP_COUNT
+          if(lampsOn && world.z>2.){
+            vec3 nFloor=inverseTransformDirection(normal,viewMatrix);
+            float irradiance=0.;
+            for(int i=0;i<HEADLAMP_COUNT;i++){
+              irradiance+=beam(headlamps[i],1.,nFloor)+beam(headlamps[i],-1.,nFloor);
+            }
+            reflectedLight.directDiffuse+=vec3(.81,.91,1.)*diffuseColor.rgb*irradiance*58.*occlusion;
+          }
         #endif
         reflectedLight.indirectSpecular*=smoothstep(.0,.6,occlusion);
       `,

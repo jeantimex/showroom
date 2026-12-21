@@ -46,6 +46,28 @@ try {
     await p.locator('#hall option').evaluateAll((options) => options.map((option) => option.value)),
     ['alpine', 'rotunda', 'vector', ...(hasGarage ? ['garage'] : [])],
   )
+  // The mirror blocks the overhead key across the white door. Sample
+  // below the baked contact patch, away from the handle and shoulder crease.
+  await p.setViewportSize({ width: 960, height: 540 })
+  await p.goto(base + '?capture=1&car=model-y&hall=rotunda')
+  await settle('rotunda')
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'mirror-shadow' },
+      camera: { position: [2.5, 1.27, 1.5], target: [0.84, 1.03, 0.62], fov: 23 },
+    }),
+  )
+  await settle('rotunda')
+  const door = await capture('screenshots/mirror-shadow.png')
+  function doorLight(x) {
+    let sum = 0
+    for (let y = 322; y < 352; y++)
+      for (let i = x; i < x + 20; i++) sum += door[4 * (960 * y + i) + 1]
+    return sum / 600
+  }
+  const contrast = (doorLight(300) + doorLight(510)) / 2 - doorLight(410)
+  assert(contrast > 15 && contrast < 48, 'Mirror shadow contrast ' + contrast)
+  await p.setViewportSize({ width: 1280, height: 720 })
   // Low three-quarter cameras for comparison with the London and Geneva photos.
   for (const [car, position] of [
     ...(chiron ? [['bugatti', [3.7, 0.57, 5.7]]] : []),
@@ -56,7 +78,7 @@ try {
     await p.evaluate(
       (position) =>
         window.__app.applyShot({
-          state: { id: 'exhibition', night: false },
+          state: { id: 'exhibition' },
           camera: { position, target: [0, 0.58, 0.46], fov: 25 },
         }),
       position,
@@ -64,7 +86,7 @@ try {
     await settle('alpine')
     await capture('screenshots/exhibition-' + car + '.png')
     if (car === 'bugatti') {
-      await p.evaluate(() => window.__app.applyShot({ state: { id: 'detail', night: false } }))
+      await p.evaluate(() => window.__app.applyShot({ state: { id: 'detail' } }))
       await settle('alpine')
       const detail = await capture('screenshots/bugatti-detail.png')
       let leds = 0
@@ -77,7 +99,7 @@ try {
       await switchTo('rotunda')
       await p.evaluate(() =>
         window.__app.applyShot({
-          state: { id: 'catalog', night: false },
+          state: { id: 'catalog' },
           camera: { position: [3.7, 0.65, 5.7], target: [0, 0.58, 0.46], fov: 23 },
         }),
       )
@@ -85,9 +107,9 @@ try {
       await capture('screenshots/bugatti-rotunda.png')
       if (hasGarage) {
         await switchTo('garage')
-        await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: false } }))
+        await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview' } }))
         await settle('garage')
-        const garage = await capture('screenshots/hall-garage.png')
+        await capture('screenshots/hall-garage.png')
         const projected = () =>
           p.evaluate(() => {
             let bounds
@@ -98,32 +120,16 @@ try {
             return bounds
           })
         assert.deepEqual(await projected(), [3.02, 0], 'Garage projection missing')
-        await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: true } }))
+        await p.evaluate(() => window.__app.applyShot({ state: { id: 'profile' } }))
         await settle('garage')
-        const night = await capture('screenshots/hall-garage-night.png')
-        let darker = 0
-        for (let i = 1; i < garage.length; i += 4) if (garage[i] - night[i] > 25) darker++
-        assert(darker > 50000, 'Garage light switch has no effect')
-        for (const night of [true, false]) {
-          await p.evaluate(
-            (night) => window.__app.applyShot({ state: { id: 'profile', night } }),
-            night,
-          )
-          await settle('garage')
-          const pixels = await capture(
-            'screenshots/garage-tubes' + (night ? '-night' : '') + '.png',
-          )
-          let white = 0
-          for (let i = 0; i < pixels.length / 3; i += 4) {
-            if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) > 245) white++
-          }
-          assert(
-            white > 5000,
-            'Garage tubes dim or tinted in ' + (night ? 'night' : 'day') + ' mode',
-          )
+        const pixels = await capture('screenshots/garage-tubes.png')
+        let white = 0
+        for (let i = 0; i < pixels.length / 3; i += 4) {
+          if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) > 245) white++
         }
+        assert(white > 5000, 'Garage tubes dim or tinted')
         for (const id of ['rear', 'detail', 'roof']) {
-          await p.evaluate((id) => window.__app.applyShot({ state: { id, night: false } }), id)
+          await p.evaluate((id) => window.__app.applyShot({ state: { id } }), id)
           await settle('garage')
           await capture(id === 'detail' ? 'screenshots/garage-detail.png' : undefined)
         }
@@ -131,7 +137,7 @@ try {
         assert.deepEqual(await projected(), [4.36, 10.72], 'Garage reflections leaked into rotunda')
       }
       await switchTo('vector')
-      await p.evaluate(() => window.__app.applyShot({ state: { id: 'rear', night: true } }))
+      await p.evaluate(() => window.__app.applyShot({ state: { id: 'rear' } }))
       await settle('vector')
       await capture('screenshots/bugatti-rear.png')
     }
@@ -162,44 +168,35 @@ try {
     })
     assert(finishes > 1)
     await settle(hero)
-    await p.evaluate(() => document.querySelector('#night').click())
-    await settle(hero)
-    const night = await capture(hero === 'vector' ? 'screenshots/hall-vector-night.png' : undefined)
     if (hero === 'vector') {
       let cyan = 0,
         pink = 0
-      for (let i = 0; i < night.length / 3; i += 4) {
-        const [r, g, b] = night.subarray(i, i + 3)
+      for (let i = 0; i < day.length / 3; i += 4) {
+        const [r, g, b] = day.subarray(i, i + 3)
         if (b > 215 && g > 145 && r < 135) cyan++
         if (r > 220 && g < 135 && b > 50) pink++
       }
       assert(cyan > 300 && pink > 300, 'Missing neon glow in the upper tunnel')
     }
-    let changed = 0
-    for (let i = 1; i < day.length; i += 4) if (Math.abs(day[i] - night[i]) > 8) changed++
-    assert(changed > day.length / 40, hero + ' night lighting did not change')
+
     await p.evaluate((id) => {
       const z = id === 'model-y' ? 1.48 : id === 'sf26' ? 1.5 : 1.26
       window.__app.applyShot({
-        state: { id: 'wheel', night: false },
+        state: { id: 'wheel' },
         camera: { position: [2.45, 0.53, z + 0.88], target: [0.9, 0.37, z], fov: 31 },
       })
     }, car)
     await settle(hero)
     await capture('screenshots/wheel-' + car + '.png')
     if (hero === 'alpine') {
-      for (const night of [false, true]) {
-        await p.evaluate(
-          (night) =>
-            window.__app.applyShot({
-              state: { id: 'piers', night },
-              camera: { position: [0.2, 2.25, 3.6], target: [-6.7, 0.9, 0], fov: 56 },
-            }),
-          night,
-        )
-        await settle(hero)
-        await capture('screenshots/hall-alpine-piers' + (night ? '-night' : '') + '.png')
-      }
+      await p.evaluate(() =>
+        window.__app.applyShot({
+          state: { id: 'piers' },
+          camera: { position: [0.2, 2.25, 3.6], target: [-6.7, 0.9, 0], fov: 56 },
+        }),
+      )
+      await settle(hero)
+      await capture('screenshots/hall-alpine-piers.png')
     }
     if (hero === 'vector') {
       for (const [id, camera] of [
@@ -207,7 +204,7 @@ try {
         ['base', { position: [4.95, 1, 2.1], target: [6.84, 0.32, 0], fov: 31 }],
       ]) {
         await p.evaluate(
-          (camera) => window.__app.applyShot({ state: { id: 'custom', night: false }, camera }),
+          (camera) => window.__app.applyShot({ state: { id: 'custom' }, camera }),
           camera,
         )
         await settle(hero)
@@ -224,17 +221,17 @@ try {
     if (hero === 'rotunda') {
       await p.evaluate(() =>
         window.__app.applyShot({
-          state: { id: 'column', night: false },
+          state: { id: 'column' },
           camera: { position: [0.35, 1.2, 5.8], target: [2.8, 0.45, 8], fov: 42 },
         }),
       )
       await settle(hero)
       await capture('screenshots/hall-rotunda-column.png')
     }
-    await p.evaluate(() => window.__app.applyShot({ state: { id: 'roof', night: false } }))
+    await p.evaluate(() => window.__app.applyShot({ state: { id: 'roof' } }))
     await settle(hero)
     await capture()
-    await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview', night: false } }))
+    await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview' } }))
     for (const hall of ['alpine', 'rotunda', 'vector'].filter((h) => h !== hero)) {
       await switchTo(hall)
       await capture()
@@ -260,7 +257,7 @@ try {
   for (const hall of ['alpine', 'rotunda']) {
     await switchTo(hall)
     await p.evaluate(() => {
-      window.__app.applyShot({ state: { id: 'profile', night: false } })
+      window.__app.applyShot({ state: { id: 'profile' } })
       document.querySelector('#doors').click()
     })
     await settle(hall)
@@ -323,7 +320,7 @@ try {
   await settle('rotunda')
   assert.deepEqual(await position(), hold, 'Camera drifted after paused drag')
   const preset = async () => {
-    await p.evaluate(() => window.__app.applyShot({ state: { id: 'profile', night: false } }))
+    await p.evaluate(() => window.__app.applyShot({ state: { id: 'profile' } }))
     await settle('rotunda')
     return position()
   }

@@ -170,15 +170,15 @@ function mount(id) {
     .then(async (ok) => {
       if (!ok || app !== mounted) return
       $('#doors').hidden = catalog[id].brand !== 'Lamborghini' || !app.hasDoors
-      await song
-      if (app !== mounted) return
-      // Only the first visit can be silent. Later changes follow a click.
-      if (first && (await music.blocked())) {
-        if (app !== mounted) return
-        await overlay.enter(() => music.sync(mounted.hall))
+      // A slow soundtrack must never hold the first frame behind the loader.
+      if (first) {
+        overlay.finish()
+        await song
+        if (app === mounted && loading === overlay) music.sync(mounted.hall)
+      } else {
+        await song
+        if (app === mounted) overlay.finish(() => music.sync(mounted.hall))
       }
-      if (app !== mounted) return
-      overlay.finish(() => music.sync(mounted.hall))
     })
     .catch((error) => {
       if (app !== mounted) return

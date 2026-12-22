@@ -15,7 +15,7 @@ export function setupMusic(button, audio, canvas) {
   const Audio = window.AudioContext ?? window.webkitAudioContext
   if (!Audio) {
     button.hidden = true
-    return { sync() {}, leave() {}, async load() {}, async blocked() {} }
+    return { sync() {}, leave() {}, async load() {} }
   }
   const context = new Audio()
   const gain = context.createGain()
@@ -150,14 +150,6 @@ export function setupMusic(button, audio, canvas) {
   return {
     load,
     leave,
-    // Browsers keep a page silent until its first click or key press, unless
-    // the visitor already plays media here often.
-    async blocked() {
-      if (!enabled) return false
-      const wait = new Promise((resolve) => setTimeout(resolve, 200))
-      await Promise.race([context.resume().catch(() => {}), wait])
-      return context.state !== 'running'
-    },
     sync(current) {
       // A failed room change returns to the track that was fading out.
       if (!current || (hall === current && !leaving)) return

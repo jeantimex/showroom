@@ -35,7 +35,7 @@ Alpine Hall opens on a sunny day. Orbit toward a corner and watch the roof grid 
 
 The loading screen lists the car, room and soundtrack with the size of each download.
 
-Each hall has its own looping soundtrack. Music fades in as the scene appears and fades out when you choose another room. Browsers block sound until the first click or key press, so a first visit may end on an **Enter showroom** button. Use **Hall music** beside the headlights to fade it out or back in. The bars under the paint name follow the music. Switching cars keeps the track playing.
+Each hall has its own looping soundtrack. The first scene opens automatically, even if the soundtrack is still loading. If the browser blocks autoplay, the music starts on your first interaction. Use **Hall music** beside the headlights to fade it out or back in. The bars under the paint name follow the music. Switching cars keeps the track playing.
 
 Use **Detail** to inspect the lamps or **Roof** to look straight down. The sliders button opens the rendering controls. Toggle one effect at a time with the camera stationary to see what it contributes. Add `#roof` to a shared URL to open the top view.
 

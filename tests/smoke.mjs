@@ -35,22 +35,30 @@ try {
   const model = p.waitForResponse(
     (r) => r.url() === new URL('models/aventador-lp700.glb', base).href && r.ok(),
   )
-  // Playwright queries count as user activation and would unlock sound. Let the
-  // page announce the entrance button instead of polling for it.
-  await p.addInitScript(() =>
-    new MutationObserver(() => {
-      if (document.querySelector('.load-enter:not([hidden])')) console.log('Entrance shown')
-    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] }),
-  )
+  // Playwright queries can unlock autoplay. Observe the automatic reveal
+  // before making any queries that could count as user activation.
+  await p.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      const audio = document.querySelector('#soundtrack[data-track]')
+      if (audio && !document.querySelector('#loading')) {
+        observer.disconnect()
+        console.log('Showroom opened automatically')
+      }
+    })
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-track'],
+    })
+  })
   const entrance = p.waitForEvent('console', {
-    predicate: (m) => m.text() === 'Entrance shown',
+    predicate: (m) => m.text() === 'Showroom opened automatically',
     timeout: 18000,
   })
   await Promise.all([p.goto(base), model, entrance])
-  // The scene is ready, but a new visitor's browser blocks sound until a click.
+  assert.equal(await p.locator('#loading, .load-enter').count(), 0)
   assert.ok(await p.locator('#soundtrack').evaluate((audio) => audio.paused))
-  await p.getByRole('button', { name: 'Enter showroom' }).click()
-  await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
   // Even when the browser blocks sound, request playback before any interaction.
   assert.equal(await p.getAttribute('#soundtrack', 'data-track'), 'alpine-hall.mp3')
   assert.equal(await p.inputValue('#model'), 'aventador')

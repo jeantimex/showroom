@@ -138,31 +138,6 @@
 .load-items [data-done] output {
   color: var(--accent);
 }
-#loading[data-ready] {
-  cursor: pointer;
-}
-#loading[data-ready] .load-track:before {
-  width: 100%;
-  background: var(--accent);
-  animation: none;
-}
-.load-enter {
-  display: block;
-  margin: 22px auto 0;
-  padding: 11px 26px;
-  border: 0;
-  border-radius: 99px;
-  background: var(--accent);
-  color: #101419;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.load-enter:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 3px;
-}
 @keyframes travel {
   from {
     transform: translateX(-100%);
@@ -197,10 +172,6 @@
   }
   .load-items li {
     height: 20px;
-  }
-  .load-enter {
-    margin-top: 8px;
-    padding: 7px 20px;
   }
   #loading .brand {
     margin-bottom: 0;

@@ -21,7 +21,8 @@ const meshes = []
 scene.traverse((m) => {
   if (m.isMesh) meshes.push(m)
 })
-const vertices = new Float32Array(ao.length * 12)
+const stride = 13
+const vertices = new Float32Array(ao.length * stride)
 const indices = new Uint32Array(meshes.reduce((n, m) => n + m.geometry.index.count, 0))
 const p = new Vector3(),
   n = new Vector3()
@@ -50,7 +51,7 @@ for (const m of meshes) {
         : color
   const emission = name === 'lamp_front_emitter' ? 4 : name === 'lamp_rear_emitter' ? 2 : 0
   for (let i = 0; i < position.count; i++) {
-    const j = (base + i) * 12
+    const j = (base + i) * stride
     p.fromBufferAttribute(position, i)
       .applyMatrix4(m.matrixWorld)
       .sub(center)
@@ -62,8 +63,10 @@ for (const m of meshes) {
       .toArray(vertices, j + 3)
     tint.toArray(vertices, j + 6)
     vertices[j + 9] = ao[base + i] / 255
-    vertices[j + 10] = paint ? 0.13 : glass ? 0.06 : grille ? 1 : Math.max(0.09, roughness)
-    vertices[j + 11] = emission ? -emission : paint ? 0.32 : glass ? 0.45 : grille ? 1 : metalness
+    // Arancio Argos from vehicles/lamborghini/aventador.
+    vertices[j + 10] = paint ? 0.36 : glass ? 0.06 : grille ? 1 : Math.max(0.09, roughness)
+    vertices[j + 11] = emission ? -emission : paint ? 0.08 : glass ? 0.45 : grille ? 1 : metalness
+    vertices[j + 12] = paint ? 0.72 : 0
   }
   // Skip transparent lamp covers so the opaque pass shows the reflectors.
   if (!['lamp_front_lens', 'lamp_rear_lens'].includes(name)) {
@@ -75,7 +78,7 @@ if (base !== ao.length || !vertices.every(Number.isFinite) || offset % 3)
   throw Error('Invalid vertex data or AO ordering')
 const out = new URL('./out/', import.meta.url)
 mkdirSync(out, { recursive: true })
-const header = new Uint32Array([0x314d5653, base, offset])
+const header = new Uint32Array([0x324d5653, base, offset])
 writeFileSync(
   new URL('aventador.bin', out),
   Buffer.concat([

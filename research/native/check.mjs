@@ -50,8 +50,40 @@ function checkFloor(current, previous, depth, velocity) {
   assert(max < 0.1, 'Floor reprojection error ' + max)
   return max
 }
-let first
-for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear']) {
+// Track a patch inside the orange door, away from edges and moving softbox
+// highlights. Use the strongest channel to avoid noise in near-black blue.
+function checkPaint(previous, current, motion) {
+  const changes = []
+  for (let y = 401; y < 433; y++) {
+    for (let x = 724; x < 785; x++) {
+      const i = y * width + x
+      const u = x + motion[2 * i]
+      const v = y + motion[2 * i + 1]
+      const j = Math.floor(v) * width + Math.floor(u)
+      const row = (p) => previous[4 * p] * (1 - (u % 1)) + previous[4 * (p + 1)] * (u % 1)
+      const old = row(j) * (1 - (v % 1)) + row(j + width) * (v % 1)
+      changes.push(Math.abs(current[4 * i] - old) / old)
+    }
+  }
+  changes.sort((a, b) => a - b)
+  const p95 = changes[Math.floor(changes.length * 0.95)]
+  assert(p95 < 0.03, 'Unstable door paint during camera movement ' + p95)
+}
+function checkHall(data, depth) {
+  // The mullion is closer than the adjacent glass in the web hero view.
+  const row = 120 * width
+  assert(depth[row + 164] < depth[row + 220], 'Missing Alpine window frame')
+  // Across the windscreen we should see multiple reflected roof bays.
+  let transitions = 0
+  for (let x = 500; x < 650; x++) {
+    const green = (275 * width + x) * 4 + 1
+    if (data[green] > 90 && data[green - 4] <= 90) transitions++
+  }
+  assert(transitions >= 2, 'Missing reflected roof grid')
+}
+
+let first, previousHDR
+for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear', 'hero']) {
   const data = read(name, 'rgba', Uint8Array, 4)
   const hdr = read(name, 'hdr16', Float16Array, 4)
   const depth = read(name, 'depth32', Float32Array, 1)
@@ -73,19 +105,22 @@ for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear']) {
     Number.isFinite(peak) && peak > 1 && hdr.every((x) => x >= 0),
     'Expected linear HDR highlights',
   )
-  assert(near > 0 && near < 0.995 && far === 1, 'Invalid device depth')
-  if (name === 'front' || name === 'rear')
+  assert(near > 0 && near < 0.995 && far > 0.997 && far < 1, 'Invalid device depth')
+  if (name === 'hero') checkHall(data, depth)
+  if (name === 'front' || name === 'rear' || name === 'hero')
     assert(paint > 25000 && paint < 520000, 'Paint coverage ' + paint)
   if (name === 'front') first = data
   else assert(!data.every((x, i) => x === first[i]), 'Duplicate display ' + name)
   let error = 0
   if (name === 'orbit' || name === 'zoom') {
     assert(speed > 1 && speed < 100, 'Invalid camera speed')
+    checkPaint(previousHDR, hdr, motion)
     error =
       name === 'orbit'
         ? checkFloor(orbit, start, depth, motion)
         : checkFloor(zoom, orbit, depth, motion)
   } else assert.equal(speed, 0, name + ' should have zero motion')
+  previousHDR = hdr
   writeFileSync(new URL(name + '.png', out), PNG.sync.write({ width, height, data }))
   globalThis.console.log(name, { peak, speed, error })
 }

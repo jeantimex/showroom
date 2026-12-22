@@ -5,4 +5,6 @@ for /f "usebackq delims=" %%V in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\
 if not defined VSROOT (echo Install Visual Studio C++ Build Tools and Windows SDK. & exit /b 1)
 call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 -no_logo || exit /b 1
 node prepare.mjs || exit /b 1
+node environment.mjs || exit /b 1
+node hall.mjs || exit /b 1
 cl /nologo /std:c++17 /W4 /O2 /EHsc /Fo:out\ /Fe:out\showroom.exe main.cpp d3d12.lib dxgi.lib d3dcompiler.lib user32.lib

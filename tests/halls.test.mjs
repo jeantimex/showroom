@@ -41,6 +41,30 @@ try {
   await p.goto(base + '?capture=1&car=aventador&hall=studio')
   await settle('alpine')
   assert.equal(await p.inputValue('#model'), 'aventador')
+  // Reverse an active fade, then toggle twice in one frame. The button must
+  // acknowledge every click and return to the original sunny probe.
+  const weather = await p.evaluate(async () => {
+    const app = window.__app
+    const sun = document.querySelector('#sun')
+    const original = app.scene.environment.uuid
+    const states = []
+    const toggle = () => {
+      sun.click()
+      states.push(sun.getAttribute('aria-pressed'))
+    }
+    toggle()
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+    const blending = app.scene.environment.uuid !== original && !app.settled
+    toggle()
+    toggle()
+    toggle()
+    return { original, states, blending }
+  })
+  assert.deepEqual(weather.states, ['false', 'true', 'false', 'true'])
+  assert(weather.blending, 'Expected a partial daylight transition')
+  await settle('alpine')
+  assert.equal(await p.evaluate(() => window.__app.scene.environment.uuid), weather.original)
   const fixtures = await p.evaluate(() => {
     const parts = []
     window.__app.scene.traverse((mesh) => {

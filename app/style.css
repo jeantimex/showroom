@@ -120,6 +120,10 @@ button[aria-pressed='true'] {
   color: #0c1116;
   background: var(--accent);
 }
+#sun {
+  transition: none;
+  touch-action: manipulation;
+}
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;

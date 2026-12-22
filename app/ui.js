@@ -135,7 +135,8 @@ export function setupToolbar(picker, catalog) {
   sync()
   compact.addEventListener('change', sync)
   tools.addEventListener('click', (event) => {
-    if (event.target.closest('button')) closePanel(tools)
+    const button = event.target.closest('button')
+    if (button && button.id !== 'sun') closePanel(tools)
   })
   $('#full').hidden = !document.fullscreenEnabled
 }

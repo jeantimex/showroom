@@ -1,25 +1,30 @@
-// Move one filtered room probe towards another in place. Copying texels costs little,
-// while a new capture would filter every roughness level again.
+// Blend the two filtered daylight probes into a temporary cube during a fade.
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 
 export function probeBlend(renderer) {
+  let target
+  function reset() {
+    target?.dispose()
+    target = undefined
+    quad.material.uniforms.day.value = quad.material.uniforms.sun.value = null
+  }
   const quad = new FullScreenQuad(
     new T.ShaderMaterial({
       uniforms: {
-        next: { value: null },
+        day: { value: null },
+        sun: { value: null },
         amount: { value: 0 },
         face: { value: 0 },
         level: { value: 0 },
         size: { value: 1 },
       },
-      transparent: true,
       depthTest: false,
       depthWrite: false,
       toneMapped: false,
       vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
       fragmentShader: `
-      uniform samplerCube next;
+      uniform samplerCube day,sun;
       uniform float amount,level,size;
       uniform int face;
       void main(){
@@ -28,14 +33,28 @@ export function probeBlend(renderer) {
         vec3 d=face==0?vec3(1.,-p.y,-p.x):face==1?vec3(-1.,-p.y,p.x):
           face==2?vec3(p.x,1.,p.y):face==3?vec3(p.x,-1.,-p.y):
           face==4?vec3(p.x,-p.y,1.):vec3(-p.x,-p.y,-1.);
-        gl_FragColor=vec4(textureLod(next,d,level).rgb,amount);
+        gl_FragColor=mix(textureLod(day,d,level),textureLod(sun,d,level),amount);
       }`,
     }),
   )
   return {
-    draw(target, next, amount) {
+    reset,
+    draw(day, sun, amount) {
+      if (!target) {
+        const { type, colorSpace, minFilter, mipmaps } = day.texture
+        target = new T.WebGLCubeRenderTarget(day.width, {
+          type,
+          colorSpace,
+          minFilter,
+          generateMipmaps: false,
+          depthBuffer: false,
+        })
+        target.texture.isPMREMTexture = true
+        target.texture.mipmaps = mipmaps.slice()
+      }
       const { uniforms } = quad.material
-      uniforms.next.value = next.texture
+      uniforms.day.value = day.texture
+      uniforms.sun.value = sun.texture
       uniforms.amount.value = amount
       const previous = renderer.getRenderTarget(),
         clear = renderer.autoClear,
@@ -58,8 +77,10 @@ export function probeBlend(renderer) {
         renderer.setRenderTarget(previous)
         renderer.autoClear = clear
       }
+      return target.texture
     },
     dispose() {
+      reset()
       quad.material.dispose()
       quad.dispose()
     },

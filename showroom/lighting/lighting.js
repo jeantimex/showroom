@@ -32,39 +32,45 @@ export function createLighting(
   original.uniforms.lampsOn = { value: false }
   original.uniforms.sunlight = { value: 0 }
   let contact, cast
-  let hall, space, map, baked, fade
+  let hall,
+    space,
+    sunPhase = 0
+  const probes = new Map()
   const blend = probeBlend(renderer)
   function setSun(level) {
     original.uniforms.sunlight.value = level
     root.userData.roomProjection.sunlight.value = level
     if (hall?.sunlight) hall.sunlight.value = level
   }
-  // An interrupted fade leaves a mixed probe, so the next update captures anew.
-  function dropFade() {
-    if (!fade) return
-    fade.next.dispose()
-    fade = baked = undefined
+  function clearProbes() {
+    blend.reset()
+    for (const probe of probes.values()) probe.dispose()
+    probes.clear()
   }
   function clearRoom() {
-    dropFade()
+    clearProbes()
     if (hall) {
       scene.remove(hall.room)
       hall.dispose()
       floor.material.dispose()
       floor.material = original
-      map?.dispose()
-      hall = map = null
+      hall = null
     }
   }
-  function bakeRoom(night, sunny) {
-    // The probe captures the room from the car's position. Orbiting the camera
-    // or changing paint leaves it valid. clearRoom() discards it on hall changes.
+  // The two daylight endpoints are independent of paint and camera position.
+  // Keep them immutable so a direction change never requires another capture.
+  function roomProbe(night, sunny) {
     const state = night ? 'night' : sunny ? 'sunny' : 'day'
-    if (map && baked === state) return
-    const next = capture(night, sunny)
-    map?.dispose()
-    map = next
-    baked = state
+    if (!probes.has(state)) {
+      const previous = hall.sunlight?.value
+      if (hall.sunlight) hall.sunlight.value = Number(sunny)
+      try {
+        probes.set(state, capture(night, sunny))
+      } finally {
+        if (hall.sunlight) hall.sunlight.value = previous
+      }
+    }
+    return probes.get(state)
   }
   function capture(night, sunny) {
     return captureRoom({
@@ -84,11 +90,12 @@ export function createLighting(
   function update(night, boxes, mirror, emit, sunlight) {
     // Only a room with a roof open to the sun can be sunny.
     const sunny = Boolean(sunlight && boxes && !night && hall?.shadows)
-    dropFade()
+    blend.reset()
+    sunPhase = Number(sunny)
     original.uniforms.lampsOn.value = emit
     shadow.update(space, hall?.shadows?.sun, night, boxes)
     projection(boxes ? space : null, !night && hall?.shadows?.sun)
-    setSun(Number(sunny))
+    setSun(sunPhase)
     // The panorama is a slightly green daytime exposure. Balance it so white
     // paint stays neutral, then dim and cool it for the night rig.
     root.userData.roomProjection.ambienceGain.value.set(
@@ -99,40 +106,28 @@ export function createLighting(
     original.uniforms.strength.value = Number(mirror)
     scene.environmentIntensity = night ? 2.27 : 1
     if (hall) {
+      if (hall.night.value !== Number(night)) clearProbes()
       hall.night.value = Number(night)
       if (boxes) {
-        bakeRoom(night, sunny)
-        scene.environment = map.texture
+        scene.environment = roomProbe(night, sunny).texture
         scene.environmentIntensity =
           { alpine: 0.85, rotunda: 0.73, vector: 1.5, garage: 0.88 }[space] * (night ? 1.78 : 1)
       }
     }
   }
-  // Fade the sun in the current daylight room. Each step mixes the finished
-  // probe into the one on the car, starting from whatever is on screen.
-  update.fadeSun = (sunny) => {
-    if (!map || !hall?.shadows || hall.night.value) return false
-    dropFade()
-    const from = original.uniforms.sunlight.value
-    setSun(Number(sunny))
-    fade = { from, to: Number(sunny), next: capture(false, sunny), mixed: 0 }
-    setSun(from)
-    return true
-  }
-  update.stepSun = (progress) => {
-    if (!fade) return
-    const { from, to, next, mixed } = fade
-    setSun(from + (to - from) * progress)
-    if (progress < 1) {
-      blend.draw(map, next, (progress - mixed) / (1 - mixed))
-      fade.mixed = progress
-      return
+  // Move along the same 300 ms curve in either direction. A reversal
+  // retraces only the portion already shown and preserves the current light.
+  update.stepSun = (sunny, dt) => {
+    sunPhase = Math.min(1, Math.max(0, sunPhase + (sunny ? dt : -dt) / 0.3))
+    const level = sunPhase * sunPhase * (3 - 2 * sunPhase)
+    setSun(level)
+    if (sunPhase === Number(sunny)) {
+      scene.environment = roomProbe(false, sunny).texture
+      blend.reset()
+      return false
     }
-    map.dispose()
-    map = next
-    baked = to ? 'sunny' : 'day'
-    fade = undefined
-    scene.environment = map.texture
+    scene.environment = blend.draw(roomProbe(false, false), roomProbe(false, true), level)
+    return true
   }
   // Suppress only the floor reflection while drawing the side mirrors. Hiding
   // the whole floor would also remove its contact shadows from their view.

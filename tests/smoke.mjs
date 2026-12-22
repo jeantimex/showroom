@@ -210,6 +210,11 @@ try {
     await p.locator('#views').getByRole('button', { name: 'Front wheel' }).click()
     assert.equal(await current(), 'Front wheel')
     await p.click('#tool-toggle')
+    await p.click('#sun')
+    assert.equal(await p.getAttribute('#sun', 'aria-pressed'), 'false')
+    assert(await p.isVisible('#viewer-tools:popover-open'))
+    await p.click('#sun')
+    assert.equal(await p.getAttribute('#sun', 'aria-pressed'), 'true')
     await music.click()
     if (viewport.width === 393) {
       await p.waitForFunction(

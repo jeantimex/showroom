@@ -178,25 +178,16 @@ export function createShowroom(
     paintStart = performance.now()
     notify()
   }
-  // Fade between the two kinds of daylight, as if a cloud moved away.
-  const sunFadeTime = 1600
-  let sunFade
+  let sunFade = false
   function setEffects(patch) {
     const sunOnly =
       Object.keys(patch).length === 1 && 'sunny' in patch && patch.sunny !== effects.sunny
     Object.assign(effects, patch)
-    sunFade = undefined
-    if (
-      sunOnly &&
-      hall &&
-      effects.boxes &&
-      !reducedMotion.matches &&
-      lighting?.fadeSun(Boolean(patch.sunny))
-    ) {
-      // The clock starts on the next frame, after the new probe is ready.
-      sunFade = { start: undefined }
-      return notify()
-    }
+    // Clicks only change the destination. Multiple clicks before the next
+    // frame collapse into a single request, even on a cold probe cache.
+    sunFade =
+      sunOnly && hall === 'alpine' && effects.boxes && !effects.night && !reducedMotion.matches
+    if (sunFade) return notify()
     const { night, boxes, mirror, lenses, emit, coat, ao, sunny } = effects
     if (lighting && mirror && effects.fastReflections && !disposed)
       reflection ??= reflectionDetail(root, lifetime.signal)
@@ -243,10 +234,7 @@ export function createShowroom(
       dirty = true
     }
     if (sunFade) {
-      sunFade.start ??= now
-      const progress = T.MathUtils.smootherstep(now - sunFade.start, 0, sunFadeTime)
-      lighting.stepSun(progress)
-      if (progress === 1) sunFade = undefined
+      sunFade = lighting.stepSun(effects.sunny, dt)
       dirty = true
     }
     // Stop drawing once the last static frame has accumulated all subpixel samples.

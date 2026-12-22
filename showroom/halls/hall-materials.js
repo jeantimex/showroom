@@ -169,7 +169,9 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
         #include <clipping_planes_fragment>
         vec3 eye=probe>.5?vec3(0,1,0):cameraPosition;
         if(eye.y>4.1 && point.y>3.6)discard;
-        if(point.y<4.1 && dot(point.xz,eye.xz)>dot(point.xz,point.xz)*.91 && length(point.xz)>5.)discard;
+        // Keep the whole curtain wall visible from inside a square corner.
+        bool cutaway=${id === 'alpine' ? 'max(abs(point.x),abs(point.z))<10.5 || max(abs(eye.x),abs(eye.z))>10.5' : 'true'};
+        if(cutaway && point.y<4.1 && dot(point.xz,eye.xz)>dot(point.xz,point.xz)*.91 && length(point.xz)>5.)discard;
       `,
       )
     if (type === 0 || type === 1) {
@@ -194,6 +196,12 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.21,.23,.25),.62);
           metalnessFactor=.73;
           roughnessFactor=.42;
+        }else if(point.y<4.32 && max(abs(point.x),abs(point.z))>10.5){
+          // Powder-coated aluminium and the recessed rubber glazing seals.
+          bool gasket=vColor.r<.02;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vColor.rgb,gasket?.58:.24);
+          metalnessFactor=gasket?0.:.38;
+          roughnessFactor=gasket?.86:.39;
         }
       `,
       )

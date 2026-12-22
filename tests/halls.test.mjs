@@ -390,6 +390,17 @@ try {
   const seam = (forest(480) + forest(481) - forest(477) - forest(484)) / 2
   assert(Math.abs(seam) < 15, 'Alpine panorama seam ' + seam)
   await p.setViewportSize({ width: 1100, height: 650 })
+  // An interior view near a corner must not trigger the exterior cutaway.
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'window-corner' },
+      camera: { position: [-9.4, 3.9, -9.4], target: [-10.7, 3.61, -10.7], fov: 35 },
+    }),
+  )
+  await settle('alpine')
+  const corner = await capture('screenshots/alpine-window-corner.png')
+  for (const x of [7, 1092])
+    assert(greenPatch(corner, x, 367) < 75, 'Window rail clipped at the frame edge')
   // The bar at x = -4.5 projects to x = -4.5 + 4.92 * 1.23 on the floor.
   await p.evaluate(() =>
     window.__app.applyShot({

@@ -55,10 +55,9 @@ function projectPiers(piers, sun) {
 }
 
 // Round only the long edges. Leave flat ends for the bearing faces.
-function roofBeam(length, height) {
-  const w = 0.07,
-    h = height / 2,
-    r = 0.01
+function roundedProfile(length, width, height, r) {
+  const w = width / 2,
+    h = height / 2
   const section = new T.Shape()
   section.moveTo(w - r, h)
   section.lineTo(-w + r, h).quadraticCurveTo(-w, h, -w, h - r)
@@ -78,8 +77,8 @@ function roofGrid(add, box, radial) {
   // their top datum at 4.89 m, with 60 mm of clearance below for seats.
   const pitch = 1.8
   const span = pitch - 0.14
-  const girder = roofBeam(21.8, 0.32)
-  const cross = roofBeam(span, 0.26).rotateY(tau / 4)
+  const girder = roundedProfile(21.8, 0.14, 0.32, 0.01)
+  const cross = roundedProfile(span, 0.14, 0.26, 0.01).rotateY(tau / 4)
   for (let n = -6; n <= 6; n++) {
     const axis = n * pitch
     add(girder.clone().translate(axis, 4.73, 0), silver, stone)
@@ -210,8 +209,67 @@ function supportHead(add, bay, piers, angle, x, side, soffit) {
   plate(axis, soffit - 0.009, 0.14, 0.018, 0.44, dark)
 }
 
+function curtainWall(add) {
+  const aluminium = [0.12, 0.14, 0.16]
+  const rubber = [0.012, 0.014, 0.016]
+  const post = roundedProfile(4.19, 0.052, 0.06, 0.002).rotateX(-tau / 4)
+  const cover = roundedProfile(4.19, 0.046, 0.011, 0.002).rotateX(-tau / 4)
+  const corner = roundedProfile(4.19, 0.08, 0.08, 0.003).rotateX(-tau / 4)
+  const rail = roundedProfile(1, 0.06, 0.065, 0.002).rotateY(tau / 4)
+  const cap = roundedProfile(1, 0.01, 0.059, 0.002).rotateY(tau / 4)
+  const sill = roundedProfile(1, 0.15, 0.012, 0.002).rotateY(tau / 4)
+  return (bay, angle) => {
+    const fit = (profile, x, y, z, length = 1) => {
+      const g = profile.clone()
+      const { position: p, uv } = g.attributes
+      // Sample the interior of a single metal panel so the texture's seams
+      // don't cut across the continuous powder-coated extrusions.
+      for (let i = 0; i < p.count; i++) {
+        const u = p.getX(i),
+          v = p.getY(i),
+          depth = p.getZ(i)
+        if (length === 1) uv.setXY(i, 0.25 + u + depth * 0.4, 0.71 + v * 0.045)
+        else uv.setXY(i, 0.25 + (v + depth) * 0.8, 0.71 + u * 0.19)
+      }
+      g.scale(length, 1, 1).translate(x, y, z)
+      // Mitre the sill at the two corners instead of stacking coplanar strips.
+      if (profile === sill && Math.abs(x) > 9)
+        for (let i = 0; i < p.count; i++) {
+          const limit = p.getZ(i)
+          p.setX(i, T.MathUtils.clamp(p.getX(i), -limit, limit))
+        }
+      add(g.rotateY(angle), aluminium, metal, true)
+    }
+    // Each wall owns one corner. Run the verticals continuously from
+    // plinth to fascia, with a stepped face and a gasket against the pane.
+    fit(corner, -10.76, 2.225, 10.76)
+    for (let n = -5; n <= 5; n++) {
+      const x = n * 1.8
+      fit(post, x, 2.225, 10.754)
+      fit(cover, x, 2.225, 10.7185)
+      bay(x, 2.225, 0.064, 4.19, 0.01, 10.789, rubber, metal)
+    }
+    for (let n = -6; n < 6; n++) {
+      const left = n === -6 ? -10.72 : n * 1.8 + 0.026
+      const right = n === 5 ? 10.72 : (n + 1) * 1.8 - 0.026
+      const x = (left + right) / 2
+      const span = right - left
+      bay(n * 1.8 + 0.9, 2.35, 1.75, 4.65, 0.012, 10.8, [0.8, 0.9, 1], glass)
+      for (const y of [0.1625, 3.65]) {
+        fit(rail, x, y, 10.754, span)
+        fit(cap, x, y, 10.719, span - 0.004)
+        const lower = y < 1
+        bay(x, lower ? 0.1655 : y, span - 0.012, lower ? 0.071 : 0.076, 0.01, 10.789, rubber, metal)
+      }
+      // Folded sill flashing stops short of the concrete lip.
+      fit(sill, (n + 0.5) * 1.8, 0.136, 10.633, 1.798)
+    }
+  }
+}
+
 export function alpine({ box, radial, add, room, fixture, night, probe }) {
   const piers = []
+  const windows = curtainWall(add)
   const legs = concreteV()
   const plinth = mergeVertices(new RoundedBoxGeometry(0.64, 0.23, 0.69, 1, 0.008))
   const plate = mergeVertices(new RoundedBoxGeometry(0.626, 0.032, 0.64, 1, 0.003))
@@ -235,11 +293,7 @@ export function alpine({ box, radial, add, room, fixture, night, probe }) {
     const a = (j * tau) / 4
     const bay = (x, y, w, h, d, r, c, k) =>
       box(x * cos(a) + r * sin(a), y, r * cos(a) - x * sin(a), w, h, d, c, k, a)
-    for (let n = -6; n <= 6; n++) {
-      bay(n * 1.8, 2.33, 0.052, 4.7, 0.115, 10.8, dark, metal)
-      if (n < 6) bay(n * 1.8 + 0.9, 2.35, 1.75, 4.65, 0.012, 10.8, [0.8, 0.9, 1], glass)
-    }
-    for (const y of [0.16, 3.65, 4.55]) bay(0, y, 21.6, 0.065, 0.12, 10.8, dark, metal)
+    windows(bay, a)
     bay(0, 0.065, 21.6, 0.13, 0.28, 10.7, ash)
     bay(0, 4.48, 21.6, 0.32, 0.82, 10.4, ash)
     bay(0, 4.29, 20.8, 0.035, 0.065, 10.08, white, light)

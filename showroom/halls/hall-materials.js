@@ -111,6 +111,20 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
       `,
       )
     }
+    if (id === 'alpine' && type === 2) {
+      // Exposed fasteners have a lighter zinc finish than the dark base plate.
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <metalnessmap_fragment>',
+        `
+        #include <metalnessmap_fragment>
+        if(vColor.r>.9){
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.21,.23,.25),.62);
+          metalnessFactor=.73;
+          roughnessFactor=.42;
+        }
+      `,
+      )
+    }
     if (id === 'rotunda' && type === 2) {
       // Fine circumferential brush marks fade when smaller than one pixel.
       s.fragmentShader = s.fragmentShader.replace(
@@ -278,6 +292,11 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
           }else{
             // Reduce skylight at the support heads beneath the roof.
             fall*=1.-.48*smoothstep(4.1,4.57,y);
+            // Occlusion at the floor and at the steel bearing plate.
+            if(y<.5 && max(abs(point.x),abs(point.z))<9.){
+              fall*=1.-.62*exp(-max(y,0.)*30.);
+              fall*=1.-.4*exp(-abs(y-.25)*32.);
+            }
             // Widen the penumbra on concrete without moving the shadow centre.
             if(sunlight>0.)direct=roofLight(point,sunSlope,.016);
           }`

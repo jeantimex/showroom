@@ -149,7 +149,9 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           shade*=.82+.18*smoothstep(.0,.85,10.75-max(p.x,p.y));
           // Clear sun is added on top of the skylight, with a crisper car shadow.
           float carSun=mix(textureLod(castMask,uvCar,1.2).r,textureLod(castMask,uvCar,2.6).r,.4);
-          vec3 sunbeam=sunColor*.95*sunlight*sun*(1.-pierMasks.r)*(1.-carSun);
+          // Keep the contact line tight even where the blurred pier mask leaks sun.
+          float contactSun=1.-.9*exp(-gap*45.);
+          vec3 sunbeam=sunColor*.95*sunlight*sun*(1.-pierMasks.r)*(1.-carSun)*contactSun;
           // Subtle slab variation breaks up the repeated concrete texture.
           vec2 slabId=floor(slab+.5);
           float tint=fract(sin(dot(slabId,vec2(37.3,9.2)))*437.5);

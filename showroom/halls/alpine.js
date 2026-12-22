@@ -1,6 +1,7 @@
 // Build four glazed bays around a common origin. Project the same pier geometry onto the floor so
 // its shadow follows layout changes.
 import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { stone, metal, light, glass, dark, ash, white, silver, tau } from './palette.js'
 const { sin, cos } = Math
@@ -151,7 +152,38 @@ function taperedMember(x0, y0, w0, x1, y1, w1, depth) {
   return g
 }
 
-function supportLeg(add, bay, piers, angle, x, side, soffit) {
+const legOffset = (y) => 0.94 + (y - 2.3) * Math.tan(0.38)
+
+// Cast both legs as one profile so there are no overlapping faces at the fork.
+function concreteV() {
+  const foot = 0.27,
+    top = 4.31
+  const half = 0.16 / cos(0.38)
+  const base = legOffset(foot) + half
+  const inner = legOffset(top) - half
+  const outer = legOffset(top) + half
+  const fork = top - inner / Math.tan(0.38)
+  const section = new T.Shape()
+  section.moveTo(-base, foot)
+  section.lineTo(base, foot)
+  section.lineTo(outer, top)
+  section.lineTo(inner, top)
+  section.lineTo(0, fork)
+  section.lineTo(-inner, top)
+  section.lineTo(-outer, top)
+  section.closePath()
+  const r = 0.012
+  const g = new T.ExtrudeGeometry(section, {
+    depth: 0.46 - 2 * r,
+    bevelOffset: -r,
+    bevelSize: r,
+    bevelThickness: r,
+    bevelSegments: 2,
+  })
+  return mergeVertices(g.translate(0, 0, r - 0.23))
+}
+
+function supportHead(add, bay, piers, angle, x, side, soffit) {
   const member = (g, offset, color, type) => {
     g.translate(0, 0, 8.4 + offset).rotateY(angle)
     add(g, color, type)
@@ -159,11 +191,8 @@ function supportLeg(add, bay, piers, angle, x, side, soffit) {
   }
   const plate = (center, y, w, h, d, color) =>
     piers.push(bay(center, y, w, h, d, 8.4, color, metal))
-  const centerAt = (y) => x + side * (0.94 + (y - 2.3) * Math.tan(0.38))
-  const width = 0.32 / cos(0.38)
-  const head = centerAt(4.31)
+  const head = x + side * legOffset(4.31)
   const axis = x + side * 1.8
-  member(taperedMember(centerAt(0.2625), 0.2625, width, head, 4.31, width, 0.46), 0, silver, stone)
 
   // Paired steel ribs flare from the sloping leg to the beam centreline.
   plate(head, 4.325, 0.39, 0.03, 0.5, silver)
@@ -183,6 +212,24 @@ function supportLeg(add, bay, piers, angle, x, side, soffit) {
 
 export function alpine({ box, radial, add, room, fixture, night, probe }) {
   const piers = []
+  const legs = concreteV()
+  const plinth = mergeVertices(new RoundedBoxGeometry(0.64, 0.23, 0.69, 1, 0.008))
+  const plate = mergeVertices(new RoundedBoxGeometry(0.626, 0.032, 0.64, 1, 0.003))
+  const washer = new T.CylinderGeometry(0.036, 0.036, 0.005, 20)
+  // A narrow chamfer catches the light on the hexagonal nut.
+  const hex = new T.LatheGeometry(
+    [
+      new T.Vector2(0.026, 0),
+      new T.Vector2(0.026, 0.02),
+      new T.Vector2(0.023, 0.023),
+      new T.Vector2(0.013, 0.023),
+    ],
+    6,
+  ).toNonIndexed()
+  hex.computeVertexNormals()
+  const nut = mergeVertices(hex)
+  const stud = new T.CylinderGeometry(0.014, 0.014, 0.011, 12)
+  const zinc = [0.94, 0.96, 1]
   // Glass curtain wall, mullions, split piers and coffered roof.
   for (let j = 0; j < 4; j++) {
     const a = (j * tau) / 4
@@ -197,10 +244,25 @@ export function alpine({ box, radial, add, room, fixture, night, probe }) {
     bay(0, 4.48, 21.6, 0.32, 0.82, 10.4, ash)
     bay(0, 4.29, 20.8, 0.035, 0.065, 10.08, white, light)
     for (const x of [-5.4, 0, 5.4]) {
+      const place = (g, y, color, type, dx = 0, dz = 0) => {
+        const part = g
+          .clone()
+          .translate(x + dx, y, 8.4 + dz)
+          .rotateY(a)
+        add(part, color, type)
+        return part
+      }
+      piers.push(place(legs, 0, silver, stone), place(plinth, 0.115, ash, stone))
+      bay(x, 0.234, 0.61, 0.008, 0.62, 8.4, dark, metal)
+      piers.push(place(plate, 0.254, silver, metal))
+      for (const dx of [-0.22, 0.22])
+        for (const dz of [-0.275, 0.275]) {
+          place(washer, 0.2725, zinc, metal, dx, dz)
+          place(nut, 0.275, zinc, metal, dx, dz)
+          place(stud, 0.3035, zinc, metal, dx, dz)
+        }
       for (const s of [-1, 1])
-        supportLeg(add, bay, piers, a, x, s, j % 2 ? crossSoffit : girderSoffit)
-      piers.push(bay(x, 0.115, 0.64, 0.23, 0.69, 8.4, ash))
-      bay(x, 0.245, 0.57, 0.035, 0.58, 8.4, dark, metal)
+        supportHead(add, bay, piers, a, x, s, j % 2 ? crossSoffit : girderSoffit)
     }
   }
   const shadows = projectPiers(piers, new T.Vector2(-1.23, 0.37))

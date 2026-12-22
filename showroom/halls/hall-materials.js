@@ -2,6 +2,31 @@
 // lighting changes stay in sync.
 import * as T from 'three'
 import { skylight } from '../lighting/projection.js'
+
+// Alpine's orthogonal grid lets us trace the sun through the full depth of
+// the concrete without a shadow map. All distances are in showroom metres.
+const roofShading = `
+  float beamSun(vec3 p,vec2 slope){
+    // Distance to the next sunward face on each axis. The ray must stay
+    // inside the clear bay until it passes the top of the 140 mm beams.
+    vec2 travel=abs(slope)*max(0.,4.89-p.y);
+    vec2 gap=mod(-sign(slope)*p.xz,1.8)-.07-travel;
+    const vec2 feather=vec2(.019);
+    vec2 openBay=smoothstep(-feather,feather,gap);
+    return openBay.x*openBay.y*glazingLight(p,slope,0.);
+  }
+  float beamAmbient(vec3 p){
+    vec2 grid=abs(mod(p.xz+.9,1.8)-.9);
+    // On a beam side the larger distance is to the perpendicular beam.
+    float corner=max(0.,max(grid.x,grid.y)-.07);
+    float base=max(0.,p.y-4.574);
+    float sky=smoothstep(4.54,4.91,p.y);
+    float recess=mix(.57,1.,sky);
+    float joint=1.-.44*exp(-corner/.105);
+    float lip=1.-.3*exp(-base/.024);
+    return recess*joint*lip;
+  }
+`
 // Project UVs at metre scale before merging so a long beam doesn't stretch a texture.
 export function projectUV(g, wood) {
   const { position: p, normal: n, uv } = g.attributes
@@ -64,6 +89,7 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
     s.fragmentShader =
       'varying vec3 point;uniform float night,probe;uniform sampler2D sky,sourceHDR;\n' +
       (id === 'alpine' ? 'uniform vec2 sunSlope;' + skylight : '') +
+      (id === 'alpine' && type === 0 ? roofShading : '') +
       s.fragmentShader.replace(
         '#include <clipping_planes_fragment>',
         `
@@ -241,13 +267,28 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
             : id === 'alpine'
               ? `
           fall*=.82+.21*smoothstep(-.1,.45,sin(point.x*1.73+point.z*1.48+y*.7));
+          float direct=1.;
+          ${
+            type === 0
+              ? `
+          if(y>=4.57){
+            fall=beamAmbient(point);
+            if(sunlight>0.)direct=beamSun(point,sunSlope);
+          }else{
+            // Reduce skylight at the support heads beneath the roof.
+            fall*=1.-.48*smoothstep(4.1,4.57,y);
+            // Widen the penumbra on concrete without moving the shadow centre.
+            if(sunlight>0.)direct=roofLight(point,sunSlope,.016);
+          }`
+              : `
           if(y>4.36)fall*=.65+.35*smoothstep(0.,.21,4.99-y);
+          if(sunlight>0. && y<=4.7)direct=roofLight(point,sunSlope);`
+          }
           if(sunlight>0.){
             IncidentLight lamp;
             lamp.visible=true;
             lamp.direction=normalize(mat3(viewMatrix)*vec3(sunSlope.x,1.,sunSlope.y));
-            // The top faces of the roof beams meet the sun directly.
-            lamp.color=sunColor*3.*sunlight*(y>4.7?1.:roofLight(point,sunSlope));
+            lamp.color=sunColor*3.*sunlight*direct;
             RE_Direct(lamp,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
           }
         `

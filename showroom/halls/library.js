@@ -7,6 +7,7 @@ import * as T from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 
 import { download } from '../core/download.js'
+import { resources } from '../core/resources.js'
 import { runWorker } from '../core/worker-task.js'
 
 async function loadHDR(blob, signal) {
@@ -74,6 +75,14 @@ export function hallLibrary(base, signal, sizes = {}) {
           .then((blob) => blob.arrayBuffer())
           .then((bytes) => new GLTFLoader().parseAsync(bytes, base))
           .then(({ scene }) => {
+            // Only the garage uses projected UVs. Keep the fixture's authored
+            // materials and UV atlas alive across room switches.
+            if (file === 'alpine-fixture.glb') {
+              const owner = resources()
+              owner.track(scene)
+              if (disposed) return owner.dispose()
+              return { scene, dispose: owner.dispose }
+            }
             const assets = []
             scene.traverse((mesh) => {
               if (!mesh.isMesh) return
@@ -160,14 +169,15 @@ export function hallLibrary(base, signal, sizes = {}) {
         load(environments[id] + '_1k.hdr'),
         id === 'garage' &&
           Promise.all(['garage.glb', 'garage-wall.jpg', 'garage-floor.jpg'].map(load)),
+        id === 'alpine' && load('alpine-fixture.glb'),
       ])
       if (onProgress) {
         watchers.add(report)
         report()
       }
       try {
-        const [floor, metal, stone, wood, sky, light, garage] = await task
-        return { floor, metal, stone, wood, sky, light, garage }
+        const [floor, metal, stone, wood, sky, light, garage, fixture] = await task
+        return { floor, metal, stone, wood, sky, light, garage, fixture }
       } finally {
         watchers.delete(report)
       }

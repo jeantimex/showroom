@@ -46,7 +46,17 @@ export function architecture(id, maps) {
   function radial(a, r, y, w, h, d, c, k, roll = 0) {
     box(sin(a) * r, y, cos(a) * r, w, h, d, c, k, a, roll)
   }
-  const shadows = builders[id]({ box, radial, ring, disk, add, room, night, probe })
+  const shadows = builders[id]({
+    box,
+    radial,
+    ring,
+    disk,
+    add,
+    room,
+    night,
+    probe,
+    fixture: maps.fixture,
+  })
   parts.forEach((batch, k) => {
     const mesh = new T.Mesh(
       mergeGeometries(batch),

@@ -1,0 +1,62 @@
+# Alpine Hall realism checklist
+
+**01. Roof beam edges**, **01a. Beam shadows** and **01b. Roof shadows across the hall** have passed visual review. Next up is **02. Beam intersections**.
+
+Keep the V-shaped supports, mountain view and daylight character. The car should remain the focal point. Work through one checkbox at a time. Compare the same views before and after, record the result below and check off the item once reviewed.
+
+## P0 · Roof and structure
+
+- [x] **01. Roof beam edges** · Try a 5–10 mm bevel on the main concrete beams. In Overview and Ceiling, look for thin highlights that move smoothly during orbit. Keep the grid spacing and clear openings unchanged.
+- [x] **01a. Beam shadows** · Check diagonal shadows on adjacent beams, softer edges on V-shaped supports and diffuse shading at beam intersections with direct sunlight off.
+- [x] **01b. Roof shadows across the hall** · Follow the glazing bar shadows across the paint, floor and V-shaped supports. Check the two fixture rows against the floor and compare with direct sunlight off.
+- [ ] **02. Beam intersections** · Resolve overlapping ends and distinguish primary beams from secondary framing. Check the corners and undersides for gaps, flicker and unsupported ends.
+- [ ] **03. Skylight and lighting** · Add glazing seats and seals. Review the imported twin-tube fixtures on the two central beams. Check that the sky reads through individual panes and the strips stay continuous in hood reflections.
+- [ ] **04. V-shaped supports** · Bevel the legs and resolve their connections to the roof and plinth. Inspect the bearing plate, anchors and joints up close and check the silhouette from Overview.
+- [ ] **05. Concrete finish** · Balance formwork seams, casting variation, pores and fine aggregate at their own scales. Compare adjacent supports for repeated marks. Keep distant faces free of grain shimmer.
+- [ ] **06. Contact shadows** · Ground the column feet and shade recessed joints at the roof. Check both sunlight settings for floating parts, dark outlines and double shadows.
+
+## P1 · Floor and curtain wall
+
+- [ ] **07. Slab alignment** · Align the slab tint boundaries with the joints. They currently differ by half a slab (0.9 m). Inspect several adjoining slabs in Floor before changing the finish.
+- [ ] **08. Floor finish** · Test satin concrete with subtle roughness variation, fine aggregate and shallow joints. Check for soft car and window reflections, firm tyre contact and stable highlights at low angles.
+- [ ] **09. Window frames** · Add profile depth, narrow edge bevels, seals and sill details. Check that dark aluminium catches light along its edges without producing broken or shimmering lines.
+- [ ] **10. Glass reflections** · Compare the existing probe and projected ceiling grid with a local reflection of the nearest supports and lights. Orbit past two adjacent panes and check alignment, mountain visibility and GPU cost.
+- [ ] **11. Glass surface** · Evaluate subtle edge tint and small variations between panes. Keep straight mountain and roof lines stable. Check the sunny transition and the panorama seam.
+
+## P2 · Exterior and finishing touches
+
+- [ ] **12. Exterior threshold** · Test a narrow terrace, drainage edge and grass transition outside the glazing. Check parallax during orbit and avoid a hard boundary against the distant panorama.
+- [ ] **13. Surface wear** · Try sparse dust at seals and plinths, faint cleaning marks on glass and fine floor scratches. Keep only details that improve the close view without making the showroom look dirty.
+
+## Matched views
+
+Baseline recorded on 2026-12-22 at `ce9c1e5`. Use `/?capture=1&car=aventador&hall=alpine`, Arancio Argos, doors closed, sunny daylight, 1100 × 650 CSS pixels and device pixel ratio 1. Wait for `window.__app.settled` after each camera or lighting change. The original JPEGs are local files in the ignored `screenshots/` directory.
+
+| View     | Local baseline              | Camera position (m) | Target (m)    | Vertical FOV |
+| -------- | --------------------------- | ------------------- | ------------- | ------------ |
+| Overview | `alpine-study-overview.jpg` | Overview preset     | Preset        | Preset       |
+| Ceiling  | `alpine-study-ceiling.jpg`  | 4.8, 2.65, 4.7      | −3, 2.35, −3  | 53°          |
+| Pier     | `alpine-study-pier.jpg`     | 4.3, 2.2, 2.2       | 8.4, 2.05, 0  | 59°          |
+| Window   | `alpine-study-window.jpg`   | 7.2, 1.75, −2.5     | 10.8, 1.6, 1  | 50°          |
+| Floor    | `alpine-study-floor.jpg`    | 3.7, 1.95, 3.5      | 1.25, 0, 1.45 | 48°          |
+
+For a custom view, pass the table values to the capture helper. For example, use this for Ceiling.
+
+```js
+window.__app.applyShot({
+  state: { id: 'inspect' },
+  camera: { position: [4.8, 2.65, 4.7], target: [-3, 2.35, -3], fov: 53 },
+})
+```
+
+## Review log
+
+Compare Overview and the relevant close-up. Repeat with direct sun off and orbit slowly. Check the paint, glass and floor reflections together. Record frame time and draw calls on the same device and viewport for changes that affect rendering cost. Check mobile framing and run `npm run test:halls` against the development server. For lighting or reflection changes, also run `npm run test:calibration` or `npm run test:reflection` as applicable. Check the other halls whenever shared code changes.
+
+| Item          | Evidence                                                                                  | Result                                                                                                                                                                                                                                | Decision                                            |
+| ------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Baseline      | Five views above                                                                          | Existing geometry, materials and lighting inspected                                                                                                                                                                                   | Start with 01                                       |
+| 01            | Local `screenshots/alpine-beam-compare.png` and `beam-after-mobile.png`                   | 10 mm rounded corners on 26 beams. Thin highlights at the skylights, subtle at Overview distance. Chrome at 1100 × 650, 36 moving frames per run, median frame interval 8.4 → 8.3 ms, 222 draw calls in both runs. Hall tests passed. | Approved                                            |
+| 01a           | Local `screenshots/roof-shadow-comparison.png` and `screenshots/softer-columns.png`       | Full-depth beam and glazing bar occlusion, softer penumbra on concrete. Initial shadow pass measured 222 draw calls before and after. Car and floor keep their previous shadow widths.                                                | Approved                                            |
+| 03 · Lighting | Local `screenshots/alpine-lamp.png` and `screenshots/roof-fixture-mobile.png`             | Ten Poly Haven twin-tube fixtures replace the two central strips. 1.39 MB GLB, 226 vs 222 draw calls, median moving frame interval 8.3 ms. Calibrated the probe against gray, white and chrome.                                       | Lighting approved. Skylight detailing remains open. |
+| 01b           | Local `screenshots/roof-{fixture,unified}-overview-sun.png` and `roof-unified-mobile.png` | Shared glazing bar projection and approximate fixture silhouettes. Soft daylight Overview unchanged. Chrome at 1100 × 650, median frame interval 8.4 ms, 226 draw calls.                                                              | Approved                                            |

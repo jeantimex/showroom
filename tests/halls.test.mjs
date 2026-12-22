@@ -41,6 +41,18 @@ try {
   await p.goto(base + '?capture=1&car=aventador&hall=studio')
   await settle('alpine')
   assert.equal(await p.inputValue('#model'), 'aventador')
+  const fixtures = await p.evaluate(() => {
+    const parts = []
+    window.__app.scene.traverse((mesh) => {
+      if (mesh.isInstancedMesh && mesh.material.name.startsWith('mounted_fluorescent_lights'))
+        parts.push([mesh.count, Boolean(mesh.material.emissiveMap)])
+    })
+    return parts
+  })
+  assert.deepEqual(fixtures, [
+    [10, false],
+    [10, true],
+  ])
   assert.equal(await p.locator('#garage-credit').evaluate((el) => !el.hidden), hasGarage)
   assert.deepEqual(
     await p.locator('#hall option').evaluateAll((options) => options.map((option) => option.value)),
@@ -353,6 +365,45 @@ try {
   }
   const seam = (forest(480) + forest(481) - forest(477) - forest(484)) / 2
   assert(Math.abs(seam) < 15, 'Alpine panorama seam ' + seam)
+  await p.setViewportSize({ width: 1100, height: 650 })
+  // The bar at x = -4.5 projects to x = -4.5 + 4.92 * 1.23 on the floor.
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'floor-shadow' },
+      camera: { position: [1.552, 3, 4.15], target: [1.552, 0, 3.15], fov: 40 },
+    }),
+  )
+  await settle('alpine')
+  const slab = (await pixels(p, 'screenshots/alpine-bar-shadow.png')).data
+  const center = greenPatch(slab, 550, 325)
+  for (const x of [470, 630])
+    assert(greenPatch(slab, x, 325) > center + 12, 'Missing glazing bar shadow on floor')
+  // Sample the same concrete face above and below the diagonal shadow
+  // cast by the crossing beam. Subtract soft daylight to isolate direct sun.
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'beam' },
+      camera: { position: [3.2, 3.9, 3.2], target: [-2, 3.76, -2], fov: 36 },
+    }),
+  )
+  await settle('alpine')
+  const sunnyRoof = await capture('screenshots/alpine-beam-sun.png')
+  await p.evaluate(() => document.querySelector('#sun').click())
+  await settle('alpine')
+  const softRoof = await capture('screenshots/alpine-beam-soft.png')
+  function greenPatch(frame, x, y) {
+    let sum = 0
+    for (let j = y - 3; j <= y + 3; j++)
+      for (let i = x - 3; i <= x + 3; i++) sum += frame[4 * (1100 * j + i) + 1]
+    return sum / 49
+  }
+  const gain = (x, y) => greenPatch(sunnyRoof, x, y) - greenPatch(softRoof, x, y)
+  assert(gain(580, 100) > gain(580, 125) + 6, 'Missing diagonal beam shadow')
+  assert(gain(620, 125) > gain(580, 125) + 6, 'Beam shadow covers the whole face')
+  assert(
+    greenPatch(softRoof, 620, 125) > greenPatch(softRoof, 551, 125) + 20,
+    'Missing soft occlusion at beam junction',
+  )
   // Isolate the perimeter strip's reflection from the moving floor texture.
   await p.setViewportSize({ width: 1440, height: 900 })
   await p.goto(base + '?capture=1&car=model-y&hall=rotunda')

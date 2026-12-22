@@ -1,5 +1,7 @@
 # Showroom realism checklist
 
+See the [Alpine Hall checklist](alpine-hall-checklist.md) for the roof, V-shaped supports, floor, curtain wall and exterior.
+
 Work through one item at a time. After each change, compare matched renders, run the relevant tests, and record what to inspect. After visual approval, check the box, commit the reviewed changes, push to main and verify the GitHub Pages deployment. If a trial costs more than it adds, record the decision and keep the simpler version.
 
 ## Lighting and color

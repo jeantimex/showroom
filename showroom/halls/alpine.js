@@ -1,6 +1,7 @@
 // Build four glazed bays around a common origin. Project the same pier geometry onto the floor so
 // its shadow follows layout changes.
 import * as T from 'three'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { stone, metal, light, glass, dark, ash, white, silver, tau } from './palette.js'
 const { sin, cos } = Math
 // Project the static piers once along the same sun ray as the ceiling grid.
@@ -48,7 +49,67 @@ function projectPiers(piers, sun) {
   texture.anisotropy = 4
   return { texture, sun, span }
 }
-export function alpine({ box, radial }) {
+
+// Round only the four long edges. The beam ends sit beyond the curtain wall.
+// Extrude once and reuse the indexed profile for both directions of the grid.
+function roofBeam() {
+  const w = 0.07,
+    h = 0.16,
+    r = 0.01
+  const section = new T.Shape()
+  section.moveTo(w - r, h)
+  section.lineTo(-w + r, h).quadraticCurveTo(-w, h, -w, h - r)
+  section.lineTo(-w, -h + r).quadraticCurveTo(-w, -h, -w + r, -h)
+  section.lineTo(w - r, -h).quadraticCurveTo(w, -h, w, -h + r)
+  section.lineTo(w, h - r).quadraticCurveTo(w, h, w - r, h)
+  const beam = new T.ExtrudeGeometry(section, {
+    depth: 21.8,
+    bevelEnabled: false,
+    curveSegments: 2,
+  })
+  return mergeVertices(beam.translate(0, 0, -10.9).rotateY(tau / 4))
+}
+
+// Poly Haven's mounted_fluorescent_lights_b. The mounting face is at local
+// Y=0 and the tubes run along X. Centre one unit on each beam intersection.
+function mountLights(room, fixture, night, probe) {
+  fixture.scene.traverse((part) => {
+    if (!part.isMesh) return
+    const mat = part.material.clone()
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { night, probe })
+      shader.fragmentShader =
+        'uniform float night,probe;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <clipping_planes_fragment>',
+            `
+          #include <clipping_planes_fragment>
+          if(probe<.5 && cameraPosition.y>4.1)discard;
+        `,
+          )
+          .replace(
+            '#include <emissivemap_fragment>',
+            `
+          #include <emissivemap_fragment>
+          float face=abs(dot(normal,normalize(vViewPosition)));
+          totalEmissiveRadiance*=vec3(1.,1.015,1.035)*mix(2.,6.,face)
+            *mix(1.,.4,night)*mix(1.,10.,probe);
+          if(cameraPosition.y<0.)totalEmissiveRadiance*=.35;
+        `,
+          )
+    }
+    const lights = new T.InstancedMesh(part.geometry.clone(), mat, 10)
+    const mount = new T.Matrix4().makeRotationY(tau / 4).scale(new T.Vector3().setScalar(1.84))
+    let i = 0
+    for (const x of [-1.8, 1.8])
+      for (let bay = -2; bay <= 2; bay++)
+        lights.setMatrixAt(i++, mount.setPosition(x, 4.546, bay * 1.8))
+    room.add(lights)
+  })
+}
+
+export function alpine({ box, radial, add, room, fixture, night, probe }) {
   const piers = []
   // Glass curtain wall, mullions, split piers and coffered roof.
   for (let j = 0; j < 4; j++) {
@@ -71,15 +132,22 @@ export function alpine({ box, radial }) {
     }
   }
   const shadows = projectPiers(piers, new T.Vector2(-1.23, 0.37))
+  const beam = roofBeam()
   for (let n = -6; n <= 6; n++) {
     for (const a of [0, tau / 4]) {
-      radial(a, n * 1.8, 4.73, 21.8, 0.32, 0.14, silver, stone)
+      add(
+        beam
+          .clone()
+          .rotateY(a)
+          .translate(sin(a) * n * 1.8, 4.73, cos(a) * n * 1.8),
+        silver,
+        stone,
+      )
       radial(a, n * 1.8, 4.56, 21.8, 0.028, 0.17, ash, metal)
       radial(a, n * 1.8 + 0.9, 4.92, 21.6, 0.07, 0.04, dark, metal)
     }
   }
-  // Continuous show lights recessed along the two inner roof beams.
-  for (const x of [-1.8, 1.8]) box(x, 4.54, 0, 0.127, 0.016, 8.9, [8, 8.1, 8.25], light)
+  mountLights(room, fixture, night, probe)
   box(0, 4.96, 0, 21.8, 0.012, 21.8, [0.8, 0.9, 1], glass)
   return shadows
 }

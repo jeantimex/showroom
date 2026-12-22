@@ -8,12 +8,45 @@ import { ShaderChunk, Vector2, Vector3 } from 'three'
 export const skylight = `
   uniform float sunlight;
   const vec3 sunColor=vec3(1.,.82,.55);
-  float roofLight(vec3 point, vec2 slope){
+  vec2 stripCoverage(vec2 d, vec2 halfWidth, float rise, float feather){
+    vec2 blur=vec2(.019+feather+.024*max(0.,rise-.35));
+    return smoothstep(-blur,blur,d+halfWidth)-smoothstep(-blur,blur,d-halfWidth);
+  }
+  // The 40 x 70 mm glazing bars sit halfway between the concrete beams.
+  // Blur both edges of each strip so narrow shadows fade as they spread.
+  float glazingLight(vec3 point, vec2 slope, float feather){
+    float rise=4.92-point.y;
+    vec2 hit=point.xz+slope*rise;
+    vec2 d=abs(mod(hit,1.8)-.9);
+    vec2 halfWidth=.02+.035*abs(slope);
+    vec2 clear=1.-stripCoverage(d,halfWidth,rise,feather);
+    return clear.x*clear.y;
+  }
+  // Two rows of five twin-tube lights, using the mounted fixture envelope.
+  float fixtureLight(vec3 point, vec2 slope, float feather){
+    float rise=4.515-point.y;
+    if(rise<0.)return 1.;
+    vec2 hit=point.xz+slope*rise;
+    float bay=clamp(floor(hit.y/1.8+.5),-2.,2.);
+    vec2 d=abs(vec2(abs(hit.x)-1.8,hit.y-1.8*bay));
+    vec2 halfWidth=vec2(.037,.84)+.032*abs(slope);
+    vec2 covered=stripCoverage(d,halfWidth,rise,feather);
+    return 1.-covered.x*covered.y;
+  }
+  float roofLight(vec3 point, vec2 slope, float feather){
     float distanceToRoof=max(0.,4.73-point.y);
     vec2 grid=abs(fract((point.xz+distanceToRoof*slope)/1.8+.5)-.5)*1.8;
     float width=mix(.055+.045*distanceToRoof,.03+.012*distanceToRoof,sunlight);
-    vec2 clear=smoothstep(vec2(.018),vec2(width),grid);
-    return clear.x*clear.y;
+    vec2 clear=smoothstep(vec2(.018-feather),vec2(width+feather),grid);
+    float light=clear.x*clear.y;
+    if(sunlight>0.){
+      float detail=glazingLight(point,slope,feather)*fixtureLight(point,slope,feather);
+      light*=mix(1.,detail,sunlight);
+    }
+    return light;
+  }
+  float roofLight(vec3 point, vec2 slope){
+    return roofLight(point,slope,0.);
   }
 `
 

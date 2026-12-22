@@ -40,12 +40,26 @@ function projectPiers(piers, sun) {
   ctx.fillStyle = 'black'
   ctx.fillRect(0, 0, size, size)
   ctx.globalCompositeOperation = 'lighter'
+  // WebKit can lack Canvas 2D filters. Move the silhouette off-canvas
+  // and offset its blurred shadow back into the mask in that case.
+  const filters = 'filter' in ctx
+  if (!filters) {
+    ctx.translate(-2 * size, 0)
+    ctx.shadowOffsetX = 2 * size
+  }
   for (const [channel, metres] of [
     ['#f00', 0.075],
     ['#0f0', 0.21],
   ]) {
-    ctx.fillStyle = channel
-    ctx.filter = `blur(${(metres * size) / span}px)`
+    const sigma = (metres * size) / span
+    if (filters) {
+      ctx.fillStyle = channel
+      ctx.filter = `blur(${sigma}px)`
+    } else {
+      ctx.shadowColor = channel
+      // Canvas shadowBlur is twice the Gaussian standard deviation.
+      ctx.shadowBlur = 2 * sigma
+    }
     ctx.fill(path)
   }
   const texture = new T.CanvasTexture(canvas)

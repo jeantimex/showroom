@@ -123,7 +123,13 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
         vec2 uvCar=world.xz*.125+.5;
         float nearBody=textureLod(bodyMask,uvCar,3.2).r;
         float broad=textureLod(bodyMask,uvCar,5.35).r;
-        float occlusion=(1.-.59*nearBody-.37*broad)*(1.-contact);
+        float bodyLight=1.-.59*nearBody-.37*broad;
+        #ifdef ALPINE_PIERS
+          // Skylight bounced off the pale slabs lifts the deepest shade
+          // from 4% to 15%. Keep the tire contact and outer falloff intact.
+          bodyLight+=.11*nearBody*broad;
+        #endif
+        float occlusion=bodyLight*(1.-contact);
         float radius=length(world.xz);
         vec2 slab=world.xz/1.8;
         #ifndef ALPINE_PIERS

@@ -4,7 +4,7 @@
 
 **[MIT engine](LICENSE)** · [Demo asset licenses](ASSETS.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-![Arancio Argos orange Aventador LP 700-4 in Alpine Hall](docs/aventador-alpine.jpg)
+![Arancio Argos orange Aventador LP 700-4 in Alpine Hall](docs/alpine/aventador-alpine.jpg)
 
 Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag to orbit, pinch or scroll to zoom, and use the vertical swatches to compare finishes. The car stays in place while you change the room or toggle the vehicle lights.
 
@@ -13,7 +13,7 @@ Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag t
 <details>
 <summary>See the rear of the Aventador in Rosso Mars</summary>
 
-![Rosso Mars red Aventador LP 700-4 from the rear three-quarter angle in Alpine Hall](docs/aventador-rosso-mars.jpg)
+![Rosso Mars red Aventador LP 700-4 from the rear three-quarter angle in Alpine Hall](docs/alpine/aventador-rosso-mars.jpg)
 
 </details>
 
@@ -27,9 +27,9 @@ Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag t
 | Ferrari SF-26                   | [Alpine Hall](https://jeantimex.github.io/showroom/?car=sf26&hall=alpine)        | Open cockpit, slick tyres and selectable paint beneath the racing decals  |
 | Tesla Model Y Performance       | [Light Tunnel](https://jeantimex.github.io/showroom/?car=model-y&hall=vector)    | Follow the neon reflections across adjacent panels                        |
 
-![Ferrari SF-26 cockpit and front wing seen from above in Alpine Hall](docs/sf26-alpine.jpg)
+![Ferrari SF-26 cockpit and front wing seen from above in Alpine Hall](docs/alpine/sf26-alpine.jpg)
 
-![Aventador in Profile view with the music spectrum below the paint name and the music switch beside the headlights](docs/showroom-controls.jpg)
+![Aventador in Profile view with the music spectrum below the paint name and the music switch beside the headlights](docs/alpine/showroom-controls.jpg)
 
 Alpine Hall opens on a sunny day. Orbit toward a corner and watch the roof grid and V-shaped supports appear in the side windows. The reflections grow stronger at a shallow angle, while the mountains stay clear when viewed straight through the glass. Use the sun button in Alpine Hall to fade between direct sun and softer daylight.
 
@@ -61,33 +61,33 @@ Select **Scissor doors** just left of the headlights to raise or lower both door
 
 | [Aventador LP 700-4 · Alpine Hall](https://jeantimex.github.io/showroom/?car=aventador&hall=alpine) | [Centenario Roadster · Light Tunnel](https://jeantimex.github.io/showroom/?car=centenario&hall=vector)           |
 | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| ![Orange Aventador with both scissor doors raised in Alpine Hall](docs/aventador-doors.jpg)         | ![White Centenario Roadster with both scissor doors raised under red and blue lights](docs/centenario-doors.jpg) |
+| ![Orange Aventador with both scissor doors raised in Alpine Hall](docs/alpine/aventador-doors.jpg)  | ![White Centenario Roadster with both scissor doors raised under red and blue lights](docs/centenario-doors.jpg) |
 
 ### Tesla Model Y
 
 [Open the Model Y in Alpine Hall](https://jeantimex.github.io/showroom/?car=model-y&hall=alpine) and press the sun button to compare direct sun with softer daylight.
 
-|                                                                                              |                                                                                                 |
-| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| ![Pearl white Model Y from the front three-quarter angle in the sun](docs/model-y-front.jpg) | ![Rear light bar of the Model Y with roof beam shadows across its doors](docs/model-y-rear.jpg) |
-| ![Model Y side profile in Alpine Hall](docs/model-y-profile.jpg)                             | ![Model Y under fluorescent tubes in the Underground Garage](docs/model-y-garage.jpg)           |
+|                                                                                                     |                                                                                                        |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| ![Pearl white Model Y from the front three-quarter angle in the sun](docs/alpine/model-y-front.jpg) | ![Rear light bar of the Model Y with roof beam shadows across its doors](docs/alpine/model-y-rear.jpg) |
+| ![Model Y side profile in Alpine Hall](docs/alpine/model-y-profile.jpg)                             | ![Model Y under fluorescent tubes in the Underground Garage](docs/model-y-garage.jpg)                  |
 
 ### Ferrari SF-26
 
 [Open the SF-26 in Alpine Hall](https://jeantimex.github.io/showroom/?car=sf26&hall=alpine) and orbit low around the front wing to follow the shadows of the suspension.
 
-|                                                                                     |                                                                                          |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| ![Ferrari SF-26 from the front three-quarter angle in the sun](docs/sf26-front.jpg) | ![Ferrari SF-26 rear wing, diffuser and slick tyres](docs/sf26-rear.jpg)                 |
-| ![Close view of the SF-26 halo, cockpit and sidepod](docs/sf26-cockpit.jpg)         | ![Ferrari SF-26 under fluorescent tubes in the Underground Garage](docs/sf26-garage.jpg) |
+|                                                                                            |                                                                                          |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| ![Ferrari SF-26 from the front three-quarter angle in the sun](docs/alpine/sf26-front.jpg) | ![Ferrari SF-26 rear wing, diffuser and slick tyres](docs/alpine/sf26-rear.jpg)          |
+| ![Close view of the SF-26 halo, cockpit and sidepod](docs/alpine/sf26-cockpit.jpg)         | ![Ferrari SF-26 under fluorescent tubes in the Underground Garage](docs/sf26-garage.jpg) |
 
 ### Chiron render gallery
 
 Open the [interactive Chiron](https://jeantimex.github.io/showroom/?car=bugatti&hall=alpine) or [set up the local model](#run-the-chiron-locally). Compare the same car in [Underground Garage](https://jeantimex.github.io/showroom/?car=bugatti&hall=garage) or [export the garage locally](#run-underground-garage-locally). These stills show [vasu30122009's model and scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) with adapted materials, lighting and baked occlusion. See [asset terms](ASSETS.md).
 
-![Side view of the Chiron under the skylights in Alpine Hall](docs/chiron-alpine.jpg)
+![Side view of the Chiron under the skylights in Alpine Hall](docs/alpine/chiron-alpine.jpg)
 ![Chiron under fluorescent tubes in the Underground Garage](docs/chiron-garage.jpg)
-![Chiron headlamp glass and grille](docs/chiron-lamps.jpg)
+![Chiron headlamp glass and grille](docs/alpine/chiron-lamps.jpg)
 
 ## Run locally
 
@@ -221,7 +221,7 @@ Lamp covers, emissive elements and cabin glass are separate roles. Turn **Headla
 
 ### 4. Anchor the tires and control reflected light
 
-![Aventador front wheel with brake disc, caliper and floor contact shadow](docs/aventador-wheel.jpg)
+![Aventador front wheel with brake disc, caliper and floor contact shadow](docs/alpine/aventador-wheel.jpg)
 
 A car can appear to float even when its lowest vertex touches the floor. Check all four tires before tuning shadow strength. The [Centenario correction](vehicles/lamborghini/centenario/roadster.js) rotates the car around its rear contact line to correct the source model's rake.
 

@@ -121,7 +121,7 @@ if (process.argv.includes('--licensed')) {
     { name: 'chiron-lamps', car: 'bugatti', hall: 'alpine', view: 'detail' },
   )
 }
-await mkdir('docs', { recursive: true })
+await mkdir('docs/alpine', { recursive: true })
 const server = await preview({ preview: { host: '127.0.0.1', open: false } })
 let browser
 try {
@@ -168,7 +168,8 @@ try {
       )
     }
     if (errors.length) throw new Error(errors.join('\n'))
-    await page.screenshot({ path: 'docs/' + name + '.jpg', type: 'jpeg', quality: 93 })
+    const folder = hall === 'alpine' ? 'docs/alpine/' : 'docs/'
+    await page.screenshot({ path: folder + name + '.jpg', type: 'jpeg', quality: 93 })
     console.log(name)
   }
 } finally {

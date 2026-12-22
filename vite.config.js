@@ -90,7 +90,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
           this.emitFile({
             type: 'asset',
             fileName: previewImage,
-            source: readFileSync('docs/' + previewImage),
+            source: readFileSync('docs/alpine/' + previewImage),
           })
         },
       },

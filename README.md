@@ -53,7 +53,7 @@ Switching vehicles preserves the camera position, orbit target and zoom. Press a
 | `[` and `]`                  | Zoom in and out. Tap for a step or hold for continuous zoom.               |
 | `V`, `R` or `C` then a digit | Select a vehicle, room or paint color in menu order, starting at 1.        |
 
-Press the digit within 1.5 seconds of the letter. For example, `V1`, `R3`, `C2` selects the first car, third room and second swatch. The **More camera views** button beside **Roof** opens the five additional angles on touchscreens.
+Press the digit within 1.5 seconds of the letter. For example, `V1`, `R3`, `C2` selects the first car, third room and second swatch. The arrows at the ends of the view bar step through all ten angles. On a touchscreen you can also swipe the bar.
 
 ### Tesla Model Y
 

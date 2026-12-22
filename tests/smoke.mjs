@@ -171,10 +171,37 @@ try {
     { width: 734, height: 343 },
   ]) {
     await p.setViewportSize(viewport)
-    await p.click('#more-views')
-    await p.getByRole('button', { name: 'Front wheel' }).click()
-    assert(await p.locator('#extra-views').isHidden())
-    assert.equal(await p.getAttribute('#more-views', 'aria-pressed'), 'true')
+    // Step through every view with the arrows. The strip must follow, and both
+    // ends must wrap around.
+    const current = () => p.locator('#views [aria-pressed=true]').textContent()
+    const centred = () =>
+      p.waitForFunction(() => {
+        const views = document.querySelector('#views')
+        const strip = views.getBoundingClientRect()
+        const view = views.querySelector('[aria-pressed=true]').getBoundingClientRect()
+        const offset = (view.left + view.right - strip.left - strip.right) / 2
+        const atStart = views.scrollLeft < 1
+        const atEnd = views.scrollWidth - views.clientWidth - views.scrollLeft < 2
+        // Views near either end stop at the edge of the strip.
+        return (
+          view.left >= strip.left - 1 &&
+          view.right <= strip.right + 1 &&
+          (Math.abs(offset) < 2 || (atStart && offset < 0) || (atEnd && offset > 0))
+        )
+      })
+    await p.locator('#views').getByRole('button', { name: 'Overview' }).click()
+    const order = await p.locator('#views button').allTextContents()
+    assert.equal(order.length, 10)
+    for (const name of [...order.slice(1), order[0]]) {
+      await p.click('#next-view')
+      assert.equal(await current(), name)
+      await centred()
+    }
+    await p.click('#previous-view')
+    assert.equal(await current(), order.at(-1))
+    await centred()
+    await p.locator('#views').getByRole('button', { name: 'Front wheel' }).click()
+    assert.equal(await current(), 'Front wheel')
     await p.click('#tool-toggle')
     await music.click()
     if (viewport.width === 393) {

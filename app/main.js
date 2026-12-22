@@ -1,12 +1,12 @@
 // Mount one viewer per selected car. Keep history navigation and hall changes independent so
 // switching rooms preserves the current finish.
 import { beginLoading, showError } from './loading.js'
-import { closePanel } from './panels.js'
 import { setupShortcuts } from './shortcuts.js'
 import { setupMusic } from './music.js'
 import { enableCapture } from './capture.js'
 import {
   $,
+  adjacentView,
   buttons,
   controls,
   showVehicle,
@@ -24,6 +24,8 @@ import {
   CarFront,
   Warehouse,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Ellipsis,
   Info,
   X,
@@ -47,6 +49,8 @@ createIcons({
     CarFront,
     Warehouse,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     Ellipsis,
     Info,
     X,
@@ -202,15 +206,13 @@ window.addEventListener('popstate', () => {
   }
 })
 mount(selected())
-const extraViews = $('#extra-views')
 buttons.forEach((el, i) => {
   const key = String((i + 1) % 10)
   el.setAttribute('aria-keyshortcuts', key)
-  el.onclick = () => {
-    closePanel(extraViews)
-    app.view(views[i])
-  }
+  el.onclick = () => app.view(views[i])
 })
+$('#previous-view').onclick = () => app.view(adjacentView(-1))
+$('#next-view').onclick = () => app.view(adjacentView(1))
 setupShortcuts({
   picker,
   hallPicker,

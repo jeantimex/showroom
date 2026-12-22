@@ -196,20 +196,24 @@
       </div>
       <div id="colors" role="group" aria-label="Paint finish"></div>
       <nav aria-label="Camera views">
-        <button>Overview</button><button>Profile</button><button>Rear</button><button>Detail</button
-        ><button>Roof</button>
-        <button
-          id="more-views"
-          popovertarget="extra-views"
-          aria-label="More camera views"
-          title="More camera views"
-        >
-          <i data-lucide="ellipsis"></i>
+        <button id="previous-view" aria-label="Previous view" title="Previous view">
+          <i data-lucide="chevron-left"></i>
         </button>
-        <div id="extra-views" popover>
-          <button>Front wheel</button><button>Back</button><button>Front</button
-          ><button>Opposite side</button><button>High angle</button>
+        <div id="views">
+          <button>Overview</button>
+          <button>Profile</button>
+          <button>Rear</button>
+          <button>Detail</button>
+          <button>Roof</button>
+          <button>Front wheel</button>
+          <button>Back</button>
+          <button>Front</button>
+          <button>Opposite side</button>
+          <button>High angle</button>
         </div>
+        <button id="next-view" aria-label="Next view" title="Next view">
+          <i data-lucide="chevron-right"></i>
+        </button>
       </nav>
       <button hidden id="doors" aria-label="Toggle doors and tailgate">
         <i data-lucide="car-front"></i><span>Open doors</span>

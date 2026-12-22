@@ -4,7 +4,7 @@ import { closePanel } from './panels.js'
 import { views } from '../showroom/index.js'
 const $ = (s) => document.querySelector(s)
 const pressed = (el, on) => el.setAttribute('aria-pressed', on)
-const buttons = [...document.querySelectorAll('nav button:not(#more-views)')]
+const buttons = [...document.querySelectorAll('#views button')]
 const controls = [...document.querySelectorAll('#effects input')]
 export { $, buttons, controls }
 // Use the same sRGB image for the button and caption. Automatic dark mode
@@ -23,13 +23,42 @@ function paintSample(hex) {
   return samples.get(hex)
 }
 
+// Keep the current view in the middle of the strip where its ends allow it. After a manual orbit no
+// view is active, so the arrows continue from the last one.
+const strip = $('#views')
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+let shown = -1
+function centre(behavior) {
+  const button = buttons[shown]
+  if (!button) return
+  const left = button.offsetLeft - (strip.clientWidth - button.offsetWidth) / 2
+  strip.scrollTo({ left, behavior })
+}
+function showView(index) {
+  if (index === shown) return
+  const first = shown < 0
+  shown = index
+  centre(first || reduced.matches ? 'instant' : 'smooth')
+}
+function fadeEdges() {
+  const rest = strip.scrollWidth - strip.clientWidth - strip.scrollLeft
+  strip.style.setProperty('--before', Math.min(30, Math.max(0, strip.scrollLeft)) + 'px')
+  strip.style.setProperty('--after', Math.min(30, Math.max(0, rest)) + 'px')
+}
+strip.addEventListener('scroll', fadeEdges, { passive: true })
+new ResizeObserver(() => {
+  centre('instant')
+  fadeEdges()
+}).observe(strip)
+export const adjacentView = (step) => views[(shown + step + views.length) % views.length]
+
 export function updateControls(app, { view, spin, open, finish, emit, hall, sunny }) {
   document.body.classList.toggle('gallery', !window.__app)
   document.body.classList.toggle('alpine', hall === 'alpine')
   document.body.classList.toggle('tunnel', hall === 'vector')
   if (view) $('.title').hidden = ['detail', 'roof', 'wheel'].includes(view)
   buttons.forEach((b, i) => pressed(b, views[i] === view))
-  pressed($('#more-views'), views.indexOf(view) >= 5)
+  if (view) showView(views.indexOf(view))
   pressed($('#spin'), spin)
   pressed($('#doors'), open)
   pressed($('#emit'), emit)

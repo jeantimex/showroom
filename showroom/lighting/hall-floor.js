@@ -152,8 +152,8 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           // Keep the contact line tight even where the blurred pier mask leaks sun.
           float contactSun=1.-.9*exp(-gap*45.);
           vec3 sunbeam=sunColor*.95*sunlight*sun*(1.-pierMasks.r)*(1.-carSun)*contactSun;
-          // Subtle slab variation breaks up the repeated concrete texture.
-          vec2 slabId=floor(slab+.5);
+          // Joints lie on integer grid lines. Keep one tint between them.
+          vec2 slabId=floor(slab);
           float tint=fract(sin(dot(slabId,vec2(37.3,9.2)))*437.5);
           tile=floorAlbedo*(.95+.08*tint)*(1.-.19*seam);
           tile*=mix(vec3(.94,.97,1.),vec3(1.04,1.01,.96),sun*(1.-dark)*(1.-pierShadow));

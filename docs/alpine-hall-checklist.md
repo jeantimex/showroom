@@ -1,6 +1,6 @@
 # Alpine Hall realism checklist
 
-**01. Roof beam edges**, **01a. Beam shadows** and **01b. Roof shadows across the hall** have passed visual review. **02. Beam intersections** and **04. V-shaped supports** have also passed visual review. **05. Concrete finish** has passed visual review. **06. Contact shadows** has passed visual review. Next up is **07. Slab alignment**. Keep the single skylight pane.
+**01. Roof beam edges**, **01a. Beam shadows** and **01b. Roof shadows across the hall** have passed visual review. **02. Beam intersections** and **04. V-shaped supports** have also passed visual review. **05. Concrete finish** has passed visual review. **06. Contact shadows** has passed visual review. **07. Slab alignment** has passed visual review. Next up is **08. Floor finish**. Keep the single skylight pane.
 
 Keep the V-shaped supports, mountain view and daylight character. The car should remain the focal point. Work through one checkbox at a time. Compare the same views before and after, record the result below and check off the item once reviewed.
 
@@ -17,7 +17,7 @@ Keep the V-shaped supports, mountain view and daylight character. The car should
 
 ## P1 · Floor and curtain wall
 
-- [ ] **07. Slab alignment** · Align the slab tint boundaries with the joints. They currently differ by half a slab (0.9 m). Inspect several adjoining slabs in Floor before changing the finish.
+- [x] **07. Slab alignment** · Align the slab tint boundaries with the joints. Check for tint changes halfway across a slab (0.9 m). Inspect several adjoining slabs in Floor before changing the finish.
 - [ ] **08. Floor finish** · Test satin concrete with subtle roughness variation, fine aggregate and shallow joints. Check for soft car and window reflections, firm tyre contact and stable highlights at low angles.
 - [ ] **09. Window frames** · Add profile depth, narrow edge bevels, seals and sill details. Check that dark aluminium catches light along its edges without producing broken or shimmering lines.
 - [ ] **10. Glass reflections** · Compare the existing probe and projected ceiling grid with a local reflection of the nearest supports and lights. Orbit past two adjacent panes and check alignment, mountain visibility and GPU cost.
@@ -65,3 +65,4 @@ Compare Overview and the relevant close-up. Repeat with direct sun off and orbit
 | 04 (legs and bases) | Local `screenshots/alpine-plinth.png`, `roof-leg-final-front-soft.png` and `roof-leg-final-mobile.png` | Single V profile with 12 mm bevels, rounded plinth, steel plate, four anchors per base and tighter contact shadows. Chrome at 1100 x 650, median frame interval 8.3 ms, 226 draw calls.                                               | Approved                          |
 | 05                  | Local `screenshots/alpine-concrete.png`, `roof-concrete-front-soft.png` and `roof-concrete-mobile.png` | Offset the formwork per casting and reuse the floor scan for fine aggregate, relief and roughness. Detail fades with distance. Chrome at 1100 x 650, median frame interval 8.2 ms, 226 draw calls.                                    | Approved                          |
 | 06                  | Local `screenshots/alpine-contact.png` and `roof-contact-final-mobile.png`                             | Soft occlusion at both bearing plates and a projected shadow below the steel overhang. Matched plinth views changed by at most one level per channel. Chrome at 1100 x 650, median frame interval 8.4 ms, 226 draw calls.             | Approved                          |
+| 07                  | Local `screenshots/alpine-slab-alignment.png` and `roof-slabs-after-floor-soft.png`                    | Aligned tint boundaries with 1.8 m joints. Checked eight slab interiors on both sides of the origin with isolated tint and joint channels. Chrome at 1100 x 650, median frame interval 8.4 to 8.3 ms, 226 draw calls.                 | Approved                          |

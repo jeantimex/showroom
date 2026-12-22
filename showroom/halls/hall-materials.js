@@ -29,11 +29,21 @@ const roofShading = `
   }
 `
 // Project UVs at metre scale before merging so a long beam doesn't stretch a texture.
-export function projectUV(g, wood) {
+export function projectUV(g, wood, concrete = false) {
   const { position: p, normal: n, uv } = g.attributes
   const point = new T.Vector3(),
     N = new T.Vector3(),
     axis = new T.Vector3()
+  // Offset each casting before batching. Half-tile vertical steps keep
+  // the formwork courses level across adjacent V supports.
+  let du = 0,
+    dv = 0
+  if (concrete) {
+    g.computeBoundingBox()
+    const center = g.boundingBox.getCenter(point)
+    du = Math.sin(center.x * 3.73 + center.z * 7.19 + center.y)
+    dv = center.y > 4.5 ? Math.cos(center.x * 5.31 - center.z * 2.61) : du > 0 ? 0.5 : 0
+  }
   for (let i = 0; i < p.count; i++) {
     point.fromBufferAttribute(p, i)
     N.fromBufferAttribute(n, i)
@@ -46,7 +56,46 @@ export function projectUV(g, wood) {
       if (wood) uv.setXY(i, point.y / 2.6, u / 1.15)
       else uv.setXY(i, u / 3, point.y / 3)
     }
+    if (concrete) uv.setXY(i, uv.getX(i) + du, uv.getY(i) + dv)
   }
+}
+
+// Borrow fine aggregate from the seamless floor scan. Compare one channel
+// to a coarser mip to discard the scan's colour and broad stains.
+function concreteFinish(shader, floor) {
+  shader.uniforms.aggregateMap = { value: floor.map }
+  shader.uniforms.aggregateNormal = { value: floor.normalMap }
+  shader.fragmentShader =
+    'uniform sampler2D aggregateMap, aggregateNormal;\n' +
+    shader.fragmentShader
+      .replace(
+        '#include <map_fragment>',
+        `
+      #include <map_fragment>
+      vec2 aggregateUV=vMapUv*3.7+vec2(.37,.13);
+      float footprint=max(length(dFdx(aggregateUV)),length(dFdy(aggregateUV)));
+      float detail=1.-smoothstep(.003,.014,footprint);
+      float fine=texture2D(aggregateMap,aggregateUV).r;
+      float mean=texture2D(aggregateMap,aggregateUV,2.5).r;
+      float grain=clamp((fine-mean)/max(mean,.04),-.5,.4)*detail;
+      diffuseColor.rgb*=1.+grain*.34;
+      `,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `
+      #include <roughnessmap_fragment>
+      roughnessFactor=clamp(roughnessFactor-.18*grain,.56,.96);
+      `,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `
+      #include <normal_fragment_maps>
+      vec2 relief=texture2D(aggregateNormal,aggregateUV).xy*2.-1.;
+      normal=normalize(normal+tbn*vec3(relief*.58*detail,0.));
+      `,
+      )
 }
 
 export function surface(type, maps, night, probe, id, sunlight, sun) {
@@ -67,7 +116,8 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
     if (type === 3) Object.assign(finish, { color: 0x80766c, roughness: 0.38 })
   }
   const mat = new T.MeshPhysicalMaterial({ side: T.DoubleSide, vertexColors: true, ...finish })
-  mat.normalScale.setScalar(id === 'rotunda' ? 0.63 : type === 0 ? 0.38 : 0.24)
+  const concrete = id === 'alpine' && type === 0
+  mat.normalScale.setScalar(id === 'rotunda' ? 0.63 : concrete ? 0.58 : type === 0 ? 0.38 : 0.24)
   mat.customProgramCacheKey = () => id + '-finish-' + type
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
@@ -90,7 +140,7 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
     s.fragmentShader =
       'varying vec3 point;uniform float night,probe;uniform sampler2D sky,sourceHDR;\n' +
       (id === 'alpine' ? 'uniform vec2 sunSlope;' + skylight : '') +
-      (id === 'alpine' && type === 0 ? roofShading : '') +
+      (concrete ? roofShading : '') +
       s.fragmentShader.replace(
         '#include <clipping_planes_fragment>',
         `
@@ -111,6 +161,7 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
       `,
       )
     }
+    if (concrete) concreteFinish(s, maps.floor)
     if (id === 'alpine' && type === 2) {
       // Exposed fasteners have a lighter zinc finish than the dark base plate.
       s.fragmentShader = s.fragmentShader.replace(

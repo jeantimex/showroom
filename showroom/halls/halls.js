@@ -25,7 +25,7 @@ export function architecture(id, maps) {
     sunlight = { value: 0 }
 
   function add(g, c, k = stone, customUV = false) {
-    if (!customUV) projectUV(g, k === wood)
+    if (!customUV) projectUV(g, k === wood, id === 'alpine' && k === stone)
     const a = new Float32Array(g.attributes.position.count * 3)
     for (let i = 0; i < a.length; i += 3) a.set(c, i)
     g.setAttribute('color', new T.BufferAttribute(a, 3))

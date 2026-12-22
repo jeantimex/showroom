@@ -33,7 +33,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
   if (space === 'rotunda') mat.defines.OAK_ROTUNDA = 1
   if (baked) mat.defines.GARAGE_FLOOR = 1
   if (shadows) mat.defines.ALPINE_PIERS = 1
-  mat.normalScale.setScalar(polished ? 0.04 : 0.12)
+  mat.normalScale.setScalar(polished ? 0.04 : shadows ? 0.2 : 0.12)
   mat.onBeforeCompile = (s) => {
     if (baked) s.uniforms.bakedFloor = { value: baked }
     s.uniforms.floorAlbedo = { value: floorAlbedo[space] }
@@ -126,8 +126,10 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
         float occlusion=(1.-.59*nearBody-.37*broad)*(1.-contact);
         float radius=length(world.xz);
         vec2 slab=world.xz/1.8;
-        vec2 joint=abs(fract(slab+.5)-.5)/max(fwidth(slab),vec2(.00001));
-        float seam=1.-smoothstep(0.,1.,min(joint.x,joint.y));
+        #ifndef ALPINE_PIERS
+          vec2 joint=abs(fract(slab+.5)-.5)/max(fwidth(slab),vec2(.00001));
+          float seam=1.-smoothstep(0.,1.,min(joint.x,joint.y));
+        #endif
         float shade=1.;
         vec3 tile;
         #ifdef GARAGE_FLOOR
@@ -135,6 +137,19 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           tile=texture2D(bakedFloor,1.-abs(mod(sheet,2.)-1.)).rgb;
           shade=garageFloorGain(radius,dark);
         #elif defined(ALPINE_PIERS)
+          // Integrate a 5 mm joint over the pixel footprint. A grazing view
+          // can cover considerably more floor in one direction than the other.
+          vec2 offset=(fract(slab+.5)-.5)*1.8;
+          vec2 pixel=max(fwidth(world.xz),vec2(.00001));
+          vec2 coverage=clamp((.0025+.5*pixel-abs(offset))/pixel,vec2(0.),min(vec2(1.),.005/pixel));
+          float seam=max(coverage.x,coverage.y);
+          // Reuse the scan at a finer scale for aggregate. Suppress the
+          // broad stains and fade out the relief before it becomes subpixel.
+          vec2 fineUV=vMapUv*4.3+vec2(.21,.47);
+          float detail=1.-smoothstep(.002,.012,max(pixel.x,pixel.y));
+          float fine=texture2D(map,fineUV).r;
+          float mean=texture2D(map,fineUV,2.5).r;
+          float grain=clamp((fine-mean)/max(mean,.04),-.5,.4)*detail;
           // Project the skylight grid across pale stone slabs.
           float sun=roofLight(world,sunSlope);
           vec2 pierMasks=texture2D(pierMask,world.xz/maskSpan+.5).rg;
@@ -155,7 +170,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           // Joints lie on integer grid lines. Keep one tint between them.
           vec2 slabId=floor(slab);
           float tint=fract(sin(dot(slabId,vec2(37.3,9.2)))*437.5);
-          tile=floorAlbedo*(.95+.08*tint)*(1.-.19*seam);
+          tile=floorAlbedo*(.95+.08*tint)*(1.-.32*seam)*(1.+.26*grain);
           tile*=mix(vec3(.94,.97,1.),vec3(1.04,1.01,.96),sun*(1.-dark)*(1.-pierShadow));
           tile*=(1.+sunbeam/max(shade,.05))*mix(vec3(1.),vec3(1.03,.98,.88),sunlight);
         #elif defined(OAK_ROTUNDA)
@@ -184,6 +199,23 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
         #include <roughnessmap_fragment>
         #ifdef GARAGE_FLOOR
           roughnessFactor=clamp(.24+.38*patina+.2*tile.g,.2,.55);
+        #elif defined(ALPINE_PIERS)
+          roughnessFactor=clamp(.94*roughnessFactor+.04*(tint-.5)-.12*grain,.23,.4);
+          roughnessFactor=mix(roughnessFactor,.65,seam);
+        #endif
+      `,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `
+        #include <normal_fragment_maps>
+        #ifdef ALPINE_PIERS
+          // Slope both lips towards the joint. Floor UV +Y points along -Z.
+          vec2 lip=sign(offset)*smoothstep(vec2(.001),vec2(.003),abs(offset))
+            *(1.-smoothstep(vec2(.003),vec2(.007),abs(offset)));
+          vec2 grit=texture2D(normalMap,fineUV).xy*2.-1.;
+          vec2 slope=grit*.34+lip*vec2(-.13,.13);
+          normal=normalize(normal+tbn*vec3(slope*detail,0.));
         #endif
       `,
       )
@@ -197,7 +229,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           vec2 resolution=vec2(textureSize(tDiffuse,0));
           float grazing=1.-clamp(normalize(cameraPosition-world).y,0.,1.);
           #ifdef ALPINE_PIERS
-            float spread=.85;
+            float spread=.18;
           #elif defined(OAK_ROTUNDA)
             float spread=.24;
           #else

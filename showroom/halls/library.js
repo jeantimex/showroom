@@ -29,8 +29,8 @@ async function loadHDR(url, signal) {
 const environments = {
   alpine: 'alps_field',
   rotunda: 'wooden_lounge',
-  vector: 'parking_garage',
-  garage: 'parking_garage',
+  vector: 'neon_photostudio',
+  garage: 'autoshop_01',
 }
 const names = {
   stone: 'concrete_wall_008',

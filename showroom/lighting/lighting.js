@@ -65,10 +65,10 @@ export function createLighting(
     original.uniforms.lampsOn.value = emit
     shadow.update(space, hall?.shadows?.sun, night, boxes)
     projection(boxes ? space : null, !night && hall?.shadows?.sun)
-    // The panorama is a warm daytime exposure. Balance it so white paint stays
-    // neutral, then dim and cool it for the night rig.
+    // The panorama is a slightly green daytime exposure. Balance it so white
+    // paint stays neutral, then dim and cool it for the night rig.
     root.userData.roomProjection.ambienceGain.value.set(
-      ...(night ? [0.42, 0.44, 0.62] : [0.98, 0.97, 1.27]),
+      ...(night ? [0.452, 0.445, 0.504] : [1.055, 0.982, 1.033]),
     )
     scene.environment = flat.texture
     original.uniforms.dark.value = Number(night)

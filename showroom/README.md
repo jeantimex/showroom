@@ -90,12 +90,12 @@ await viewer.setHall('rotunda')
 
 从模块导入 `halls` 可取得全部 ID。资源按需加载，切换时保留车型、颜色和日夜设置。加载失败默认抛出异常，传入 `onHallError(error, currentHall)` 可以保留当前厅并提示用户重试。开发服务器运行时执行 `npm run test:halls` 检查展厅切换、灯光和反射。
 
-| ID      | 建筑参考                                                                                                                   | 白天的 HDR 环境                                          |
-| ------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| alpine  | [BMW Center](https://www.archdaily.com/1014173/bmw-center-atelier-fcjz)                                                    | [Alps Field](https://polyhaven.com/a/alps_field)         |
-| rotunda | [NIO House Hefei](https://www.archdaily.com/1016724/nio-house-hefei-xinqiao-industrial-park-shl)                           | [Wooden Lounge](https://polyhaven.com/a/wooden_lounge)   |
-| vector  | [Bugatti Geneva](https://www.artemide.com/en/projects/19/geneva-international-motorshow-bugatti)                           | [Parking Garage](https://polyhaven.com/a/parking_garage) |
-| garage  | [Underground Garage Scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) 中的车库 | [Parking Garage](https://polyhaven.com/a/parking_garage) |
+| ID      | 建筑参考                                                                                                                   | 白天的 HDR 环境                                              |
+| ------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| alpine  | [BMW Center](https://www.archdaily.com/1014173/bmw-center-atelier-fcjz)                                                    | [Alps Field](https://polyhaven.com/a/alps_field)             |
+| rotunda | [NIO House Hefei](https://www.archdaily.com/1016724/nio-house-hefei-xinqiao-industrial-park-shl)                           | [Wooden Lounge](https://polyhaven.com/a/wooden_lounge)       |
+| vector  | [Bugatti Geneva](https://www.artemide.com/en/projects/19/geneva-international-motorshow-bugatti)                           | [Neon Photostudio](https://polyhaven.com/a/neon_photostudio) |
+| garage  | [Underground Garage Scene](https://www.cgtrader.com/free-3d-models/car/sport-car/bugatti-chiron-super-sports-300) 中的车库 | [Autoshop 01](https://polyhaven.com/a/autoshop_01)           |
 
 地下车库用 `viewer.setHall('garage')` 加载。墙面涂鸦和地面光照由 Cycles 离线渲染，实时渲染器负责车身遮蔽、地面镜像和灯管反射。车身反射按灯管高度和房间边界校正视差。相机升至车顶上方时会隐藏遮挡车辆的顶部结构。
 

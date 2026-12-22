@@ -138,6 +138,34 @@ try {
   await p.getByText('Rear').click()
   await p.waitForTimeout(2000)
   await snapshot(p, 'screenshots/rear.png')
+  // Every frame shown during a resize must contain the scene, not a cleared canvas.
+  const darkest = await p.evaluate(async () => {
+    const canvas = document.querySelector('body > canvas')
+    const sample = Object.assign(document.createElement('canvas'), { width: 16, height: 9 })
+    const context = sample.getContext('2d', { willReadFrequently: true })
+    const levels = []
+    const observer = new ResizeObserver(() => {
+      context.clearRect(0, 0, 16, 9)
+      context.drawImage(canvas, 0, 0, 16, 9)
+      const { data } = context.getImageData(0, 0, 16, 9)
+      levels.push(data.reduce((sum, n, i) => sum + (i % 4 === 3 ? 0 : n), 0) / (16 * 9 * 3))
+    })
+    const frame = () => new Promise(requestAnimationFrame)
+    const width = canvas.clientWidth
+    observer.observe(canvas)
+    await frame()
+    await frame()
+    levels.length = 0
+    for (let i = 1; i <= 8; i++) {
+      canvas.style.width = width - i * 12 + 'px'
+      await frame()
+    }
+    await frame()
+    observer.disconnect()
+    canvas.style.removeProperty('width')
+    return levels.length >= 7 ? Math.min(...levels) : -1
+  })
+  assert.ok(darkest > 20, 'Blank canvas while resizing: ' + darkest)
   for (const viewport of [
     { width: 393, height: 659 },
     { width: 734, height: 343 },

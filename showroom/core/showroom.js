@@ -211,15 +211,20 @@ export function createShowroom(
     camera.updateProjectionMatrix()
     // Cap both pixel density and total pixels. Every full-size render target
     // scales with this buffer, even when the canvas occupies a small CSS area.
-    renderer.setDrawingBufferSize(
-      w,
-      h,
-      Math.min(window.devicePixelRatio, 2, Math.sqrt(4200000 / (w * h))),
-    )
+    const ratio = Math.min(window.devicePixelRatio, 2, Math.sqrt(4200000 / (w * h)))
+    // Setting a size clears the canvas even when nothing changed.
+    const cleared =
+      canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio)
+    if (cleared) renderer.setDrawingBufferSize(w, h, ratio)
     if (changed && rig.active) view(rig.active, true)
     else dirty = true
+    return cleared
   }
-  const observer = new ResizeObserver(resize)
+  // Resizing clears the canvas after this frame's drawing is over. Draw again
+  // at once, or the browser shows an empty canvas until the next frame.
+  const observer = new ResizeObserver(() => {
+    if (resize()) paint()
+  })
   let reflection, preview
   function draw(now) {
     frame = requestAnimationFrame(draw)
@@ -252,6 +257,9 @@ export function createShowroom(
       lighting.refreshShadow()
       dirty = true
     }
+    paint()
+  }
+  function paint() {
     // Consecutive changes include pointer drags, flights and auto-rotation.
     // On the first quiet frame restart at full detail before accumulating.
     const moving =

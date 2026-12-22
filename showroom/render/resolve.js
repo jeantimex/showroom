@@ -37,6 +37,9 @@ export function resolve(type) {
         amount: { value: 0 },
         depthMap: { value: null },
         planes: { value: null },
+        cinematic: { value: false },
+        focus: { value: 1 },
+        seed: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -47,6 +50,39 @@ export function resolve(type) {
       uniform float amount;
       uniform sampler2D depthMap;
       uniform vec2 planes;
+      uniform bool cinematic;
+      uniform float focus,seed;
+      float distanceAt(vec2 at){
+        return planes.x*planes.y/mix(planes.y,planes.x,textureLod(depthMap,at,0.).r);
+      }
+      // Blur radius as a fraction of the frame height. The car stays sharp.
+      float defocus(float z){
+        return .0034*smoothstep(0.,1.,1.-focus/max(z,focus));
+      }
+      float grainNoise(vec2 p){
+        vec3 q=fract(vec3(p.xyx)*.1031+seed);
+        q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z);
+      }
+      vec3 lens(vec3 sharp,float z){
+        float radius=defocus(z);
+        vec2 frame=vec2(textureSize(source,0));
+        if(radius*frame.y<.6)return sharp;
+        vec3 sum=sharp;
+        float weight=1.;
+        for(int i=1;i<32;i++){
+          float turn=float(i)*2.39996;
+          vec2 at=v+vec2(cos(turn),sin(turn))*sqrt(float(i)/32.)*radius*vec2(frame.y/frame.x,1.);
+          vec3 tap=textureLod(source,at,0.).rgb;
+          // Skip sharp foreground so the car does not smear into the room.
+          float w=smoothstep(0.,.5,defocus(distanceAt(at))/radius);
+          // Lift bright taps to recover the discs that tone mapping flattens.
+          w*=1.+3.*pow(max(tap.r,max(tap.g,tap.b)),4.);
+          sum+=tap*w;
+          weight+=w;
+        }
+        return sum/weight;
+      }
       void main(){
         ivec2 p=ivec2(gl_FragCoord.xy);
         ivec2 edge=textureSize(source,0)-1;
@@ -66,7 +102,16 @@ export function resolve(type) {
         float contrast=dot(hi-lo,vec3(.2126,.7152,.0722));
         w*=1.-.85*(1.-smoothstep(2.,6.,z))*smoothstep(.005,.08,contrast);
         gl_FragColor=vec4(clamp((c-w*(a+b+d+e))/(1.-4.*w),0.,1.),1.);
+        if(cinematic)gl_FragColor.rgb=lens(gl_FragColor.rgb,z);
         #include <colorspace_fragment>
+        if(cinematic){
+          // Grain goes on last. Averaging it with the samples would erase it.
+          vec2 frame=vec2(textureSize(source,0));
+          vec2 cell=gl_FragCoord.xy*min(1.,1080./frame.y);
+          float grain=grainNoise(floor(cell))+grainNoise(floor(cell)+71.)-1.;
+          float tone=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
+          gl_FragColor.rgb+=grain*.024*mix(.45,1.,4.*tone*(1.-tone));
+        }
       }`,
     }),
   )
@@ -83,6 +128,11 @@ export function resolve(type) {
     renderer.setRenderTarget(null)
     output.material.uniforms.depthMap.value = grade.material.uniforms.depthMap.value
     output.material.uniforms.planes.value = grade.material.uniforms.planes.value
+    output.material.uniforms.cinematic.value = grade.material.uniforms.cinematic.value
+    output.material.uniforms.focus.value = grade.material.uniforms.focus.value
+    // New grain for each moving frame, then hold it while the still image refines.
+    if (index === 0)
+      output.material.uniforms.seed.value = (output.material.uniforms.seed.value + 0.618) % 1
     output.material.uniforms.amount.value = index === 0 ? 0.18 : Math.pow(2, -0.9)
     output.render(renderer)
   }

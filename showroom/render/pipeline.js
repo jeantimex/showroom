@@ -44,12 +44,15 @@ export function pipeline(renderer, root) {
         size: { value: size },
         planes: { value: new T.Vector2() },
         ao: { value: 1 },
+        cinematic: { value: false },
+        focus: { value: 1 },
       },
       vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
       fragmentShader: `
       varying vec2 v;
       uniform vec2 size,planes;
       uniform vec3 cameraGain;
+      uniform bool cinematic;
       uniform float ao,night,sampleWeight; uniform sampler2D glow,occlusion;
       uniform sampler2D frame,depthMap;
       float depth(vec2 p){
@@ -74,6 +77,16 @@ export function pipeline(renderer, root) {
         vec3 linear=mix(toe,x,smoothstep(vec3(0.),vec3(.22),x));
         return mix(linear,shoulder,step(vec3(.532),x));
       }
+      vec3 print(vec3 x){
+        // Grade in square-root space: a soft S-curve, cooler shadows and
+        // warmer highlights. Keep it mild so the paint stays recognisable.
+        vec3 s=sqrt(x);
+        s=mix(s,s*s*(3.-2.*s),.32);
+        float tone=dot(s,vec3(.2126,.7152,.0722));
+        s=mix(vec3(tone),s,.94);
+        s*=mix(vec3(.96,1.005,1.045),vec3(1.025,1.,.96),smoothstep(.12,.7,tone));
+        return min(s*s,1.);
+      }
       void main(){
         vec4 surface=texture2D(frame,v);
         vec3 c=surface.rgb;
@@ -83,23 +96,31 @@ export function pipeline(renderer, root) {
           float weight=visibility*(1.-smoothstep(.4,1.3,lum));
           if(weight>0.)c*=mix(1.,contact(),weight);
         }
-        c+=texture2D(glow,v).rgb*.16;
+        vec3 halo=texture2D(glow,v).rgb;
+        c+=halo*.16;
+        // Bright light scatters back through film, mostly in the red layer.
+        if(cinematic)c+=halo*vec3(.2,.08,.035);
         c*=cameraGain;
         c*=mix(vec3(1.),vec3(.94,.98,1.08),night*(1.-smoothstep(0.,.3,lum)));
         c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.02);
         float l=max(.0001,dot(c,vec3(.2126,.7152,.0722)));
         c*=pow(l/.18,mix(.039+.021*smoothstep(.004,.18,l),.05+.05*smoothstep(.004,.18,l),night));
         c*=1.-mix(.22,.34,night)*smoothstep(.3,.833,length((v-.5)*vec2(1.15,1.)));
-        gl_FragColor=vec4(film(max(c,0.)),sampleWeight);
+        c=film(max(c,0.));
+        if(cinematic)c=print(c)*(1.-.2*smoothstep(.35,.95,length((v-.5)*vec2(1.5,1.1))));
+        gl_FragColor=vec4(c,sampleWeight);
       }`,
     }),
   )
-  const render = (scene, camera, ao, night, index, refraction, hall) => {
+  const render = (scene, camera, ao, night, index, refraction, hall, cinematic) => {
     renderer.getDrawingBufferSize(size)
     jitter(camera, size, index)
     target.setSize(size.x, size.y)
     pass.material.uniforms.planes.value.set(camera.near, camera.far)
     pass.material.uniforms.ao.value = Number(ao)
+    pass.material.uniforms.cinematic.value = cinematic
+    // Cars sit at the origin. Hold focus to just past the far bumper.
+    pass.material.uniforms.focus.value = camera.position.length() + 2.6
     renderer.setRenderTarget(target)
     // Refraction needs the scene behind the windows as its input. Drawing the
     // panes here as well would tint that background twice.
@@ -109,7 +130,7 @@ export function pipeline(renderer, root) {
     }
     renderer.render(scene, camera)
     if (cabin && refraction) cabin.draw(renderer, scene, camera)
-    if (ao) gtao.render(renderer, camera, size, index)
+    if (ao) gtao.render(renderer, camera, size)
     // Rows of fluorescents fill the frame at low angles in Underground.
     // Keep their local halo without spreading light across the whole room.
     bloom.render(renderer, target, night, hall === 'garage' ? 2 : undefined)

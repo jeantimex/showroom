@@ -156,6 +156,8 @@ export function cameraRig({
       target: controls.target.toArray(),
       fov: camera.fov,
       view: active,
+      hall: getContext().hall,
+      inFlight: Boolean(flight),
       minDistance: controls.minDistance,
       maxDistance: controls.maxDistance,
       spin: controls.autoRotate,

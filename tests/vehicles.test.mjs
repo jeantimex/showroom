@@ -2,6 +2,7 @@
 // regressions at fixed camera poses.
 import { catalog } from './catalog.mjs'
 import { chromium } from 'playwright'
+import { PNG } from 'pngjs'
 import assert from 'node:assert/strict'
 import { base, snapshot, pixels } from './browser.mjs'
 const browser = await chromium.launch({ channel: 'chrome' })
@@ -84,6 +85,78 @@ try {
       'Camera moved on vehicle switch',
     )
   }
+  // A switch during a camera flight, or before a new room has loaded, must end
+  // on the framing that the active preset has in that room.
+  const choose = (selector, value) =>
+    p.evaluate(
+      ([selector, value]) => {
+        const picker = document.querySelector(selector)
+        picker.value = value
+        picker.dispatchEvent(new Event('change'))
+      },
+      [selector, value],
+    )
+  const assertFramed = async (preset, reason) => {
+    await settle()
+    const actual = await cameraState()
+    await p.evaluate((id) => window.__app.applyShot({ state: { id } }), preset)
+    await settle()
+    const expected = await cameraState()
+    assert(
+      expected.every((n, i) => Math.abs(n - actual[i]) < 1e-3),
+      reason + ': ' + actual + ' instead of ' + expected,
+    )
+  }
+  await p.keyboard.press('3')
+  await p.waitForTimeout(250)
+  await choose('#model', 'model-y')
+  await assertFramed('rear', 'Car switch froze a camera flight')
+  if (await p.locator('#hall option[value=garage]').count()) {
+    await choose('#hall', 'garage')
+    await p.waitForFunction(() => window.__app.hall === 'garage')
+    await p.evaluate(() => window.__app.applyShot({ state: { id: 'overview' } }))
+    await settle()
+    // Pick the car in the same task so the old room is still on screen.
+    await p.evaluate(() => {
+      for (const [selector, value] of [
+        ['#hall', 'alpine'],
+        ['#model', 'aventador'],
+      ]) {
+        const picker = document.querySelector(selector)
+        picker.value = value
+        picker.dispatchEvent(new Event('change'))
+      }
+    })
+    await assertFramed('overview', 'Car kept the lens of the previous room')
+  }
+  await p.keyboard.press('1')
+  await settle()
+  // The film look must change the frame, survive a car switch and leave the
+  // original image untouched once it is switched off.
+  const setCinematic = async (on) => {
+    await p.locator('#cinematic').evaluate((el, on) => {
+      if (el.checked !== on) el.click()
+    }, on)
+    await settle()
+    return PNG.sync.read(await p.screenshot()).data
+  }
+  const difference = (a, b) => a.reduce((sum, n, i) => sum + Math.abs(n - b[i]), 0) / a.length
+  const plain = await setCinematic(false)
+  const graded = difference(plain, await setCinematic(true))
+  assert(graded > 1, 'Film look had no effect: ' + graded)
+  const restored = difference(plain, await setCinematic(false))
+  assert(restored < 0.05, 'Film look left a trace: ' + restored)
+  await setCinematic(true)
+  // Capture mode hides the picker, so set it directly.
+  await p.evaluate(() => {
+    const picker = document.querySelector('#model')
+    picker.value = 'sf26'
+    picker.dispatchEvent(new Event('change'))
+  })
+  await settle()
+  assert(await p.locator('#cinematic').isChecked(), 'Car switch reset the film look')
+  const kept = PNG.sync.read(await p.screenshot()).data
+  assert(difference(kept, await setCinematic(false)) > 1, 'Film look lost on car switch')
   for (const id of cars) {
     const beforeSwitch = await cameraState()
     await p.evaluate((id) => {

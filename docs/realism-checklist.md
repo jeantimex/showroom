@@ -69,11 +69,15 @@ Open `/?car=aventador&hall=alpine`. Compare Arancio Argos with the [dealer photo
 
 The varnish is stronger and sharper, with the blue skylight balanced inside it. Look for the roof grid on the hood and front wings. The windscreen light strip should run straight: the export stores 8-bit normals, and `dequantize.js` recovers the lost precision within its rounding interval. Wheels are gloss black. The roof and engine cover surround match the body. The lips, diffuser and intake blades carry a carbon twill visible up close. Both mirror housings match the body.
 
-The room probe uses 1024 pixel faces, or 512 on devices the page treats as low memory. Check the ceiling strip in the windscreen for steps. The occlusion pattern turns with each stationary sample. Check the floor beside the front splitter for a fine grid.
+The room probe uses 1024 pixel faces, or 512 on devices the page treats as low memory. Check the ceiling strip in the windscreen for steps. The occlusion pattern is averaged out within each frame. Check the floor beside the front splitter for a fine grid, then orbit and release: the shadow under the car should not jump when the camera stops.
 
 ### Lamborghini varnish in Underground — awaiting review
 
 Open `/?car=aventador&hall=garage`. The tubes should reflect as thin lines on the hood creases, roof and sill, with no milky white patches around them. The pigment takes its broad light from the garage HDR panorama, so the hood should be bright and the nose and sides fall off into shadow. Arancio should stay orange, not brown, and Bianco should stay neutral. Switch through every colour, then repeat with the Centenario. Other cars and rooms are unchanged.
+
+### Cinematic look — awaiting review
+
+Open **Shader controls → Cinematic look** and compare it off and on in every hall. The room behind the car should soften slightly, with its details still readable and no bright fringe along the roofline. The paint should keep its colour. Grain should be fine and hold still with the camera. The setting starts off and stays on across car switches.
 
 ### Additional checks — approved
 

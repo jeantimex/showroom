@@ -320,6 +320,8 @@ const viewer = createShowroom(document.querySelector('canvas'), {
 if (await viewer.ready) {
   viewer.view('profile')
   viewer.setEffects({ night: true })
+  // Soft background, film colour and fine grain
+  viewer.setEffects({ cinematic: true })
 }
 
 // Call viewer.dispose() on unmount or before reusing the canvas.

@@ -41,6 +41,7 @@ export function createShowroom(
     hallAssets = '/halls/',
     inertia = true,
     fastReflections = false,
+    cinematic = false,
     probeSize = 1024,
     onHallError,
     onProgress,
@@ -61,6 +62,7 @@ export function createShowroom(
     emit: true,
     coat: true,
     ao: true,
+    cinematic,
   }
   const finishes = vehicle.finishes ?? []
   let reusable = false,
@@ -227,7 +229,16 @@ export function createShowroom(
     if (sample < sampleCount) {
       if (sample === 0 && mirrors) lighting.drawMirrors(mirrors, camera)
       lighting.beginSample(sample, preview)
-      render(scene, camera, effects.ao, effects.night, sample++, effects.refraction, hall)
+      render(
+        scene,
+        camera,
+        effects.ao,
+        effects.night,
+        sample++,
+        effects.refraction,
+        hall,
+        effects.cinematic,
+      )
       dirty = false
     }
   }
@@ -307,7 +318,13 @@ export function createShowroom(
     }
     resize()
     // Restore after hall setup and sizing, before the first visible frame.
-    if (initialCamera && rig.active === initialView) setCamera(initialCamera)
+    if (initialCamera && rig.active === initialView) {
+      const { view: preset, hall: from, inFlight } = initialCamera
+      // Rooms frame their presets with different lenses. Reframe a preset saved
+      // in another room or halfway through a flight, or the car changes size.
+      if (preset && (inFlight || (from && from !== hall))) view(preset, true)
+      else setCamera(initialCamera)
+    }
     reusable = true
     observer.observe(canvas)
     frame = requestAnimationFrame(draw)

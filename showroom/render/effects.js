@@ -5,9 +5,10 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { GTAOShader, generateMagicSquareNoise } from 'three/addons/shaders/GTAOShader.js'
 
 export function occlusionPass(depth) {
-  const buffer = new T.WebGLRenderTarget(1, 1, { depthBuffer: false, format: T.RedFormat })
+  const target = () => new T.WebGLRenderTarget(1, 1, { depthBuffer: false, format: T.RedFormat })
+  const buffer = target(),
+    clean = target()
   const u = T.UniformsUtils.clone(GTAOShader.uniforms)
-  u.turn = { value: 0 }
   u.tNoise.value = generateMagicSquareNoise()
   u.tDepth.value = depth
   u.radius.value = 0.42
@@ -19,37 +20,68 @@ export function occlusionPass(depth) {
     new T.ShaderMaterial({
       ...GTAOShader,
       uniforms: u,
-      // Turn the ray pattern on each stationary sample. Reusing one pattern
-      // would leave its grid visible in soft contact shadows on the floor.
-      fragmentShader:
-        'uniform float turn;\n' +
-        GTAOShader.fragmentShader.replace(
-          'vec3 randomVec = noiseTexel.xyz * 2.0 - 1.0;',
-          `
-          vec3 randomVec = noiseTexel.xyz * 2.0 - 1.0;
-          float angle0 = 6.2831853 * turn;
-          randomVec.xy = mat2(cos(angle0), sin(angle0), -sin(angle0), cos(angle0)) * randomVec.xy;
-          noiseTexel.w = fract(noiseTexel.w + turn);
-        `,
-        ),
       depthTest: false,
       depthWrite: false,
       defines: { ...GTAOShader.defines, NORMAL_VECTOR_TYPE: 0 },
     }),
   )
+  // The ray pattern repeats every five texels, so a five by five mean removes
+  // it within one frame. Moving and settled shadows then match, instead of
+  // jumping when the camera stops.
+  const smooth = new FullScreenQuad(
+    new T.ShaderMaterial({
+      uniforms: {
+        raw: { value: buffer.texture },
+        depthMap: { value: depth },
+        planes: { value: new T.Vector2() },
+      },
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: `
+      varying vec2 v;
+      uniform sampler2D raw,depthMap;
+      uniform vec2 planes;
+      float at(vec2 p){return textureLod(depthMap,p,0.).r;}
+      float metres(float d){return planes.x*planes.y/mix(planes.y,planes.x,d);}
+      float slope(float d,vec2 s){
+        float a=at(v+s)-d,b=d-at(v-s);
+        return abs(a)<abs(b)?a:b;
+      }
+      void main(){
+        vec2 texel=1./vec2(textureSize(raw,0));
+        float d=at(v);
+        // Stored depth is linear across a plane on screen. Follow its slope so
+        // the floor averages evenly even at grazing angles.
+        vec2 gradient=vec2(slope(d,vec2(texel.x,0.)),slope(d,vec2(0.,texel.y)));
+        float sum=0.,weight=0.;
+        for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
+          vec2 o=vec2(i,j);
+          float gap=metres(at(v+o*texel))-metres(clamp(d+dot(gradient,o),0.,1.));
+          float w=1./(1.+abs(gap)*45.);
+          sum+=textureLod(raw,v+o*texel,0.).r*w;
+          weight+=w;
+        }
+        gl_FragColor=vec4(sum/weight,0.,0.,1.);
+      }`,
+    }),
+  )
   return {
-    texture: buffer.texture,
+    texture: clean.texture,
     dispose() {
       buffer.dispose()
+      clean.dispose()
+      smooth.material.dispose()
+      smooth.dispose()
       u.tNoise.value.dispose()
       quad.material.dispose()
       quad.dispose()
     },
-    render(renderer, camera, size, index) {
-      u.turn.value = (index * 0.618034) % 1
+    render(renderer, camera, size) {
       const w = Math.ceil(size.x / 2),
         h = Math.ceil(size.y / 2)
       buffer.setSize(w, h)
+      clean.setSize(w, h)
       u.resolution.value.set(w, h)
       u.cameraProjectionMatrix.value.copy(camera.projectionMatrix)
       u.cameraProjectionMatrixInverse.value.copy(camera.projectionMatrixInverse)
@@ -57,6 +89,9 @@ export function occlusionPass(depth) {
       u.cameraFar.value = camera.far
       renderer.setRenderTarget(buffer)
       quad.render(renderer)
+      smooth.material.uniforms.planes.value.set(camera.near, camera.far)
+      renderer.setRenderTarget(clean)
+      smooth.render(renderer)
     },
   }
 }

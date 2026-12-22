@@ -55,11 +55,11 @@ export function showVehicle({ model, brand, trim, year, source, artist, license,
   $('#license').href = licenseUrl
   $('#colors').replaceChildren()
   $('#doors').hidden = true
-  // Keep the performance preference across car switches, even when the
-  // previous vehicle had floor reflections disabled.
+  // Keep the performance and film preferences across car switches, even when
+  // the previous vehicle had floor reflections disabled.
   for (const el of controls) {
     if (el.id === 'fastReflections') el.disabled = false
-    else el.checked = el.defaultChecked
+    else if (el.id !== 'cinematic') el.checked = el.defaultChecked
   }
 }
 export function showFinishes(app) {

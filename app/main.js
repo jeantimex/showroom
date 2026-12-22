@@ -107,6 +107,7 @@ function mount(id) {
     initialView: initialView(),
     initialHall: hallPicker.value,
     fastReflections: fastReflections.checked,
+    cinematic: $('#cinematic').checked,
     probeSize: compactMemory ? 512 : 1024,
     onHallError(error, current) {
       // The renderer kept the previous room. Repair this history entry so Back

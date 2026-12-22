@@ -92,7 +92,8 @@ const glassReflection = `
     float row=1.-smoothstep(.036-tubeBlur,.036+tubeBlur,abs(abs(tubes.x)-1.8));
     row*=1.-smoothstep(4.38,4.45,abs(tubes.y));
     row*=smoothstep(.02,.1,ray.y)*(1.-support);
-    return room+fresnel*vec3(1.,1.015,1.035)*(strip*2.6+row*3.2)*mix(1.,.4,night);
+    float daylight=(1.-night)*(1.-probe);
+    return room+fresnel*vec3(1.,1.015,1.035)*(strip*2.6+row*3.2)*mix(1.,.4,night)*(1.+daylight);
   }
 `
 
@@ -294,9 +295,37 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
           // Attenuate side fill in the lighting probe without dimming the view outside.
           landscape=hdr*mix(1.16,2.,night);
         }
-        float f=.042+.958*pow(1.-abs(dot(normal,normalize(vViewPosition))),5.);
-        float border=roof?1.:smoothstep(0.,.012,abs(fract((point.x+point.z)/1.8+.5)-.5));
+        float grazing=1.-min(1.,abs(dot(normal,normalize(vViewPosition))));
+        float f=.042+.958*pow(grazing,5.);
+        float border=1.;
         vec3 transmitted=landscape*vec3(.96,.99,1.)*mix(roof?1.86:1.24,.055,night);
+        if(!roof){
+          // Measure from the exposed gasket, including the wider corner posts.
+          bool side=abs(point.x)>abs(point.z);
+          float along=side?point.z:point.x;
+          float across=side?point.x:point.z;
+          float post=min(abs(mod(along+.9,1.8)-.9)-.032,10.72-abs(along));
+          float rail=min(abs(point.y-3.65)-.038,min(point.y-.201,4.32-point.y));
+          vec2 pixel=fwidth(vec2(along,point.y));
+          // Filter each edge independently when a pane is nearly edge-on.
+          vec2 band=.014+pixel;
+          vec2 weight=(1.-smoothstep(vec2(0.),band,vec2(post,rail)))*.014/band;
+          float edge=max(weight.x,weight.y);
+          // Slightly cooler absorption at the edge. Keep the panorama and
+          // reflected rays unchanged so neither bends at a pane boundary.
+          float coating=sin(floor(along/1.8)*4.13+sign(across)*1.7+(side?2.1:0.));
+          transmitted*=1.+coating*vec3(.012,.008,.006);
+          transmitted*=1.-vec3(.12,.022,.04)*edge*(1.+.45*grazing);
+          border=1.-.3*edge;
+          // Lift shaded scenery while keeping the bright sky and the car probe intact.
+          float daylight=(1.-night)*(1.-probe);
+          float peak=max(landscape.r,max(landscape.g,landscape.b));
+          transmitted+=transmitted*vec3(.19,.23,.27)*daylight*(1.-smoothstep(.12,.86,peak));
+          // Let the reflected structure build earlier at oblique angles.
+          // Keep normal incidence and the room lighting probe unchanged.
+          float pane=.042+.958*pow(grazing,4.);
+          f=mix(f,2.*pane/(1.+pane),daylight);
+        }
         ${id === 'alpine' ? 'transmitted*=mix(vec3(1.),vec3(1.42,1.3,1.12),sunlight);' : ''}
         // Project the overhead grid onto the pane at its true reflection angle.
         vec3 r=reflect(d,inverseTransformDirection(normal,viewMatrix));
@@ -319,9 +348,16 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
           float scatter=pow(max(0.,dot(d,toSun)),6.)*max(0.,incidence);
           // Opposite panes reflect sunlight entering through the roof grid.
           float lit=max(0.,-incidence)*roofLight(point,sunSlope);
-          float glint=pow(max(0.,dot(r,toSun)),12.)*lit;
+          float alignment=clamp(dot(r,toSun),0.,1.);
+          float glint=pow(alignment,12.)*.85;
+          if(probe<.5){
+            // Concentrate the sun into a bright core and a softer halo.
+            // The roof mask blocks both as the reflection crosses a beam.
+            float offset=1.-alignment;
+            glint=.48*glint+.85*exp2(-64.*offset)+6.*exp2(-2400.*offset);
+          }
           outgoingLight+=sunColor*sunlight*border*
-            (scatter*.64+glint*.85+ceiling*grid*f*1.8);
+            (scatter*.64+glint*lit+ceiling*grid*f*1.8);
         }
       `
             : ''

@@ -19,7 +19,8 @@ const roofShading = `
     vec2 grid=abs(mod(p.xz+.9,1.8)-.9);
     // On a beam side the larger distance is to the perpendicular beam.
     float corner=max(0.,max(grid.x,grid.y)-.07);
-    float base=max(0.,p.y-4.574);
+    // The cross beam trim sits higher than the continuous girder flange.
+    float base=max(0.,p.y-mix(4.574,4.63,smoothstep(.07,.08,grid.x)));
     float sky=smoothstep(4.54,4.91,p.y);
     float recess=mix(.57,1.,sky);
     float joint=1.-.44*exp(-corner/.105);

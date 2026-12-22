@@ -4,6 +4,9 @@ import * as T from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { stone, metal, light, glass, dark, ash, white, silver, tau } from './palette.js'
 const { sin, cos } = Math
+const girderSoffit = 4.546
+const crossSoffit = 4.612
+
 // Project the static piers once along the same sun ray as the ceiling grid.
 // Store two blur radii in one world-space mask so the floor can widen the
 // penumbra away from the base without extra texture reads during a drag.
@@ -50,11 +53,10 @@ function projectPiers(piers, sun) {
   return { texture, sun, span }
 }
 
-// Round only the four long edges. The beam ends sit beyond the curtain wall.
-// Extrude once and reuse the indexed profile for both directions of the grid.
-function roofBeam() {
+// Round only the long edges. Leave flat ends for the bearing faces.
+function roofBeam(length, height) {
   const w = 0.07,
-    h = 0.16,
+    h = height / 2,
     r = 0.01
   const section = new T.Shape()
   section.moveTo(w - r, h)
@@ -63,11 +65,38 @@ function roofBeam() {
   section.lineTo(w - r, -h).quadraticCurveTo(w, -h, w, -h + r)
   section.lineTo(w, h - r).quadraticCurveTo(w, h, w - r, h)
   const beam = new T.ExtrudeGeometry(section, {
-    depth: 21.8,
+    depth: length,
     bevelEnabled: false,
     curveSegments: 2,
   })
-  return mergeVertices(beam.translate(0, 0, -10.9).rotateY(tau / 4))
+  return mergeVertices(beam.translate(0, 0, -length / 2))
+}
+
+function roofGrid(add, box, radial) {
+  // Continuous north-south girders carry the lights. Cross beams share
+  // their top datum at 4.89 m, with 60 mm of clearance below for seats.
+  const pitch = 1.8
+  const span = pitch - 0.14
+  const girder = roofBeam(21.8, 0.32)
+  const cross = roofBeam(span, 0.26).rotateY(tau / 4)
+  for (let n = -6; n <= 6; n++) {
+    const axis = n * pitch
+    add(girder.clone().translate(axis, 4.73, 0), silver, stone)
+    box(axis, girderSoffit + 0.014, 0, 0.17, 0.028, 21.8, ash, metal)
+    for (let bay = -6; bay < 6; bay++) {
+      const x = (bay + 0.5) * pitch
+      add(cross.clone().translate(x, 4.76, axis), silver, stone)
+      box(x, crossSoffit + 0.009, axis, span, 0.018, 0.14, ash, metal)
+      // A short steel angle supports each end above the main flange.
+      for (const side of [-1, 1]) {
+        const end = x + (side * span) / 2
+        box(end - side * 0.055, 4.604, axis, 0.11, 0.016, 0.16, ash, metal)
+        box(end - side * 0.0075, 4.585, axis, 0.015, 0.022, 0.16, ash, metal)
+      }
+    }
+    if (n < 6)
+      for (const a of [0, tau / 4]) radial(a, axis + pitch / 2, 4.92, 21.6, 0.07, 0.04, dark, metal)
+  }
 }
 
 // Poly Haven's mounted_fluorescent_lights_b. The mounting face is at local
@@ -104,9 +133,52 @@ function mountLights(room, fixture, night, probe) {
     let i = 0
     for (const x of [-1.8, 1.8])
       for (let bay = -2; bay <= 2; bay++)
-        lights.setMatrixAt(i++, mount.setPosition(x, 4.546, bay * 1.8))
+        lights.setMatrixAt(i++, mount.setPosition(x, girderSoffit, bay * 1.8))
     room.add(lights)
   })
+}
+
+// A tapered member with horizontal bearing faces, in curtain-wall coordinates.
+function taperedMember(x0, y0, w0, x1, y1, w1, depth) {
+  const g = new T.BoxGeometry(1, 1, depth)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const top = p.getY(i) > 0
+    p.setX(i, (top ? x1 : x0) + p.getX(i) * (top ? w1 : w0))
+    p.setY(i, top ? y1 : y0)
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+function supportLeg(add, bay, piers, angle, x, side, soffit) {
+  const member = (g, offset, color, type) => {
+    g.translate(0, 0, 8.4 + offset).rotateY(angle)
+    add(g, color, type)
+    piers.push(g)
+  }
+  const plate = (center, y, w, h, d, color) =>
+    piers.push(bay(center, y, w, h, d, 8.4, color, metal))
+  const centerAt = (y) => x + side * (0.94 + (y - 2.3) * Math.tan(0.38))
+  const width = 0.32 / cos(0.38)
+  const head = centerAt(4.31)
+  const axis = x + side * 1.8
+  member(taperedMember(centerAt(0.2625), 0.2625, width, head, 4.31, width, 0.46), 0, silver, stone)
+
+  // Paired steel ribs flare from the sloping leg to the beam centreline.
+  plate(head, 4.325, 0.39, 0.03, 0.5, silver)
+  for (const dx of [-0.13, 0.13])
+    for (const dz of [-0.212, 0.212]) {
+      const nut = new T.CylinderGeometry(0.021, 0.021, 0.02, 6)
+      nut.translate(head + dx, 4.35, 8.4 + dz).rotateY(angle)
+      add(nut, silver, metal)
+    }
+  const top = soffit - 0.05
+  for (const offset of [-0.17, 0.17])
+    member(taperedMember(head, 4.34, 0.27, axis, top, 0.48, 0.028), offset, silver, metal)
+  member(taperedMember(head, 4.34, 0.028, axis, top, 0.028, 0.312), 0, dark, metal)
+  plate(axis, top + 0.016, 0.53, 0.032, 0.52, silver)
+  plate(axis, soffit - 0.009, 0.14, 0.018, 0.44, dark)
 }
 
 export function alpine({ box, radial, add, room, fixture, night, probe }) {
@@ -114,8 +186,8 @@ export function alpine({ box, radial, add, room, fixture, night, probe }) {
   // Glass curtain wall, mullions, split piers and coffered roof.
   for (let j = 0; j < 4; j++) {
     const a = (j * tau) / 4
-    const bay = (x, y, w, h, d, r, c, k, roll = 0) =>
-      box(x * cos(a) + r * sin(a), y, r * cos(a) - x * sin(a), w, h, d, c, k, a, roll)
+    const bay = (x, y, w, h, d, r, c, k) =>
+      box(x * cos(a) + r * sin(a), y, r * cos(a) - x * sin(a), w, h, d, c, k, a)
     for (let n = -6; n <= 6; n++) {
       bay(n * 1.8, 2.33, 0.052, 4.7, 0.115, 10.8, dark, metal)
       if (n < 6) bay(n * 1.8 + 0.9, 2.35, 1.75, 4.65, 0.012, 10.8, [0.8, 0.9, 1], glass)
@@ -126,27 +198,13 @@ export function alpine({ box, radial, add, room, fixture, night, probe }) {
     bay(0, 4.29, 20.8, 0.035, 0.065, 10.08, white, light)
     for (const x of [-5.4, 0, 5.4]) {
       for (const s of [-1, 1])
-        piers.push(bay(x + 0.94 * s, 2.3, 0.32, 5.03, 0.46, 8.4, silver, stone, -s * 0.38))
+        supportLeg(add, bay, piers, a, x, s, j % 2 ? crossSoffit : girderSoffit)
       piers.push(bay(x, 0.115, 0.64, 0.23, 0.69, 8.4, ash))
       bay(x, 0.245, 0.57, 0.035, 0.58, 8.4, dark, metal)
     }
   }
   const shadows = projectPiers(piers, new T.Vector2(-1.23, 0.37))
-  const beam = roofBeam()
-  for (let n = -6; n <= 6; n++) {
-    for (const a of [0, tau / 4]) {
-      add(
-        beam
-          .clone()
-          .rotateY(a)
-          .translate(sin(a) * n * 1.8, 4.73, cos(a) * n * 1.8),
-        silver,
-        stone,
-      )
-      radial(a, n * 1.8, 4.56, 21.8, 0.028, 0.17, ash, metal)
-      radial(a, n * 1.8 + 0.9, 4.92, 21.6, 0.07, 0.04, dark, metal)
-    }
-  }
+  roofGrid(add, box, radial)
   mountLights(room, fixture, night, probe)
   box(0, 4.96, 0, 21.8, 0.012, 21.8, [0.8, 0.9, 1], glass)
   return shadows

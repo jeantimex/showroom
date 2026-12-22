@@ -404,6 +404,22 @@ try {
     greenPatch(softRoof, 620, 125) > greenPatch(softRoof, 551, 125) + 20,
     'Missing soft occlusion at beam junction',
   )
+  // The bearing plate shades the top of the same leg in both light modes.
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'bearing' },
+      camera: { position: [6.1, 3.94, 0.45], target: [8.4, 3.92, 1.8], fov: 38 },
+    }),
+  )
+  for (const mode of ['soft', 'sun']) {
+    if (mode === 'sun') await p.evaluate(() => document.querySelector('#sun').click())
+    await settle('alpine')
+    const head = await capture('screenshots/alpine-bearing-' + mode + '.png')
+    assert(
+      greenPatch(head, 580, 182) + 15 < greenPatch(head, 580, 210),
+      'Missing bearing plate contact shadow in ' + mode,
+    )
+  }
   // Isolate the perimeter strip's reflection from the moving floor texture.
   await p.setViewportSize({ width: 1440, height: 900 })
   await p.goto(base + '?capture=1&car=model-y&hall=rotunda')

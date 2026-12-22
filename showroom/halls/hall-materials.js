@@ -6,6 +6,20 @@ import { skylight } from '../lighting/projection.js'
 // Alpine's orthogonal grid lets us trace the sun through the full depth of
 // the concrete without a shadow map. All distances are in showroom metres.
 const roofShading = `
+  // Fold the four walls into one bay. The sloping concrete ends slightly
+  // inboard of the beam axis, where the lower bearing plate is centred.
+  vec2 bearingGap(vec2 p,float offset,vec2 halfSize){
+    vec2 local=vec2(min(abs(p.x),abs(p.y)),max(abs(p.x),abs(p.y)));
+    float along=abs(mod(local.x+2.7,5.4)-2.7);
+    return abs(vec2(along-offset,local.y-8.4))-halfSize;
+  }
+  float bearingSun(vec3 p,vec2 slope){
+    float rise=max(4.31-p.y,0.);
+    vec2 gap=bearingGap(p.xz+rise*slope,1.743,vec2(.195,.25));
+    float blur=.009+.035*rise;
+    vec2 cover=1.-smoothstep(vec2(-blur),vec2(blur),gap);
+    return 1.-cover.x*cover.y;
+  }
   float beamSun(vec3 p,vec2 slope){
     // Distance to the next sunward face on each axis. The ray must stay
     // inside the clear bay until it passes the top of the 140 mm beams.
@@ -25,7 +39,15 @@ const roofShading = `
     float recess=mix(.57,1.,sky);
     float joint=1.-.44*exp(-corner/.105);
     float lip=1.-.3*exp(-base/.024);
-    return recess*joint*lip;
+    // The upper plate is 18 mm below the soffit on both beam sizes.
+    float seat=1.;
+    if(max(abs(p.x),abs(p.z))>7.8){
+      float soffit=abs(p.x)>abs(p.z)?4.612:4.546;
+      vec2 gap=max(bearingGap(p.xz,1.8,vec2(.265,.26)),0.);
+      float distanceToPlate=length(vec3(gap,p.y-soffit+.018));
+      seat=1.-.58*exp(-distanceToPlate/.085);
+    }
+    return recess*joint*lip*seat;
   }
 `
 // Project UVs at metre scale before merging so a long beam doesn't stretch a texture.
@@ -341,7 +363,6 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
             fall=beamAmbient(point);
             if(sunlight>0.)direct=beamSun(point,sunSlope);
           }else{
-            // Reduce skylight at the support heads beneath the roof.
             fall*=1.-.48*smoothstep(4.1,4.57,y);
             // Occlusion at the floor and at the steel bearing plate.
             if(y<.5 && max(abs(point.x),abs(point.z))<9.){
@@ -350,6 +371,11 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
             }
             // Widen the penumbra on concrete without moving the shadow centre.
             if(sunlight>0.)direct=roofLight(point,sunSlope,.016);
+            // Fade the plate shadow down the leg, outside the contact zone.
+            if(y>3.8 && max(abs(point.x),abs(point.z))<9.){
+              fall*=1.-.64*exp(-max(4.31-y,0.)/.036);
+              if(sunlight>0.)direct*=mix(1.,bearingSun(point,sunSlope),smoothstep(3.8,4.1,y));
+            }
           }`
               : `
           if(y>4.36)fall*=.65+.35*smoothstep(0.,.21,4.99-y);

@@ -1,6 +1,6 @@
 # Alpine Hall realism checklist
 
-**01. Roof beam edges**, **01a. Beam shadows** and **01b. Roof shadows across the hall** have passed visual review. **02. Beam intersections** and **04. V-shaped supports** have also passed visual review. **05. Concrete finish** has passed visual review. Next up is **06. Contact shadows**. Keep the single skylight pane.
+**01. Roof beam edges**, **01a. Beam shadows** and **01b. Roof shadows across the hall** have passed visual review. **02. Beam intersections** and **04. V-shaped supports** have also passed visual review. **05. Concrete finish** has passed visual review. **06. Contact shadows** has passed visual review. Next up is **07. Slab alignment**. Keep the single skylight pane.
 
 Keep the V-shaped supports, mountain view and daylight character. The car should remain the focal point. Work through one checkbox at a time. Compare the same views before and after, record the result below and check off the item once reviewed.
 
@@ -13,7 +13,7 @@ Keep the V-shaped supports, mountain view and daylight character. The car should
 - [x] **03. Skylight and lighting** · Keep the existing full-size pane and the imported twin-tube fixtures on the two central beams. The segmented glazing trial was reverted after review.
 - [x] **04. V-shaped supports** · Bevel the legs and resolve their connections to the roof and plinth. Inspect the bearing plate, anchors and joints up close and check the silhouette from Overview.
 - [x] **05. Concrete finish** · Balance formwork seams, casting variation, pores and fine aggregate at their own scales. Compare adjacent supports for repeated marks. Keep distant faces free of grain shimmer.
-- [ ] **06. Contact shadows** · Ground the column feet and shade recessed joints at the roof. Check both sunlight settings for floating parts, dark outlines and double shadows.
+- [x] **06. Contact shadows** · Ground the column feet and shade recessed joints at the roof. Check both sunlight settings for floating parts, dark outlines and double shadows.
 
 ## P1 · Floor and curtain wall
 
@@ -64,3 +64,4 @@ Compare Overview and the relevant close-up. Repeat with direct sun off and orbit
 | 04 (heads)          | Local `screenshots/alpine-bearing.png` and `screenshots/roof-seat-overview-sun.png`                    | 24 level column heads with flared steel ribs, plates and bearing pads at both beam heights. Median frame interval 8.3 ms, 226 draw calls.                                                                                             | Approved.                         |
 | 04 (legs and bases) | Local `screenshots/alpine-plinth.png`, `roof-leg-final-front-soft.png` and `roof-leg-final-mobile.png` | Single V profile with 12 mm bevels, rounded plinth, steel plate, four anchors per base and tighter contact shadows. Chrome at 1100 x 650, median frame interval 8.3 ms, 226 draw calls.                                               | Approved                          |
 | 05                  | Local `screenshots/alpine-concrete.png`, `roof-concrete-front-soft.png` and `roof-concrete-mobile.png` | Offset the formwork per casting and reuse the floor scan for fine aggregate, relief and roughness. Detail fades with distance. Chrome at 1100 x 650, median frame interval 8.2 ms, 226 draw calls.                                    | Approved                          |
+| 06                  | Local `screenshots/alpine-contact.png` and `roof-contact-final-mobile.png`                             | Soft occlusion at both bearing plates and a projected shadow below the steel overhang. Matched plinth views changed by at most one level per channel. Chrome at 1100 x 650, median frame interval 8.4 ms, 226 draw calls.             | Approved                          |

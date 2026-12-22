@@ -519,8 +519,34 @@ try {
   await drag()
   await p.mouse.up()
   assert.deepEqual(await preset(), profile, 'Inertia carried into a preset')
-  assert.deepEqual(errors, [])
   console.log('Camera inertia passed')
+
+  // Exercise the WebKit path in Chrome too. The left V projects a nearly
+  // horizontal shadow here, clear of the roof grid at its upper edge.
+  await p.addInitScript(() => {
+    delete CanvasRenderingContext2D.prototype.filter
+  })
+  await p.setViewportSize({ width: 844, height: 390 })
+  await p.goto(base + '?capture=1&car=aventador&hall=alpine')
+  await settle('alpine')
+  await p.evaluate(() =>
+    window.__app.applyShot({
+      state: { id: 'pier-shadow' },
+      camera: { position: [-3.8, 2.8, 3.5], target: [-6.4, 0.1, -0.5], fov: 46 },
+    }),
+  )
+  await settle('alpine')
+  const pier = await pixels(p, 'screenshots/alpine-pier-shadow.png')
+  const edge = Array.from({ length: 19 }, (_, row) => {
+    let green = 0
+    for (let x = 554; x <= 566; x++) green += pier.data[((160 + row) * pier.width + x) * 4 + 1]
+    return green / 13
+  })
+  assert(edge[0] - edge.at(-1) > 50, 'Missing pier shadow')
+  for (let i = 1; i < edge.length; i++)
+    assert(Math.abs(edge[i] - edge[i - 1]) < 30, 'Hard pier shadow without canvas filters')
+  assert.deepEqual(errors, [])
+  console.log('Pier shadow without canvas filters passed')
 } finally {
   await browser.close()
 }

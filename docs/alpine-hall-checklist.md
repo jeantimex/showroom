@@ -1,6 +1,6 @@
 # Alpine Hall realism checklist
 
-Items **01–09** have passed visual review. Keep the single skylight pane. Next up is **10. Glass reflections**.
+Items **01–10** have passed visual review. Keep the single skylight pane. Next up is **11. Glass surface**.
 
 Keep the V-shaped supports, mountain view and daylight character. The car should remain the focal point. Work through one checkbox at a time. Compare the same views before and after, record the result below and check off the item once reviewed.
 
@@ -20,7 +20,7 @@ Keep the V-shaped supports, mountain view and daylight character. The car should
 - [x] **07. Slab alignment** · Align the slab tint boundaries with the joints. Check for tint changes halfway across a slab (0.9 m). Inspect several adjoining slabs in Floor before changing the finish.
 - [x] **08. Floor finish** · Test satin concrete with subtle roughness variation, fine aggregate and shallow joints. Check for soft car and window reflections, firm tyre contact and stable highlights at low angles.
 - [x] **09. Window frames** · Add profile depth, narrow edge bevels, seals and sill details. Check that dark aluminium catches light along its edges without producing broken or shimmering lines.
-- [ ] **10. Glass reflections** · Compare the existing probe and projected ceiling grid with a local reflection of the nearest supports and lights. Orbit past two adjacent panes and check alignment, mountain visibility and GPU cost.
+- [x] **10. Glass reflections** · Compare the existing probe and projected ceiling grid with a local reflection of the nearest supports and lights. Orbit past two adjacent panes and check alignment, mountain visibility and GPU cost.
 - [ ] **11. Glass surface** · Evaluate subtle edge tint and small variations between panes. Keep straight mountain and roof lines stable. Check the sunny transition and the panorama seam.
 
 ## P2 · Exterior and finishing touches
@@ -68,3 +68,4 @@ Compare Overview and the relevant close-up. Repeat with direct sun off and orbit
 | 07                  | Local `screenshots/alpine-slab-alignment.png` and `roof-slabs-after-floor-soft.png`                    | Aligned tint boundaries with 1.8 m joints. Checked eight slab interiors on both sides of the origin with isolated tint and joint channels. Chrome at 1100 x 650, median frame interval 8.4 to 8.3 ms, 226 draw calls.                                                    | Approved                          |
 | 08                  | Local `screenshots/alpine-satin.png`, `roof-satin2-low-sun.png` and `roof-satin2-mobile.png`           | Filtered 5 mm joints with sloping edges, fine aggregate, varying roughness and softer detail in the distance. Checked wheel contact and grazing reflections in both light modes. Chrome at 1100 x 650, 8.3 ms median frame interval and 226 draw calls before and after. | Approved                          |
 | 09                  | Local `screenshots/alpine-window-frames.png`, `roof-fixed-pier.png` and `roof-frames-mobile.png`       | Stepped aluminium profiles, 2 mm bevels, recessed seals and mitred sills. Fixed the cutaway near interior corners. Chrome at 1100 x 650, median frame interval 8.4 to 8.3 ms, 226 draw calls.                                                                            | Approved                          |
+| 10                  | Local `screenshots/alpine-pane-reflections.png`, `roof-g2-along2.png` and `roof-pane2-mobile.png`      | Approximate the nearest supports, perimeter strip and two fixture rows in the side glass. Checked two positions along the wall and both daylight modes. Chrome at 1100 x 650, median frame interval 8.4 to 8.3 ms, 226 draw calls.                                       | Approved                          |

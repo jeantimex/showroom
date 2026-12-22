@@ -50,6 +50,52 @@ const roofShading = `
     return recess*joint*lip*seat;
   }
 `
+// Reflect the nearest row of piers and the light strips in wall space.
+// Use the same planes across adjacent panes so the image tracks the eye.
+const glassReflection = `
+  vec3 localGlass(vec3 p,vec3 ray,vec3 room,float fresnel,inout float ceiling){
+    bool side=abs(p.x)>abs(p.z);
+    vec3 wall=side?p.zyx:p;
+    vec3 dir=side?ray.zyx:ray;
+    float inward=max(.04,-sign(wall.z)*dir.z);
+    vec2 slope=dir.xy/inward;
+    vec2 pier=wall.xy+(abs(wall.z)-8.4)*slope;
+    float bay=clamp(floor(pier.x/5.4+.5),-1.,1.)*5.4;
+    float u=pier.x-bay;
+    // Project both inclined legs, including their 460 mm depth at oblique angles.
+    vec2 axis=vec2(-1.,1.);
+    vec2 center=axis*(.94+(pier.y-2.3)*tan(.38));
+    vec2 width=.16/cos(.38)+.23*abs(slope.x-axis*tan(.38)*slope.y);
+    vec2 edge=abs(u-center)-width;
+    float gap=max(min(edge.x,edge.y),max(.27-pier.y,pier.y-4.31));
+    float blur=.024+max(fwidth(pier.x),fwidth(pier.y));
+    float legs=1.-smoothstep(-blur,blur,gap);
+    float base=max(abs(u)-.32-.345*abs(slope.x),abs(pier.y-.135)-.135);
+    float head=max(abs(abs(u)-1.8)-.25-.26*abs(slope.x),abs(pier.y-4.44)-.13);
+    float support=max(legs,1.-smoothstep(-blur,blur,min(base,head)));
+    ceiling*=1.-support;
+    // The broad face receives more sky than the recessed sides.
+    float front=abs(abs(u-.23*slope.x)-(.94+(pier.y-.23*slope.y-2.3)*tan(.38)));
+    float face=1.-smoothstep(.17-blur,.17+blur,front);
+    vec3 stone=vec3(.69,.7,.68)*mix(.55,1.,face)*(1.+.45*sunlight);
+    vec3 structure=mix(vec3(.14),stone,legs)*mix(1.,.22,night);
+    room=mix(room,structure*fresnel,support);
+
+    // Perimeter strip directly behind the glass, then the two central rows.
+    vec2 rim=wall.xy+(abs(wall.z)-10.08)*slope;
+    float rimWidth=.0175+.0325*abs(slope.y);
+    float rimBlur=.008+fwidth(rim.y);
+    float strip=1.-smoothstep(rimWidth-rimBlur,rimWidth+rimBlur,abs(rim.y-4.29));
+    strip*=1.-smoothstep(10.36,10.42,abs(rim.x));
+    vec2 tubes=p.xz+ray.xz*(4.496-p.y)/max(.001,ray.y);
+    float tubeBlur=.018+min(.18,fwidth(tubes.x));
+    float row=1.-smoothstep(.036-tubeBlur,.036+tubeBlur,abs(abs(tubes.x)-1.8));
+    row*=1.-smoothstep(4.38,4.45,abs(tubes.y));
+    row*=smoothstep(.02,.1,ray.y)*(1.-support);
+    return room+fresnel*vec3(1.,1.015,1.035)*(strip*2.6+row*3.2)*mix(1.,.4,night);
+  }
+`
+
 // Project UVs at metre scale before merging so a long beam doesn't stretch a texture.
 export function projectUV(g, wood, concrete = false) {
   const { position: p, normal: n, uv } = g.attributes
@@ -163,6 +209,7 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
       'varying vec3 point;uniform float night,probe;uniform sampler2D sky,sourceHDR;\n' +
       (id === 'alpine' ? 'uniform vec2 sunSlope;' + skylight : '') +
       (concrete ? roofShading : '') +
+      (id === 'alpine' && type === 4 ? glassReflection : '') +
       s.fragmentShader.replace(
         '#include <clipping_planes_fragment>',
         `
@@ -258,6 +305,7 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
         float grid=smoothstep(.036,.075,min(cells.x,cells.y));
         float ceiling=roof?0.:(1.-smoothstep(10.,10.8,max(abs(hit.x),abs(hit.y))))*smoothstep(.02,.18,r.y);
         outgoingLight=mix(outgoingLight,vec3(1.6,1.86,2.25)*f*grid*mix(1.,.4,night),ceiling*.68);
+        ${id === 'alpine' ? 'if(!roof)outgoingLight=localGlass(point,r,outgoingLight,f,ceiling);' : ''}
         outgoingLight=outgoingLight*.85+transmitted*(1.-f)*(.89+.11*border);
         ${
           id === 'alpine'

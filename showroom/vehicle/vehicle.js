@@ -12,6 +12,9 @@ import { glazing } from './glazing.js'
  * Set yaw in radians to point the nose along +Z before measuring length in metres.
  * The lowest vertex rests on Y = 0, so exclude showroom floors from the export.
  *
+ * Raise sideFill from 0 toward 1 when wedge-shaped bodywork faces the floor and
+ * its lower panels look unlit. It affects paint only, never the room exposure.
+ *
  * Material names match the source asset exactly. Use windows for cabin panes
  * and glass for switchable lamp covers. Omitting windows enables detection,
  * while an empty array explicitly disables it.
@@ -24,6 +27,7 @@ export function vehicle({
   mirrorGlass,
   paint = [],
   flakeDensity = 0,
+  sideFill = 0,
   glass = [],
   windows: windowNames,
   windowTransmission = 0.65,
@@ -41,6 +45,8 @@ export function vehicle({
 }) {
   if (!Number.isFinite(flakeDensity) || flakeDensity < 0 || flakeDensity > 1)
     throw Error('Expected flakeDensity between 0 and 1')
+  if (!Number.isFinite(sideFill) || sideFill < 0 || sideFill > 1)
+    throw Error('Expected sideFill between 0 and 1')
   if (!url && !create) throw Error('Provide a vehicle URL or create() factory')
   if (!Number.isFinite(length) || length <= 0) throw Error('Expected a positive display length')
   // Resolve by name so changing the default never reorders swatches or shared palettes.
@@ -113,9 +119,10 @@ export function vehicle({
       return pending?.then ? pending.then(finish) : finish()
       function finish() {
         let coatEnabled = true,
-          coatLevel = 1
+          coatLevel = 1,
+          baseCoatRough
         const strength = { value: 1 }
-        for (const paint of paints.values()) metallicPaint(paint, size.y, flakeDensity)
+        for (const paint of paints.values()) metallicPaint(paint, size.y, flakeDensity, sideFill)
         for (const m of lamps)
           if (m.name === projector && headlamps.length) projectorLens(m, headlamps)
         if (bake) applyBake(root, bake, strength)
@@ -148,9 +155,21 @@ export function vehicle({
             const fromCoat = coatLevel
             const pigment = new T.Color(hex)
             const specular = new T.Color(optics?.specular ?? 0xffffff)
+            const fromCoatRough = body.clearcoatRoughness
+            baseCoatRough ??= fromCoatRough
+            const { neutralSky } = body.userData.paint
+            const fromSky = neutralSky.value
             function apply(t) {
               coatLevel = T.MathUtils.lerp(fromCoat, optics?.coat ?? 1, t)
+              const sky = T.MathUtils.lerp(fromSky, optics?.neutralSky ?? 0, t)
+              const polish = T.MathUtils.lerp(
+                fromCoatRough,
+                optics?.coatRoughness ?? baseCoatRough,
+                t,
+              )
               for (const m of paints.values()) {
+                m.userData.paint.neutralSky.value = sky
+                m.clearcoatRoughness = polish
                 m.clearcoat = coatEnabled ? coatLevel : 0
                 m.color.lerpColors(base, pigment, t)
                 m.specularColor.lerpColors(tint, specular, t)

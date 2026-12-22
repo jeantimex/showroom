@@ -23,6 +23,9 @@ function yieldForPaint() {
  * Bind a viewer to a canvas. Alpine Hall loads from the shared hall asset directory.
  * Pass a directory URL ending in "/" as hallAssets to override its location.
  *
+ * The room probe uses 1024 pixel cube faces. Pass probeSize 512 on devices with
+ * limited memory.
+ *
  * Await viewer.ready before using the scene. It resolves to false if the viewer
  * was disposed during loading and rejects on unhandled initialization errors.
  * For screenshots, also wait for viewer.settled so the last samples are included.
@@ -38,6 +41,7 @@ export function createShowroom(
     hallAssets = '/halls/',
     inertia = true,
     fastReflections = false,
+    probeSize = 1024,
     onHallError,
     onProgress,
     onChange,
@@ -289,6 +293,7 @@ export function createShowroom(
       root,
       car.doorNodes ?? (car.doors ? [root] : []),
       vehicle.headlamps,
+      probeSize,
     )
     // A selection during startup can supersede the initial request. Wait for a
     // real room before rendering, even when the stale request finishes first.

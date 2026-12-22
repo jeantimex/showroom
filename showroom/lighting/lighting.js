@@ -16,6 +16,7 @@ export function createLighting(
   root,
   doors = [],
   headlamps = [],
+  probeSize = 1024,
 ) {
   const { evening, flat } = lightingMaps(renderer, lowProfile)
   const { floor, original, mirror, beginSample } = floorReflector(scene, footprint)
@@ -51,6 +52,7 @@ export function createLighting(
       night,
       evening,
       footprint: original.uniforms.carSize.value,
+      size: probeSize,
     })
     map?.dispose()
     map = next

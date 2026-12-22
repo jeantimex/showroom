@@ -5,10 +5,14 @@ import { installProjection } from '../lighting/projection.js'
 import { finishShader } from './finishes.js'
 import * as T from 'three'
 
-export function metallicPaint(mat, height, flakeDensity = 0) {
+export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
   mat.defines.SHOWROOM_PAINT = 1
+  // Share of the blue removed from skylight in the varnish. Finishes set it.
+  const paint = (mat.userData.paint = { neutralSky: { value: 0 } })
   mat.clearcoatRoughness = 0.064 + 0.027 * flakeDensity
   mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, paint)
+    s.uniforms.sideFill = { value: sideFill }
     s.uniforms.flakeDensity = { value: flakeDensity }
     s.uniforms.carHeight = { value: height }
     // Keep the weave's relative contrast around the selected body colour.
@@ -41,7 +45,7 @@ export function metallicPaint(mat, height, flakeDensity = 0) {
     s.fragmentShader =
       `
       varying vec3 paintPoint;
-      uniform float carHeight,flakeDensity;
+      uniform float carHeight,flakeDensity,sideFill,neutralSky;
       vec3 paintNoise(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
         p+=dot(p,p.yxz+33.33);
@@ -130,7 +134,9 @@ export function metallicPaint(mat, height, flakeDensity = 0) {
           '#include <aomap_fragment>',
           `
         #include <aomap_fragment>
-        float heightLight=mix(.64,1.,smoothstep(0.,.58,paintPoint.y/carHeight));
+        // Side fill stands in for the glass walls, so it needs daylight.
+        float openFill=dot(daylightSlope,daylightSlope)>0.?sideFill:0.;
+        float heightLight=mix(mix(.64,1.,openFill),1.,smoothstep(0.,.58,paintPoint.y/carHeight));
         reflectedLight.indirectDiffuse*=heightLight;
         reflectedLight.indirectSpecular*=heightLight;
       `,
@@ -237,7 +243,11 @@ export function studioReflections(car) {
           // Diffuse fill is fixed in world space. Reduce the lower
           // hemisphere where the chassis blocks light from the floor.
           vec3 worldN=inverseTransformDirection(normal,viewMatrix);
-          iblIrradiance*=mix(.62,1.,smoothstep(-.75,.42,worldN.y));
+          float below=.62;
+          #ifdef SHOWROOM_PAINT
+            if(dot(daylightSlope,daylightSlope)>0.)below=mix(below,1.,sideFill);
+          #endif
+          iblIrradiance*=mix(below,1.,smoothstep(-.75,.42,worldN.y));
           #ifdef SHOWROOM_PAINT
             if(dot(daylightSlope,daylightSlope)>0.){
               vec3 sunDir=normalize(vec3(daylightSlope.x,1.,daylightSlope.y));
@@ -247,6 +257,14 @@ export function studioReflections(car) {
               vec3 daylight=mix(vec3(.66,.69,.75),vec3(1.12,1.08,1.02),key);
               iblIrradiance*=daylight;
               radiance*=daylight;
+              #ifdef USE_CLEARCOAT
+                // A camera balanced for the car sees the overhead sky as
+                // white. Leave coloured indoor lamps untouched.
+                float sky=dot(clearcoatRadiance,vec3(.2126,.7152,.0722));
+                clearcoatRadiance=mix(clearcoatRadiance,sky*vec3(1.06,1.,.9),neutralSky);
+              #endif
+              // The glass walls also light vertical panels from the side.
+              iblIrradiance*=1.+sideFill*1.6*(1.-smoothstep(.1,.8,worldN.y));
             }
           #endif
         #endif

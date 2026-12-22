@@ -140,7 +140,7 @@ A polished hood reads as curved because a straight beam bends in its reflection.
 </picture>
 
 1. **Light the architecture.** [The hall library](showroom/halls/library.js) loads a 1K HDR panorama for daylight. Alpine Hall also uses a separate 8K-wide mountain panorama for the visible view through the glass. This keeps distant landscape detail independent of the texture used to light rough surfaces. Embedded viewers can also enable night lighting with a [shared set of softboxes](showroom/lighting/softboxes.js).
-2. **Capture the room from the car.** [The room probe](showroom/lighting/probe.js) temporarily offsets the architecture so the capture point sits one metre above the floor. It includes a simplified ground surface with reduced bounce under the car. Three.js produces a prefiltered mipmapped radiance environment map (PMREM), which lets rough materials sample a blurrier version of the same surroundings.
+2. **Capture the room from the car.** [The room probe](showroom/lighting/probe.js) temporarily offsets the architecture so the capture point sits one metre above the floor. It includes a simplified ground surface with reduced bounce under the car. Three.js produces a prefiltered mipmapped radiance environment map (PMREM), which lets rough materials sample a blurrier version of the same surroundings. Each cube face is 1024 pixels wide, or 512 on low-memory devices. Set `probeSize` to change it in an embedded viewer.
 3. **Reuse the capture.** [The lighting controller](showroom/lighting/lighting.js) rebuilds the probe when the room or day/night state changes. Orbiting and changing paint reuse it. Rebuilding on every frame would add work without moving the capture point.
 
 In Alpine Hall the skylight supplies the key light. The side panes transmit less light into the probe so the doors and lower panels stay darker than the hood. This leaves the visible mountain panorama unchanged. Compare a light and dark paint from the same angle before changing a hall's intensity.
@@ -166,7 +166,7 @@ In Alpine Hall the floor and paint project the same roof grid along the sun dire
 - **Panel edges** can use [an optional shader bevel](showroom/vehicle/bevel.js). It blends toward a neighboring normal over about 1.65 mm and fades out when the bevel is too small on screen. This rounds a highlight but leaves the silhouette unchanged.
 - **Material-specific details** stay with the model. The [Chiron](vehicles/bugatti/chiron/index.js) retains weave contrast when recolored. The [Model Y](vehicles/tesla/model-y/panel-normals.js) refines selected panels and window seals before shading.
 
-The [Aventador](vehicles/lamborghini/aventador/index.js) uses different reflection settings for each finish. Arancio Argos has a warm pearl reflection beneath the clearcoat. Rosso Mars has a less metallic base and a softer red reflection. The values approximate [Arancio Argos](https://www.flickr.com/photos/79753790@N07/albums/72177720324652050) and [Rosso Mars](https://www.flickr.com/photos/79753790@N07/50480811588) in dealer photographs. Changing swatches resets the specular tint, index of refraction and clearcoat strength together.
+The [Aventador](vehicles/lamborghini/aventador/index.js) uses different reflection settings for each finish. Arancio Argos has a faint warm pearl reflection beneath the clearcoat. Rosso Mars has a less metallic base and a softer red reflection. Both use a sharp coat that balances the blue skylight in Alpine Hall. The model stores 8-bit normals, so [a loading step](showroom/vehicle/dequantize.js) recovers smooth ones before long reflections cross the windscreen and hood. The values approximate [Arancio Argos](https://www.flickr.com/photos/79753790@N07/albums/72177720324652050) and [Rosso Mars](https://www.flickr.com/photos/79753790@N07/50480811588) in dealer photographs. Changing swatches resets the specular tint, index of refraction and clearcoat strength together.
 
 The [Ferrari SF-26](vehicles/ferrari/sf26/index.js) stores several colors in one paint texture. A red mask confines swatch changes to the racing red panels and preserves the white and carbon areas. The sponsor graphics remain separate. For tyres without texture maps, the [sidewall helper](showroom/vehicle/sidewalls.js) uses each axle's position and rolling radius to align moulded lettering and ribs. The SF-26 keeps its supplied slicks and sidewall maps.
 
@@ -195,13 +195,13 @@ Lamp covers, emissive elements and cabin glass are separate roles. Turn **Headla
 
 A car can appear to float even when its lowest vertex touches the floor. Check all four tires before tuning shadow strength. The [Centenario correction](vehicles/lamborghini/centenario/roadster.js) rotates the car around its rear contact line to correct the source model's rake.
 
-| Technique               | What it contributes                                                | Where to look                                                                                  |
-| ----------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Baked vertex visibility | Persistent darkening inside recesses and around trim               | [Offline baker](tools/bake.py) and [material hook](showroom/vehicle/materials.js)              |
-| Vehicle self-shadow     | Soft shadows from mirrors, arches and overlapping panels           | [Light-space depth map](showroom/lighting/self-shadow.js)                                      |
-| Half-resolution GTAO    | View-dependent detail where nearby surfaces meet                   | [Effects](showroom/render/effects.js) and [depth-aware composite](showroom/render/pipeline.js) |
-| Projected masks         | Contact under the chassis and a directional shadow in Alpine Hall  | [Car shadow](showroom/lighting/car-shadow.js) and [pier projection](showroom/halls/alpine.js)  |
-| Part-specific materials | Rubber grain, alloy, enamel and circular machining marks on rotors | [Finish roles](showroom/vehicle/finishes.js)                                                   |
+| Technique               | What it contributes                                                 | Where to look                                                                                  |
+| ----------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Baked vertex visibility | Persistent darkening inside recesses and around trim                | [Offline baker](tools/bake.py) and [material hook](showroom/vehicle/materials.js)              |
+| Vehicle self-shadow     | Soft shadows from mirrors, arches and overlapping panels            | [Light-space depth map](showroom/lighting/self-shadow.js)                                      |
+| Half-resolution GTAO    | View-dependent detail, with a new ray pattern per stationary sample | [Effects](showroom/render/effects.js) and [depth-aware composite](showroom/render/pipeline.js) |
+| Projected masks         | Contact under the chassis and a directional shadow in Alpine Hall   | [Car shadow](showroom/lighting/car-shadow.js) and [pier projection](showroom/halls/alpine.js)  |
+| Part-specific materials | Rubber grain, alloy, enamel and circular machining marks on rotors  | [Finish roles](showroom/vehicle/finishes.js)                                                   |
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/shadow-depth.svg#still">

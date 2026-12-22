@@ -109,7 +109,7 @@ export function pipeline(renderer, root) {
     }
     renderer.render(scene, camera)
     if (cabin && refraction) cabin.draw(renderer, scene, camera)
-    if (ao) gtao.render(renderer, camera, size)
+    if (ao) gtao.render(renderer, camera, size, index)
     // Rows of fluorescents fill the frame at low angles in Underground.
     // Keep their local halo without spreading light across the whole room.
     bloom.render(renderer, target, night, hall === 'garage' ? 2 : undefined)

@@ -63,6 +63,14 @@ Run `npm run test:reflection` against the dev server for paired measurements. In
 
 The improvement is small on this GPU. Draw counts are unchanged. The trial costs a worker download, preparation time, and extra index buffers. Small differences in glossy floor reflections can appear during motion. Check on lower-power hardware before considering it as a default.
 
+### Aventador paint, probe detail and contact shadow grain — awaiting review
+
+Open `/?car=aventador&hall=alpine`. Compare Arancio Argos with the [dealer photographs](https://www.flickr.com/photos/79753790@N07/albums/72177720324652050). Look for one even orange across the body and a readable lower nose. It is deliberately calmer than the photographs so it sits in darker rooms. Check Rosso Mars for a pink cast on the hood. `sideFill` lifts the lower and vertical paint on this car only, in Alpine daylight only. Room exposure is unchanged.
+
+The varnish is stronger and sharper, with the blue skylight balanced inside it. Look for the roof grid on the hood and front wings. The windscreen light strip should run straight: the export stores 8-bit normals, and `dequantize.js` recovers the lost precision within its rounding interval. Wheels are gloss black. The roof and engine cover surround match the body. The lips, diffuser and intake blades carry a carbon twill visible up close. Both mirror housings match the body.
+
+The room probe uses 1024 pixel faces, or 512 on devices the page treats as low memory. Check the ceiling strip in the windscreen for steps. The occlusion pattern turns with each stationary sample. Check the floor beside the front splitter for a fine grid.
+
 ### Additional checks — approved
 
 - [x] **Alpine panorama seam.** Orbit near a side view of the Model Y with the nose on the left. Inspect the trees and grass through the panes. A narrow vertical line used to appear as the panorama wrapped across the negative X direction.

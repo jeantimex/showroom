@@ -7,6 +7,7 @@ import { GTAOShader, generateMagicSquareNoise } from 'three/addons/shaders/GTAOS
 export function occlusionPass(depth) {
   const buffer = new T.WebGLRenderTarget(1, 1, { depthBuffer: false, format: T.RedFormat })
   const u = T.UniformsUtils.clone(GTAOShader.uniforms)
+  u.turn = { value: 0 }
   u.tNoise.value = generateMagicSquareNoise()
   u.tDepth.value = depth
   u.radius.value = 0.42
@@ -18,6 +19,19 @@ export function occlusionPass(depth) {
     new T.ShaderMaterial({
       ...GTAOShader,
       uniforms: u,
+      // Turn the ray pattern on each stationary sample. Reusing one pattern
+      // would leave its grid visible in soft contact shadows on the floor.
+      fragmentShader:
+        'uniform float turn;\n' +
+        GTAOShader.fragmentShader.replace(
+          'vec3 randomVec = noiseTexel.xyz * 2.0 - 1.0;',
+          `
+          vec3 randomVec = noiseTexel.xyz * 2.0 - 1.0;
+          float angle0 = 6.2831853 * turn;
+          randomVec.xy = mat2(cos(angle0), sin(angle0), -sin(angle0), cos(angle0)) * randomVec.xy;
+          noiseTexel.w = fract(noiseTexel.w + turn);
+        `,
+        ),
       depthTest: false,
       depthWrite: false,
       defines: { ...GTAOShader.defines, NORMAL_VECTOR_TYPE: 0 },
@@ -31,7 +45,8 @@ export function occlusionPass(depth) {
       quad.material.dispose()
       quad.dispose()
     },
-    render(renderer, camera, size) {
+    render(renderer, camera, size, index) {
+      u.turn.value = (index * 0.618034) % 1
       const w = Math.ceil(size.x / 2),
         h = Math.ceil(size.y / 2)
       buffer.setSize(w, h)

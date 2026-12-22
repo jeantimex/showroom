@@ -2,7 +2,7 @@
 // the filtered environment.
 import * as T from 'three'
 import { floorAlbedo, garageFloorGain } from './hall-floor.js'
-export function captureRoom({ renderer, scene, hall, space, night, evening, footprint }) {
+export function captureRoom({ renderer, scene, hall, space, night, evening, footprint, size }) {
   const env = new T.Scene(),
     group = hall.room
   env.background = new T.Color(night ? 0.015 : 0.15, night ? 0.02 : 0.16, night ? 0.045 : 0.17)
@@ -58,7 +58,9 @@ export function captureRoom({ renderer, scene, hall, space, night, evening, foot
   env.add(ground)
   const pm = new T.PMREMGenerator(renderer)
   try {
-    return pm.fromScene(env, 0, 0.05, 45, { size: space === 'garage' ? 512 : 256 })
+    // Curved glass magnifies the ceiling. Small faces turn its light strips
+    // into visible steps, while each doubling costs four times the memory.
+    return pm.fromScene(env, 0, 0.05, 45, { size })
   } finally {
     pm.dispose()
     ground.geometry.dispose()

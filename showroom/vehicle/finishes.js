@@ -52,6 +52,21 @@ export function finishParts(root, resolve) {
         mat.clearcoat = 0.76
         mat.clearcoatRoughness = 0.16
         mat.specularIntensity = 0.55
+      } else if (role === 'gloss') {
+        // Pigment under lacquer. The coat carries nearly all of the shape.
+        mat.color.set(0x060607)
+        mat.metalness = 0
+        mat.roughness = 0.4
+        mat.clearcoat = 1
+        mat.clearcoatRoughness = 0.035
+      } else if (role === 'twill') {
+        // For exposed carbon without a colour map or usable UVs.
+        mat.color.set(0x17181a)
+        mat.metalness = 0.35
+        mat.roughness = 0.38
+        mat.clearcoat = 0.9
+        mat.clearcoatRoughness = 0.06
+        mat.defines.CARBON_TWILL = 1
       } else if (role === 'enamel') {
         mat.metalness = 0.25
         mat.roughness = 0.34
@@ -84,7 +99,7 @@ export function finishParts(root, resolve) {
 
 // Material variations use metres and fade below pixel resolution.
 export function finishShader(s, defines) {
-  if (!defines.TYRE_GRAIN && !defines.TURNED_ROTOR) return
+  if (!defines.TYRE_GRAIN && !defines.TURNED_ROTOR && !defines.CARBON_TWILL) return
   s.vertexShader =
     `
     varying vec3 partPoint;
@@ -117,6 +132,24 @@ export function finishShader(s, defines) {
       float wear=band*(1.-smoothstep(.006,.024,fwidth(r)))*sin(r*155.);
       roughnessFactor+=.018*wear+.045*resolved*lines;
       diffuseColor.rgb*=1.+.05*wear+.19*resolved*lines;
+    #elif defined(CARBON_TWILL)
+      // Lay a 2x2 twill on the closest body plane, with 2.5 mm tows. Fibres
+      // are brightest side-on, so warp and weft trade places as you orbit.
+      vec3 facet=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
+      bool top=facet.y>max(facet.x,facet.z);
+      bool flank=!top && facet.x>facet.z;
+      vec2 sheet=top?partPoint.xz:flank?partPoint.zy:partPoint.xy;
+      vec3 across=flank?vec3(0.,0.,1.):vec3(1.,0.,0.);
+      vec3 along=top?vec3(0.,0.,1.):vec3(0.,1.,0.);
+      vec2 tow=sheet/.0025;
+      float warp=step(2.,mod(floor(tow.x)+floor(tow.y),4.));
+      vec3 eyeward=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
+      float a=dot(across,eyeward),b=dot(along,eyeward);
+      float fibre=mix(1.-a*a,1.-b*b,warp);
+      vec2 span=fract(tow)-.5;
+      float crown=1.-1.6*pow(warp>.5?span.x:span.y,2.);
+      float shown=1.-smoothstep(.25,.9,length(fwidth(tow)));
+      diffuseColor.rgb*=mix(1.,(.45+.5*warp+.7*fibre*fibre)*crown,shown);
     #else
       float sidewall=abs(inverseTransformDirection(normalize(vNormal),viewMatrix).x);
       vec3 q=fract(floor(partPoint*940.)*vec3(.1031,.103,.0973));

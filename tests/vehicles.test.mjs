@@ -212,7 +212,8 @@ try {
           while (original.equals(paint.color) && !window.__app.settled)
             await new Promise(requestAnimationFrame)
           const current = paint.color.clone()
-          if (window.__app.settled || current.r <= 0.92 || original.equals(current)) return false
+          if (window.__app.settled || current.r <= original.r * 0.9 || original.equals(current))
+            return false
           document.querySelector('[title="Arancio Argos"]').click()
           return !window.__app.settled && current.equals(paint.color)
         }),
@@ -302,7 +303,8 @@ try {
   await p.setViewportSize({ width: 760, height: 430 })
   await p.goto(base + '?capture=1&car=model-y&hall=vector')
   await settle()
-  // The cyan reflection threshold was calibrated on silver paint.
+  // Silver paint keeps the cyan and pink strips distinct. Measure cyan against
+  // half its own peak because the neighbouring pink strip lowers the absolute value.
   await p.getByTitle('Quicksilver').evaluate((b) => b.click())
   await p.evaluate(() =>
     window.__app.applyShot({
@@ -314,19 +316,25 @@ try {
   const panel = await pixels(p, 'screenshots/model-y-panel.png')
   const arc = []
   for (let y = 152; y <= 200; y += 4) {
-    let sum = 0,
-      moment = 0
+    const row = []
     for (let x = 365; x < 432; x++) {
       let cyan = 0
-      for (let row = y - 1; row <= y + 1; row++) {
-        const i = 4 * (row * panel.width + x)
+      for (let j = y - 1; j <= y + 1; j++) {
+        const i = 4 * (j * panel.width + x)
         cyan += (panel.data[i + 1] - panel.data[i]) / 3
       }
-      const weight = Math.max(0, cyan - 47) ** 2
-      sum += weight
-      moment += weight * x
+      row.push(cyan)
     }
-    assert(sum > 100, 'Missing cyan reflection on Model Y')
+    const peak = Math.max(...row)
+    const contrast = peak - row.toSorted((a, b) => a - b)[row.length >> 1]
+    assert(contrast > 12, 'Missing cyan reflection on Model Y ' + contrast)
+    let sum = 0,
+      moment = 0
+    row.forEach((cyan, i) => {
+      const weight = Math.max(0, cyan - peak + contrast / 2) ** 2
+      sum += weight
+      moment += weight * (365 + i)
+    })
     arc.push(moment / sum)
   }
   const kink = Math.max(...arc.slice(2).map((x, i) => Math.abs(x - 2 * arc[i + 1] + arc[i])))

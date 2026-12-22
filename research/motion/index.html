@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/showroom.svg" />
+    <title>Motion vectors | Showroom research</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0b0e12;
+        color: #f2f5f6;
+        font:
+          15px system-ui,
+          sans-serif;
+        color-scheme: dark;
+      }
+      main {
+        max-width: 1700px;
+        margin: 0 auto;
+        padding: clamp(16px, 3vw, 56px);
+      }
+      header,
+      nav,
+      figcaption,
+      .readout,
+      label {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header,
+      figcaption,
+      .readout {
+        justify-content: space-between;
+      }
+      header {
+        padding-bottom: 20px;
+        border-bottom: 1px solid #2b333b;
+      }
+      small,
+      output,
+      figcaption,
+      header {
+        font:
+          12px ui-monospace,
+          Consolas,
+          monospace;
+        letter-spacing: 0.055em;
+        color: #a5b1bd;
+      }
+      header b {
+        font: italic 900 17px system-ui;
+        letter-spacing: 0.08em;
+        color: white;
+      }
+      b i {
+        color: #d9fc78;
+      }
+      h1 {
+        font-size: clamp(27px, 3vw, 47px);
+        letter-spacing: -0.05em;
+        margin: 28px 0 6px;
+        font-weight: 550;
+      }
+      p {
+        margin: 0;
+        color: #a5b1bd;
+        line-height: 1.5;
+      }
+      nav {
+        margin: 24px 0;
+      }
+      button {
+        font: inherit;
+        font-size: 14px;
+        border: 1px solid #37424c;
+        background: #151b22;
+        border-radius: 8px;
+        color: white;
+        padding: 10px 16px;
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: #d9fc78;
+      }
+      button[aria-pressed='true'] {
+        background: #d9fc78;
+        color: #101419;
+      }
+      button:disabled {
+        opacity: 0.45;
+      }
+      label {
+        margin-left: auto;
+        font-size: 13px;
+        color: #b7c0cb;
+      }
+      input {
+        accent-color: #d9fc78;
+        width: 110px;
+      }
+      section {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      figure {
+        margin: 0;
+        border: 1px solid #29323b;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #131920;
+      }
+      figcaption {
+        padding: 14px 16px;
+        color: #dde6ea;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1.58;
+        height: auto;
+        background: #0c1016;
+      }
+      #beauty {
+        cursor: grab;
+      }
+      #vectors {
+        cursor: crosshair;
+      }
+      .readout {
+        padding: 18px 0;
+        border-bottom: 1px solid #2b333b;
+        margin-bottom: 16px;
+      }
+      #status,
+      #pixel {
+        color: #d9fc78;
+      }
+      .key {
+        display: flex;
+        gap: 18px;
+        margin: 0 0 12px;
+        font:
+          14px ui-monospace,
+          monospace;
+        flex-wrap: wrap;
+      }
+      #scale {
+        min-width: 44px;
+      }
+      @media (max-width: 760px) {
+        section {
+          grid-template-columns: 1fr;
+        }
+        label {
+          margin-left: 0;
+        }
+        nav {
+          gap: 7px;
+        }
+        button {
+          padding: 9px 12px;
+        }
+        main {
+          padding: 14px;
+        }
+        h1 {
+          margin-top: 18px;
+        }
+        header {
+          padding-bottom: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <b><i>//</i> SHOWROOM</b><small>RESEARCH &nbsp; / &nbsp; 01</small
+        ><output id="status">Loading Alpine Hall</output>
+      </header>
+      <h1>Motion vectors</h1>
+      <p>Aventador LP 700-4 &nbsp; / &nbsp; Alpine Hall</p>
+      <nav>
+        <button disabled id="orbit" aria-pressed="false">Orbit</button>
+        <button disabled id="doors" aria-pressed="false">Open doors</button>
+        <button disabled id="hold" aria-pressed="false">Hold vectors</button>
+        <button disabled id="reset">Reset view</button>
+        <label
+          >Motion scale
+          <input type="range" min="0.25" max="8" step="0.25" value="1" id="range" /><output
+            id="scale"
+            >1 px</output
+          ></label
+        >
+      </nav>
+      <section>
+        <figure>
+          <figcaption>01 &nbsp; COLOR <small>Drag to orbit</small></figcaption>
+          <canvas id="beauty" aria-label="Interactive Aventador"></canvas>
+        </figure>
+        <figure>
+          <figcaption>02 &nbsp; MOTION <small>Current to previous</small></figcaption>
+          <canvas id="vectors" aria-label="Per-pixel motion vectors"></canvas>
+        </figure>
+      </section>
+      <div class="readout">
+        <output id="pixel">Point at the motion view to inspect a pixel</output
+        ><small id="resolution"></small>
+      </div>
+      <div class="key" aria-label="Direction to the previous pixel">
+        <span style="color: #ff4f4f">&#8594; Right</span>
+        <span style="color: #8aef24">&#8595; Down</span>
+        <span style="color: #14c4ca">&#8592; Left</span>
+        <span style="color: #a078ff">&#8593; Up</span>
+      </div>
+      <p>
+        Stop the camera and open the doors to isolate hinge motion. Dark pixels are still. Hue shows
+        direction and brightness shows displacement.
+      </p>
+    </main>
+    <script type="module" src="./lab.js"></script>
+  </body>
+</html>

@@ -41,6 +41,9 @@ export function roomProjection(root) {
     roomMax: { value: new Vector3() },
     roomRadius: { value: 0 },
     daylightSlope: { value: new Vector2() },
+    lampPeak: { value: 0 },
+    ambience: { value: Array.from({ length: 9 }, () => new Vector3()) },
+    ambienceGain: { value: new Vector3(1, 1, 1) },
   }
   root.userData.roomProjection = uniforms
   let last
@@ -52,6 +55,8 @@ export function roomProjection(root) {
     const bounds = rooms[id]
     uniforms.roomMin.value.fromArray(bounds?.[0] ?? [0, 0, 0])
     uniforms.roomMax.value.fromArray(bounds?.[1] ?? [0, 0, 0])
+    // Brightest lamp a varnish reflection should show. Zero leaves it unlimited.
+    uniforms.lampPeak.value = id === 'garage' ? 6 : 0
     uniforms.roomRadius.value = id === 'rotunda' ? uniforms.roomMax.value.x : 0
   }
 }
@@ -78,7 +83,8 @@ export function installProjection(shader, root) {
     `
     varying vec3 roomPoint;
     uniform vec3 roomMin,roomMax;
-    uniform float roomRadius;
+    uniform float roomRadius,lampPeak;
+    uniform vec3 ambience[9],ambienceGain;
     uniform vec2 daylightSlope;
     ${skylight}
     vec3 roomRay(vec3 ray,float rough){

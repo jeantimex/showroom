@@ -71,6 +71,10 @@ The varnish is stronger and sharper, with the blue skylight balanced inside it. 
 
 The room probe uses 1024 pixel faces, or 512 on devices the page treats as low memory. Check the ceiling strip in the windscreen for steps. The occlusion pattern turns with each stationary sample. Check the floor beside the front splitter for a fine grid.
 
+### Lamborghini varnish in Underground — awaiting review
+
+Open `/?car=aventador&hall=garage`. The tubes should reflect as thin lines on the hood creases, roof and sill, with no milky white patches around them. The pigment takes its broad light from the garage HDR panorama, so the hood should be bright and the nose and sides fall off into shadow. Arancio should stay orange, not brown, and Bianco should stay neutral. Switch through every colour, then repeat with the Centenario. Other cars and rooms are unchanged.
+
 ### Additional checks — approved
 
 - [x] **Alpine panorama seam.** Orbit near a side view of the Model Y with the nose on the left. Inspect the trees and grass through the panes. A narrow vertical line used to appear as the panorama wrapped across the negative X direction.

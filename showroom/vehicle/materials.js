@@ -7,8 +7,9 @@ import * as T from 'three'
 
 export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
   mat.defines.SHOWROOM_PAINT = 1
-  // Share of the blue removed from skylight in the varnish. Finishes set it.
-  const paint = (mat.userData.paint = { neutralSky: { value: 0 } })
+  // Finishes set both shares: the blue removed from skylight in the varnish,
+  // and how far lamp reflections return to the brightness seen in the room.
+  const paint = (mat.userData.paint = { neutralSky: { value: 0 }, crispLamps: { value: 0 } })
   mat.clearcoatRoughness = 0.064 + 0.027 * flakeDensity
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, paint)
@@ -45,7 +46,7 @@ export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
     s.fragmentShader =
       `
       varying vec3 paintPoint;
-      uniform float carHeight,flakeDensity,sideFill,neutralSky;
+      uniform float carHeight,flakeDensity,sideFill,neutralSky,crispLamps;
       vec3 paintNoise(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
         p+=dot(p,p.yxz+33.33);
@@ -237,7 +238,20 @@ export function studioReflections(car) {
               // and a faint broader halo from microscopic surface texture.
               float hazeWidth=min(1.,material.clearcoatRoughness+.13);
               vec3 haze=getIBLRadiance(geometryViewDir,geometryClearcoatNormal,hazeWidth);
-              clearcoatRadiance=mix(clearcoatRadiance,haze,(.17+.22*loading)*(1.-.58*facing));
+              float hazeWeight=(.17+.22*loading)*(1.-.58*facing);
+              if(lampPeak>1.){
+                // Tubes are captured far brighter than they look so they can
+                // light the body. A mirror image at that level burns into
+                // milky patches, so roll it off and drop the halo.
+                float lamp=dot(clearcoatRadiance,vec3(.2126,.7152,.0722));
+                float over=max(0.,lamp-1.);
+                float seen=min(lamp,1.)+over/(1.+over/(lampPeak-1.));
+                clearcoatRadiance*=mix(1.,seen/max(lamp,.0001),crispLamps);
+                hazeWeight*=1.-crispLamps;
+                vec3 lit=max(shGetIrradianceAt(inverseTransformDirection(normal,viewMatrix),ambience),0.)*ambienceGain;
+                iblIrradiance=mix(iblIrradiance,lit,crispLamps);
+              }
+              clearcoatRadiance=mix(clearcoatRadiance,haze,hazeWeight);
             #endif
           #endif
           // Diffuse fill is fixed in world space. Reduce the lower

@@ -8,6 +8,7 @@ import { architecture } from '../halls/halls.js'
 import { lightingMaps } from './softboxes.js'
 import { floorReflector } from './reflector.js'
 import { captureRoom } from './probe.js'
+import { panoramaIrradiance } from './ambience.js'
 export function createLighting(
   renderer,
   scene,
@@ -64,6 +65,11 @@ export function createLighting(
     original.uniforms.lampsOn.value = emit
     shadow.update(space, hall?.shadows?.sun, night, boxes)
     projection(boxes ? space : null, !night && hall?.shadows?.sun)
+    // The panorama is a warm daytime exposure. Balance it so white paint stays
+    // neutral, then dim and cool it for the night rig.
+    root.userData.roomProjection.ambienceGain.value.set(
+      ...(night ? [0.42, 0.44, 0.62] : [0.98, 0.97, 1.27]),
+    )
     scene.environment = flat.texture
     original.uniforms.dark.value = Number(night)
     original.uniforms.strength.value = Number(mirror)
@@ -108,6 +114,8 @@ export function createLighting(
       maps.garage?.[2],
     )
     scene.add(hall.room)
+    if (id === 'garage')
+      root.userData.roomProjection.ambience.value = panoramaIrradiance(maps.light)
   }
   update.refreshShadow = () => {
     shadow.refresh()

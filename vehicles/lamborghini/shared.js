@@ -4,7 +4,8 @@ import { finishParts } from '../../showroom/vehicle/finishes.js'
 
 // A sharp coat reads as lacquer. Balance the blue skylight inside it, since
 // weakening the whole coat to avoid a pink hood makes the body look moulded.
-export const varnish = { coat: 0.6, coatRoughness: 0.035, neutralSky: 0.85 }
+// `crispLamps` keeps the Underground tubes as thin lines instead of white patches.
+export const varnish = { coat: 0.6, coatRoughness: 0.035, neutralSky: 0.85, crispLamps: 1 }
 
 // Strong metalness swallows the pigment. Keep it for the blue and green, whose
 // flakes should show, and leave the warm colours, white and black mostly solid.

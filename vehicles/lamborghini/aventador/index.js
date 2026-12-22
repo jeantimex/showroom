@@ -16,7 +16,7 @@ const roles = new Map([
 const smooth = new Set(['paint_body', 'wheel_rim'])
 export default {
   id: 'aventador',
-  order: 30,
+  order: 5,
   brand: 'Lamborghini',
   model: 'Aventador',
   trim: 'LP 700-4',

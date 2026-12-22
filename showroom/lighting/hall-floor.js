@@ -53,6 +53,7 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
       'textureMatrix',
       'strength',
       'dark',
+      'sunlight',
     ])
       s.uniforms[k] = uniforms[k]
     s.vertexShader =
@@ -146,11 +147,15 @@ export function hallFloor(maps, uniforms, shadows, space, contact, cast, baked) 
           float carShadow=mix(textureLod(castMask,uvCar,3.).r,textureLod(castMask,uvCar,4.65).r,.55);
           shade*=1.-carShadow*(.31+.22*sun)*(1.-dark);
           shade*=.82+.18*smoothstep(.0,.85,10.75-max(p.x,p.y));
+          // Clear sun is added on top of the skylight, with a crisper car shadow.
+          float carSun=mix(textureLod(castMask,uvCar,1.2).r,textureLod(castMask,uvCar,2.6).r,.4);
+          vec3 sunbeam=sunColor*.95*sunlight*sun*(1.-pierMasks.r)*(1.-carSun);
           // Subtle slab variation breaks up the repeated concrete texture.
           vec2 slabId=floor(slab+.5);
           float tint=fract(sin(dot(slabId,vec2(37.3,9.2)))*437.5);
           tile=floorAlbedo*(.95+.08*tint)*(1.-.19*seam);
           tile*=mix(vec3(.94,.97,1.),vec3(1.04,1.01,.96),sun*(1.-dark)*(1.-pierShadow));
+          tile*=(1.+sunbeam/max(shade,.05))*mix(vec3(1.),vec3(1.03,.98,.88),sunlight);
         #elif defined(OAK_ROTUNDA)
           float a=atan(world.z,world.x);
           float pier=length(vec2(radius-8.25,8.25*sin(6.*a+1.5708)/6.));

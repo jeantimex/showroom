@@ -81,7 +81,8 @@ export function installSelfShadow(shader, root) {
     uniform highp sampler2DShadow carDepth;
     uniform mat4 lightClip;
     uniform float shadowAmount;
-    float carShade(vec3 point,vec3 n,vec2 sun){
+    // Fraction of the light blocked by the car, before the strength of the lamp.
+    float carBlock(vec3 point,vec3 n,vec2 sun){
       vec3 axis=mat3(lightClip)*n;
       float facing=-normalize(axis).z;
       if(facing<=.12 || shadowAmount==0.)return 0.;
@@ -106,7 +107,7 @@ export function installSelfShadow(shader, root) {
         direction=mat2(-.73737,.67549,-.67549,-.73737)*direction;
       }
       #pragma unroll_loop_end
-      return shadowAmount*smoothstep(.12,.65,facing)*blocked/16.;
+      return smoothstep(.12,.65,facing)*blocked/16.;
     }
   ` +
     shader.fragmentShader.replace(
@@ -114,7 +115,8 @@ export function installSelfShadow(shader, root) {
       `
     #include <aomap_fragment>
     vec3 receiver=inverseTransformDirection(normal,viewMatrix);
-    float shade=carShade(roomPoint,receiver,daylightSlope);
+    float blocked=carBlock(roomPoint,receiver,daylightSlope);
+    float shade=shadowAmount*blocked;
     // Roof beams block direct sun, but nearby parts still occlude skylight.
     if(dot(daylightSlope,daylightSlope)>0.)shade*=mix(.4,1.,roofLight(roomPoint,daylightSlope));
     reflectedLight.indirectDiffuse*=1.-shade;
@@ -122,6 +124,14 @@ export function installSelfShadow(shader, root) {
     #ifdef USE_CLEARCOAT
       clearcoatSpecularIndirect*=1.-.48*shade;
     #endif
+    if(sunlight>0.){
+      IncidentLight sun;
+      sun.visible=true;
+      vec3 toSun=normalize(vec3(daylightSlope.x,1.,daylightSlope.y));
+      sun.direction=normalize(mat3(viewMatrix)*toSun);
+      sun.color=sunColor*2.1*sunlight*roofLight(roomPoint,daylightSlope)*(1.-blocked);
+      RE_Direct(sun,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+    }
   `,
     )
 }

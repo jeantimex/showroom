@@ -49,7 +49,7 @@ viewer.setEffects({ night: true })
 
 ## 生命周期与控制
 
-创建时可传入 initialView、onProgress(0–1)、onChange(state)。下载总量已知时才有进度。ready 成功时返回 true，加载失败时拒绝，加载中已销毁时返回 false。先 dispose() 再在同一 canvas 创建下一实例。ready 后可使用以下方法。
+创建时可传入 initialView、onProgress(0–1)、onChange(state)。下载总量已知时才有进度。onHallProgress({ hall, loaded, total }) 报告展厅资源的字节数，total 为 0 表示总量未知。ready 成功时返回 true，加载失败时拒绝，加载中已销毁时返回 false。先 dispose() 再在同一 canvas 创建下一实例。ready 后可使用以下方法。
 
 | API                              | 用途                                                                                                  |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -57,7 +57,7 @@ viewer.setEffects({ night: true })
 | turn(x, y)                       | 水平环绕和垂直俯仰。每轴取 -1、0、1，传入 (0, 0) 平滑停止                                             |
 | zoom(direction, hold)            | 1 拉近，-1 拉远。hold 为 true 时持续缩放，传 0 停止                                                   |
 | setCamera({position,target,fov}) | 用两个三元素数组和垂直视场角设置自定义机位                                                            |
-| setEffects(patch)                | 按需赋值 night、boxes、mirror、coat、ao、lenses、refraction、emit                                     |
+| setEffects(patch)                | 按需赋值 night、boxes、mirror、coat、ao、lenses、refraction、emit、sunny（仅 alpine 的晴天直射光）    |
 | setSpin(boolean)                 | 自动旋转                                                                                              |
 | setColor(index)                  | 切换 finishes 中的配色                                                                                |
 | hasDoors、setDoors(boolean)      | 检查并操作车型自带的车门                                                                              |

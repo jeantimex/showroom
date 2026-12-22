@@ -31,6 +31,10 @@ Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag t
 
 ![Aventador in Profile view with the music spectrum below the paint name and the music switch beside the headlights](docs/showroom-controls.jpg)
 
+Alpine Hall opens on a sunny day. The sun button, shown only in that room, fades between direct sun and softer daylight.
+
+The loading screen lists the car, room and soundtrack with the size of each download.
+
 Each hall has its own looping soundtrack. Music fades in when the scene appears. If the browser blocks autoplay, click, tap or press a key to start playback. Use **Hall music** beside the headlights to fade it out or back in. The bars under the paint name follow the music. Switching cars keeps the track playing.
 
 Use **Detail** to inspect the lamps or **Roof** to look straight down. The sliders button opens the rendering controls. Toggle one effect at a time with the camera stationary to see what it contributes. Add `#roof` to a shared URL to open the top view.
@@ -50,6 +54,24 @@ Switching vehicles preserves the camera position, orbit target and zoom. Press a
 | `V`, `R` or `C` then a digit | Select a vehicle, room or paint color in menu order, starting at 1.        |
 
 Press the digit within 1.5 seconds of the letter. For example, `V1`, `R3`, `C2` selects the first car, third room and second swatch. The **More camera views** button beside **Roof** opens the five additional angles on touchscreens.
+
+### Tesla Model Y
+
+[Open the Model Y in Alpine Hall](https://jeantimex.github.io/showroom/?car=model-y&hall=alpine) and press the sun button to compare direct sun with softer daylight.
+
+|                                                                                              |                                                                                                 |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| ![Pearl white Model Y from the front three-quarter angle in the sun](docs/model-y-front.jpg) | ![Rear light bar of the Model Y with roof beam shadows across its doors](docs/model-y-rear.jpg) |
+| ![Model Y side profile in Alpine Hall](docs/model-y-profile.jpg)                             | ![Model Y under fluorescent tubes in the Underground Garage](docs/model-y-garage.jpg)           |
+
+### Ferrari SF-26
+
+[Open the SF-26 in Alpine Hall](https://jeantimex.github.io/showroom/?car=sf26&hall=alpine) and orbit low around the front wing to follow the shadows of the suspension.
+
+|                                                                                     |                                                                                          |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| ![Ferrari SF-26 from the front three-quarter angle in the sun](docs/sf26-front.jpg) | ![Ferrari SF-26 rear wing, diffuser and slick tyres](docs/sf26-rear.jpg)                 |
+| ![Close view of the SF-26 halo, cockpit and sidepod](docs/sf26-cockpit.jpg)         | ![Ferrari SF-26 under fluorescent tubes in the Underground Garage](docs/sf26-garage.jpg) |
 
 ### Chiron render gallery
 
@@ -331,17 +353,17 @@ Use `viewer.setHall('rotunda')` to change rooms while preserving the vehicle. Us
 
 ## Development and deployment
 
-| Command                                                   | What it checks or creates                                                                                              |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `npm run verify`                                          | ESLint, formatting, catalog checks, production build and browser suites on a temporary preview server                  |
-| `npm run test:catalog`                                    | Model discovery, required credits, duplicate IDs and asset paths                                                       |
-| `npm test`, `npm run test:vehicles`, `npm run test:halls` | Individual browser suites with Vite running. Override the server with `SHOWROOM_URL`, including a trailing slash.      |
-| `npm run docs:shots`                                      | Rebuild and refresh the seven 1600 × 900 JPEGs in [docs](docs/) using [the camera definitions](tools/readme-shots.mjs) |
-| `npm run docs:shots:licensed`                             | Refresh all ten screenshots including the Chiron and Underground. Requires both optional local exports.                |
-| `npm run visual`                                          | Save optional regression captures under the ignored `screenshots/` directory with Vite running                         |
-| `npm run format`, `npm run lint:fix`                      | Apply Prettier formatting and available ESLint fixes                                                                   |
-| `uvx ruff check tools`, `uvx ruff format --check tools`   | Check the optional Python exporter and baking scripts                                                                  |
-| `npm run build:pages`                                     | Build with the GitHub Pages base path `/showroom/`                                                                     |
+| Command                                                   | What it checks or creates                                                                                                 |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `npm run verify`                                          | ESLint, formatting, catalog checks, production build and browser suites on a temporary preview server                     |
+| `npm run test:catalog`                                    | Model discovery, required credits, duplicate IDs and asset paths                                                          |
+| `npm test`, `npm run test:vehicles`, `npm run test:halls` | Individual browser suites with Vite running. Override the server with `SHOWROOM_URL`, including a trailing slash.         |
+| `npm run docs:shots`                                      | Rebuild and refresh the thirteen 1600 × 900 JPEGs in [docs](docs/) using [the camera definitions](tools/readme-shots.mjs) |
+| `npm run docs:shots:licensed`                             | Refresh all eighteen screenshots including the Chiron and Underground. Requires both optional local exports.              |
+| `npm run visual`                                          | Save optional regression captures under the ignored `screenshots/` directory with Vite running                            |
+| `npm run format`, `npm run lint:fix`                      | Apply Prettier formatting and available ESLint fixes                                                                      |
+| `uvx ruff check tools`, `uvx ruff format --check tools`   | Check the optional Python exporter and baking scripts                                                                     |
+| `npm run build:pages`                                     | Build with the GitHub Pages base path `/showroom/`                                                                        |
 
 [The GitHub Actions workflow](.github/workflows/pages.yml) checks pushes to `main`, builds the site and publishes only `dist/` to [GitHub Pages](https://jeantimex.github.io/showroom/). Everything under `public/` is included in the deployment. Keep source Blender files, credentials and unpublished assets outside that directory. If the deployment URL changes, update the Vite base, canonical URL, social cards, structured data and [sitemap](public/sitemap.xml) together.
 

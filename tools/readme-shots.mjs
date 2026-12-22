@@ -42,6 +42,42 @@ const shots = [
     hall: 'alpine',
     camera: { position: [2.45, 0.53, 2.12], target: [0.9, 0.37, 1.24], fov: 31 },
   },
+  {
+    name: 'model-y-front',
+    car: 'model-y',
+    hall: 'alpine',
+    camera: { position: [4.6, 1.15, 5.6], target: [0, 0.72, 0.2], fov: 26 },
+  },
+  {
+    name: 'model-y-rear',
+    car: 'model-y',
+    hall: 'alpine',
+    camera: { position: [-4.9, 1.5, -5.0], target: [0, 0.75, -0.2], fov: 27 },
+  },
+  {
+    name: 'model-y-profile',
+    car: 'model-y',
+    hall: 'alpine',
+    camera: { position: [7.6, 1.05, 0.2], target: [0, 0.78, 0], fov: 27 },
+  },
+  {
+    name: 'sf26-front',
+    car: 'sf26',
+    hall: 'alpine',
+    camera: { position: [4.4, 1.0, 5.8], target: [0, 0.48, 0.2], fov: 26 },
+  },
+  {
+    name: 'sf26-rear',
+    car: 'sf26',
+    hall: 'alpine',
+    camera: { position: [-4.3, 1.35, -5.4], target: [0, 0.5, -0.2], fov: 27 },
+  },
+  {
+    name: 'sf26-cockpit',
+    car: 'sf26',
+    hall: 'alpine',
+    camera: { position: [2.6, 1.7, 2.6], target: [0, 0.55, 0.2], fov: 34 },
+  },
   { name: 'showroom-controls', car: 'aventador', hall: 'alpine', view: 'profile', ui: true },
 ]
 // Keep the default command usable in a checkout without the optional models.
@@ -55,6 +91,18 @@ if (process.argv.includes('--licensed')) {
       camera: { position: [-6.9, 1.45, 1.7], target: [0, 0.64, 0], fov: 26 },
     },
     { name: 'chiron-garage', car: 'bugatti', hall: 'garage', camera },
+    {
+      name: 'model-y-garage',
+      car: 'model-y',
+      hall: 'garage',
+      camera: { position: [4.2, 0.85, 5.8], target: [0, 0.75, 0.3], fov: 27 },
+    },
+    {
+      name: 'sf26-garage',
+      car: 'sf26',
+      hall: 'garage',
+      camera: { position: [3.9, 0.75, 5.9], target: [0, 0.48, 0.3], fov: 27 },
+    },
     { name: 'chiron-lamps', car: 'bugatti', hall: 'alpine', view: 'detail' },
   )
 }

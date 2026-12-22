@@ -21,7 +21,8 @@ export function architecture(id, maps) {
   const room = new T.Group(),
     parts = []
   const night = { value: 0 },
-    probe = { value: 0 }
+    probe = { value: 0 },
+    sunlight = { value: 0 }
 
   function add(g, c, k = stone, customUV = false) {
     if (!customUV) projectUV(g, k === wood)
@@ -49,7 +50,9 @@ export function architecture(id, maps) {
   parts.forEach((batch, k) => {
     const mesh = new T.Mesh(
       mergeGeometries(batch),
-      k >= 6 ? neonSurface(k, night, probe) : surface(k, maps, night, probe, id),
+      k >= 6
+        ? neonSurface(k, night, probe)
+        : surface(k, maps, night, probe, id, sunlight, shadows?.sun),
     )
     room.add(mesh)
     batch.forEach((g) => g.dispose())
@@ -59,6 +62,7 @@ export function architecture(id, maps) {
     light: maps.light,
     night,
     probe,
+    sunlight,
     shadows,
     dispose() {
       shadows?.texture.dispose()

@@ -9,6 +9,11 @@ const modelBytes = Object.fromEntries(
     statSync('public/models/' + file).size,
   ]),
 )
+// Rooms and music report their download in bytes, so they need the same sizes.
+const assetBytes = (cwd) =>
+  Object.fromEntries(
+    globSync('*.*', { cwd }).map((file) => [file, statSync(cwd + '/' + file).size]),
+  )
 // The standard build never copies optional assets. Keep the Chiron-only
 // build available for deployments without garage redistribution rights.
 export default defineConfig(({ command, isPreview, mode }) => {
@@ -22,24 +27,25 @@ export default defineConfig(({ command, isPreview, mode }) => {
   if ((publish || (local && mode === 'private-demo')) && !chiron)
     throw Error('Missing Chiron GLB or AO. See README.md for local setup.')
   const optional = [...(chiron ? chironFiles : []), ...(garage ? garageFiles : [])]
-  const previewImage = chiron ? 'chiron-alpine.jpg' : 'aventador-alpine.jpg'
+  const previewImage = 'aventador-alpine.jpg'
   return {
     define: {
-      'import.meta.env.FEATURED_MAKE': JSON.stringify(chiron ? 'Bugatti' : 'Lamborghini'),
-      'import.meta.env.FEATURED_YEAR': JSON.stringify(chiron ? '2021' : '2011'),
-      'import.meta.env.FEATURED_MODEL': JSON.stringify(
-        chiron ? 'Chiron Super Sport 300+' : 'Aventador LP 700-4',
-      ),
+      'import.meta.env.FEATURED_MAKE': JSON.stringify('Lamborghini'),
+      'import.meta.env.FEATURED_YEAR': JSON.stringify('2011'),
+      'import.meta.env.FEATURED_MODEL': JSON.stringify('Aventador LP 700-4'),
       'import.meta.env.PREVIEW_IMAGE': JSON.stringify(previewImage),
-      'import.meta.env.FEATURED_CAR': JSON.stringify(
-        chiron ? 'Bugatti Chiron' : 'Lamborghini Aventador LP 700-4',
-      ),
+      'import.meta.env.FEATURED_CAR': JSON.stringify('Lamborghini Aventador LP 700-4'),
       'import.meta.env.FEATURED_BRANDS': JSON.stringify(
-        chiron ? 'Bugatti, Lamborghini, Ferrari and Tesla' : 'Lamborghini, Ferrari and Tesla',
+        chiron ? 'Lamborghini, Bugatti, Ferrari and Tesla' : 'Lamborghini, Ferrari and Tesla',
       ),
       'import.meta.env.HAS_CHIRON': JSON.stringify(chiron),
       'import.meta.env.HALL_COUNT': JSON.stringify(garage ? 'four' : 'three'),
       'import.meta.env.HAS_GARAGE': JSON.stringify(garage),
+      'import.meta.env.HALL_BYTES': JSON.stringify({
+        ...assetBytes('public/halls'),
+        ...(garage ? assetBytes('local-assets/halls') : {}),
+      }),
+      'import.meta.env.MUSIC_BYTES': JSON.stringify(assetBytes('public/music')),
       'import.meta.env.MODEL_BYTES': JSON.stringify(
         chiron
           ? { ...modelBytes, 'bugatti.glb': statSync('local-assets/models/bugatti.glb').size }

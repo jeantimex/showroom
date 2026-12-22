@@ -23,7 +23,7 @@ function paintSample(hex) {
   return samples.get(hex)
 }
 
-export function updateControls(app, { view, spin, open, finish, emit, hall }) {
+export function updateControls(app, { view, spin, open, finish, emit, hall, sunny }) {
   document.body.classList.toggle('gallery', !window.__app)
   document.body.classList.toggle('alpine', hall === 'alpine')
   document.body.classList.toggle('tunnel', hall === 'vector')
@@ -33,6 +33,9 @@ export function updateControls(app, { view, spin, open, finish, emit, hall }) {
   pressed($('#spin'), spin)
   pressed($('#doors'), open)
   pressed($('#emit'), emit)
+  // Alpine is the only room with a roof open to the sun.
+  $('#sun').hidden = hall !== 'alpine'
+  pressed($('#sun'), sunny)
   $('#doors span').textContent = open ? 'Close doors' : 'Open doors'
   $('#finish').textContent = app.finishes[finish]?.[0] ?? ''
   $('#finish').style.setProperty('--paint', paintSample(app.finishes[finish]?.[1]))

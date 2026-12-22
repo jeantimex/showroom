@@ -1,6 +1,7 @@
 // Map architectural surfaces to physical materials. Probe and camera passes share uniforms so
 // lighting changes stay in sync.
 import * as T from 'three'
+import { skylight } from '../lighting/projection.js'
 // Project UVs at metre scale before merging so a long beam doesn't stretch a texture.
 export function projectUV(g, wood) {
   const { position: p, normal: n, uv } = g.attributes
@@ -22,7 +23,7 @@ export function projectUV(g, wood) {
   }
 }
 
-export function surface(type, maps, night, probe, id) {
+export function surface(type, maps, night, probe, id, sunlight, sun) {
   const finish = [
     { ...maps.stone, roughness: 0.88, metalness: 0 },
     { ...maps.wood, roughness: 0.77, metalness: 0 },
@@ -46,6 +47,8 @@ export function surface(type, maps, night, probe, id) {
     Object.assign(s.uniforms, {
       night,
       probe,
+      sunlight,
+      sunSlope: { value: sun },
       sky: { value: maps.sky },
       sourceHDR: { value: maps.light },
     })
@@ -60,6 +63,7 @@ export function surface(type, maps, night, probe, id) {
       )
     s.fragmentShader =
       'varying vec3 point;uniform float night,probe;uniform sampler2D sky,sourceHDR;\n' +
+      (id === 'alpine' ? 'uniform vec2 sunSlope;' + skylight : '') +
       s.fragmentShader.replace(
         '#include <clipping_planes_fragment>',
         `
@@ -124,6 +128,7 @@ export function surface(type, maps, night, probe, id) {
         float f=.042+.958*pow(1.-abs(dot(normal,normalize(vViewPosition))),5.);
         float border=roof?1.:smoothstep(0.,.012,abs(fract((point.x+point.z)/1.8+.5)-.5));
         vec3 transmitted=landscape*vec3(.96,.99,1.)*mix(roof?1.86:1.24,.055,night);
+        ${id === 'alpine' ? 'transmitted*=mix(vec3(1.),vec3(1.42,1.3,1.12),sunlight);' : ''}
         // Project the overhead grid onto the pane at its true reflection angle.
         vec3 r=reflect(d,inverseTransformDirection(normal,viewMatrix));
         vec2 hit=point.xz+r.xz*(4.57-point.y)/max(.001,r.y);
@@ -218,6 +223,14 @@ export function surface(type, maps, night, probe, id) {
               ? `
           fall*=.82+.21*smoothstep(-.1,.45,sin(point.x*1.73+point.z*1.48+y*.7));
           if(y>4.36)fall*=.65+.35*smoothstep(0.,.21,4.99-y);
+          if(sunlight>0.){
+            IncidentLight lamp;
+            lamp.visible=true;
+            lamp.direction=normalize(mat3(viewMatrix)*vec3(sunSlope.x,1.,sunSlope.y));
+            // The top faces of the roof beams meet the sun directly.
+            lamp.color=sunColor*3.*sunlight*(y>4.7?1.:roofLight(point,sunSlope));
+            RE_Direct(lamp,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+          }
         `
               : `
           fall*=.68+.88*exp(-3.*abs(sin(point.z*1.232)));

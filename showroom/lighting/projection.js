@@ -4,11 +4,14 @@ import { ShaderChunk, Vector2, Vector3 } from 'three'
 
 // Trace the same sunlight ray to the roof on both the floor and body.
 // A wider penumbra at floor level accounts for the longer travel distance.
+// Clear sun keeps crisp edges. Its colour is shared by the room and the car.
 export const skylight = `
+  uniform float sunlight;
+  const vec3 sunColor=vec3(1.,.82,.55);
   float roofLight(vec3 point, vec2 slope){
     float distanceToRoof=max(0.,4.73-point.y);
     vec2 grid=abs(fract((point.xz+distanceToRoof*slope)/1.8+.5)-.5)*1.8;
-    float width=.055+.045*distanceToRoof;
+    float width=mix(.055+.045*distanceToRoof,.03+.012*distanceToRoof,sunlight);
     vec2 clear=smoothstep(vec2(.018),vec2(width),grid);
     return clear.x*clear.y;
   }
@@ -41,6 +44,7 @@ export function roomProjection(root) {
     roomMax: { value: new Vector3() },
     roomRadius: { value: 0 },
     daylightSlope: { value: new Vector2() },
+    sunlight: { value: 0 },
     lampPeak: { value: 0 },
     ambience: { value: Array.from({ length: 9 }, () => new Vector3()) },
     ambienceGain: { value: new Vector3(1, 1, 1) },

@@ -42,9 +42,11 @@ export function createShowroom(
     inertia = true,
     fastReflections = false,
     cinematic = false,
+    sunny = false,
     probeSize = 1024,
     onHallError,
     onProgress,
+    onHallProgress,
     onChange,
   },
 ) {
@@ -63,6 +65,7 @@ export function createShowroom(
     coat: true,
     ao: true,
     cinematic,
+    sunny,
   }
   const finishes = vehicle.finishes ?? []
   let reusable = false,
@@ -89,11 +92,16 @@ export function createShowroom(
     if (!halls.includes(id)) throw RangeError('Unknown hall ' + id)
     // Only the newest selection can commit a room or report a loading error.
     const ticket = ++request
+    const report =
+      onHallProgress &&
+      ((bytes) => {
+        if (!disposed && request === ticket) onHallProgress({ hall: id, ...bytes })
+      })
     // The user can change rooms while the vehicle is downloading. load() reads
     // the latest choice once the car's footprint and lighting are available.
     if (!lighting) {
       initialHall = id
-      preload = library.get(id)
+      preload = library.get(id, report)
       // Observe early failures until the car is ready to handle room fallback.
       preload.catch(() => {})
       return
@@ -101,7 +109,7 @@ export function createShowroom(
     let maps
     try {
       const paint = hall && yieldForPaint()
-      const task = preload ?? library.get(id)
+      const task = preload ?? library.get(id, report)
       preload = undefined
       maps = await task
       if (paint) await paint
@@ -168,12 +176,29 @@ export function createShowroom(
     paintStart = performance.now()
     notify()
   }
+  // Fade between the two kinds of daylight, as if a cloud moved away.
+  const sunFadeTime = 1600
+  let sunFade
   function setEffects(patch) {
+    const sunOnly =
+      Object.keys(patch).length === 1 && 'sunny' in patch && patch.sunny !== effects.sunny
     Object.assign(effects, patch)
-    const { night, boxes, mirror, lenses, emit, coat, ao } = effects
+    sunFade = undefined
+    if (
+      sunOnly &&
+      hall &&
+      effects.boxes &&
+      !reducedMotion.matches &&
+      lighting?.fadeSun(Boolean(patch.sunny))
+    ) {
+      // The clock starts on the next frame, after the new probe is ready.
+      sunFade = { start: undefined }
+      return notify()
+    }
+    const { night, boxes, mirror, lenses, emit, coat, ao, sunny } = effects
     if (lighting && mirror && effects.fastReflections && !disposed)
       reflection ??= reflectionDetail(root, lifetime.signal)
-    lighting?.(night, boxes, mirror, emit)
+    lighting?.(night, boxes, mirror, emit, sunny)
     car?.optics?.(night, lenses, emit)
     car?.effects?.(coat, ao)
     notify()
@@ -208,6 +233,13 @@ export function createShowroom(
       const progress = T.MathUtils.smoothstep(now - paintStart, 0, 650)
       repaint(progress)
       if (progress === 1) repaint = undefined
+      dirty = true
+    }
+    if (sunFade) {
+      sunFade.start ??= now
+      const progress = T.MathUtils.smootherstep(now - sunFade.start, 0, sunFadeTime)
+      lighting.stepSun(progress)
+      if (progress === 1) sunFade = undefined
       dirty = true
     }
     // Stop drawing once the last static frame has accumulated all subpixel samples.
@@ -368,7 +400,9 @@ export function createShowroom(
       return frames
     },
     get settled() {
-      return !disposed && !repaint && t === Number(open) && !dirty && sample === sampleCount
+      return (
+        !disposed && !repaint && !sunFade && t === Number(open) && !dirty && sample === sampleCount
+      )
     },
   }
 }

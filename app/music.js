@@ -2,6 +2,7 @@
 // commits a hall, so a failed load leaves the previous soundtrack intact.
 import { showError } from './loading.js'
 import { bindSpectrum } from './spectrum.js'
+import { download } from '../showroom/core/download.js'
 
 const tracks = {
   alpine: 'alpine-hall.mp3',
@@ -14,7 +15,7 @@ export function setupMusic(button, audio, canvas) {
   const Audio = window.AudioContext ?? window.webkitAudioContext
   if (!Audio) {
     button.hidden = true
-    return () => {}
+    return { sync() {}, async load() {} }
   }
   const context = new Audio()
   const gain = context.createGain()
@@ -22,6 +23,39 @@ export function setupMusic(button, audio, canvas) {
   context.createMediaElementSource(audio).connect(gain)
   gain.connect(context.destination)
   bindSpectrum(canvas, audio, gain)
+
+  // Whole tracks, kept as object URLs. A track that was not downloaded, or that
+  // failed, still streams from its own address.
+  const songs = new Map()
+  let pending
+  async function load(id, onProgress) {
+    if (!enabled) return
+    const bytes = import.meta.env.MUSIC_BYTES[tracks[id]]
+    if (songs.has(id)) return onProgress?.({ loaded: bytes, total: bytes })
+    if (pending?.id !== id) {
+      // Only the newest room needs its track.
+      pending?.controller.abort()
+      const controller = new AbortController()
+      const entry = { id, controller, loaded: 0 }
+      pending = entry
+      entry.task = download(address(id), {
+        signal: controller.signal,
+        bytes,
+        onProgress(loaded) {
+          entry.loaded = loaded
+          entry.report?.({ loaded, total: bytes })
+        },
+      })
+        .then((blob) => songs.set(id, URL.createObjectURL(blob)))
+        .finally(() => {
+          if (pending === entry) pending = undefined
+        })
+    }
+    pending.report = onProgress
+    onProgress?.({ loaded: pending.loaded, total: bytes })
+    await pending.task
+  }
+  const address = (id) => import.meta.env.BASE_URL + 'music/' + tracks[id]
 
   let hall
   let enabled = !new URLSearchParams(location.search).has('capture')
@@ -63,8 +97,10 @@ export function setupMusic(button, audio, canvas) {
     // resume() can stay pending under autoplay restrictions. Keep a gesture
     // handler until both the audio graph and the track have started.
     listen(context.state !== 'running')
-    const url = import.meta.env.BASE_URL + 'music/' + tracks[hall]
-    if (audio.getAttribute('src') !== url) audio.src = url
+    if (audio.dataset.track !== tracks[hall]) {
+      audio.src = songs.get(hall) ?? address(hall)
+      audio.dataset.track = tracks[hall]
+    }
     try {
       await Promise.all([context.resume(), audio.play()])
       if (id !== request) return
@@ -75,6 +111,7 @@ export function setupMusic(button, audio, canvas) {
       if (error.name === 'NotAllowedError') return listen(true)
       toggle(false)
       audio.removeAttribute('src')
+      delete audio.dataset.track
       showError('Music unavailable. Please try again.')
     }
   }
@@ -90,10 +127,13 @@ export function setupMusic(button, audio, canvas) {
   }
 
   button.onclick = () => toggle(!enabled)
-  return (current) => {
-    if (!current || hall === current) return
-    hall = current
-    button.disabled = false
-    if (enabled) play()
+  return {
+    load,
+    sync(current) {
+      if (!current || hall === current) return
+      hall = current
+      button.disabled = false
+      if (enabled) play()
+    },
   }
 }

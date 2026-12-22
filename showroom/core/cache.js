@@ -3,10 +3,10 @@
 import { WebGLRenderer } from 'three'
 import { hallLibrary } from '../halls/library.js'
 
-export function createShowroomCache(canvas, hallAssets, capacity = 5) {
+export function createShowroomCache(canvas, hallAssets, capacity = 5, hallBytes) {
   const renderer = new WebGLRenderer({ canvas, antialias: false })
   const lifetime = new AbortController()
-  const library = hallLibrary(hallAssets, lifetime.signal)
+  const library = hallLibrary(hallAssets, lifetime.signal, hallBytes)
   const idle = new Map()
   function evict(vehicle) {
     idle.get(vehicle)?.car.dispose?.()

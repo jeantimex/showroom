@@ -20,6 +20,7 @@ import {
   Rotate3d,
   Maximize,
   Music,
+  Sun,
   CarFront,
   Warehouse,
   ChevronDown,
@@ -42,6 +43,7 @@ createIcons({
     Rotate3d,
     Maximize,
     Music,
+    Sun,
     CarFront,
     Warehouse,
     ChevronDown,
@@ -58,8 +60,9 @@ const cache = createShowroomCache(
   canvas,
   import.meta.env.BASE_URL + 'halls/',
   compactMemory ? 2 : 5,
+  import.meta.env.HALL_BYTES,
 )
-const syncMusic = setupMusic($('#music'), $('#soundtrack'), $('#spectrum'))
+const music = setupMusic($('#music'), $('#soundtrack'), $('#spectrum'))
 const fastReflections = $('#fastReflections')
 fastReflections.checked = new URLSearchParams(location.search).get('reflection') === 'fast'
 const hallPicker = $('#hall')
@@ -74,13 +77,32 @@ function selectedHall() {
   const id = new URL(location.href).searchParams.get('hall')
   return availableHalls.includes(id) ? id : defaultHall
 }
+// The overlay on screen, and the soundtrack request it waits for.
+let loading, song
+const hallName = (id) => Array.from(hallPicker.options).find((o) => o.value === id)?.text ?? id
+function loadSong(id) {
+  const current = loading
+  // Music is optional. A failed download falls back to streaming.
+  song = music
+    .load(id, (bytes) => current.report('music', hallName(id), bytes))
+    .catch((error) => {
+      if (error.name === 'AbortError') return
+      console.warn('Soundtrack unavailable', error)
+      current.skip('music')
+    })
+  return song
+}
 async function changeHall() {
   // While the first room is pending, ready still owns the vehicle overlay.
-  const transition = app.hall && beginLoading('hall', hallPicker.selectedOptions[0].text)
+  const id = hallPicker.value
+  const transition = app.hall && (loading = beginLoading('hall', hallName(id)))
+  const soundtrack = loadSong(id)
   try {
-    await app.setHall(hallPicker.value)
+    await app.setHall(id)
+    // After a failed switch the old room and its music stay.
+    if (app.hall === id) await soundtrack
   } finally {
-    transition?.finish(() => syncMusic(app.hall))
+    transition?.finish(() => music.sync(app.hall))
   }
 }
 hallPicker.onchange = () => {
@@ -95,11 +117,16 @@ setupToolbar(picker, catalog)
 function mount(id) {
   const { vehicle, label } = catalog[id]
   const initialCamera = app?.cameraState
-  const loading = beginLoading(app ? 'vehicle' : 'intro', label)
+  const overlay = (loading = beginLoading(app ? 'vehicle' : 'intro', label))
   app?.dispose()
   picker.value = id
   hallPicker.value = selectedHall()
   showVehicle(catalog[id])
+  const reportCar = (fraction) => {
+    const total = vehicle.modelBytes ?? 0
+    overlay.report('car', label, { loaded: fraction * total, total })
+  }
+  if (!cache.has(vehicle)) reportCar(0)
   app = createShowroom(canvas, {
     cache,
     initialCamera,
@@ -108,6 +135,7 @@ function mount(id) {
     initialHall: hallPicker.value,
     fastReflections: fastReflections.checked,
     cinematic: $('#cinematic').checked,
+    sunny: $('#sun').getAttribute('aria-pressed') === 'true',
     probeSize: compactMemory ? 512 : 1024,
     onHallError(error, current) {
       // The renderer kept the previous room. Repair this history entry so Back
@@ -119,31 +147,36 @@ function mount(id) {
       history.replaceState(null, '', url)
       showError('Hall unavailable. Please try again.')
     },
-    onProgress: loading.progress,
+    onProgress: reportCar,
+    // Follow the overlay on screen. A later room change brings its own.
+    onHallProgress: ({ hall, ...bytes }) => loading.report('hall', hallName(hall), bytes),
     onChange(state) {
       updateControls(app, state)
     },
   })
   showFinishes(app)
+  loadSong(hallPicker.value)
   // Each mount reuses the same loading label. A slow response from the previous
   // vehicle must never hide the new label or replace it with an error.
   const mounted = app
   app.ready
-    .then((ok) => {
+    .then(async (ok) => {
       if (!ok || app !== mounted) return
-      loading.finish(() => syncMusic(mounted.hall))
+      await song
+      if (app !== mounted) return
+      overlay.finish(() => music.sync(mounted.hall))
       $('#doors').hidden = !app.hasDoors
     })
     .catch((error) => {
       if (app !== mounted) return
       console.error(error)
-      loading.fail()
+      overlay.fail()
     })
   enableCapture(app)
 }
 function selected() {
   const key = new URL(location.href).searchParams.get('car')
-  return key in catalog ? key : catalog.bugatti ? 'bugatti' : 'aventador'
+  return key in catalog ? key : 'aventador'
 }
 picker.onchange = () => {
   const url = new URL(location.href)
@@ -180,6 +213,7 @@ setupShortcuts({
 window.addEventListener('hashchange', () => app.view(initialView()))
 const toggle = (e) => e.currentTarget.getAttribute('aria-pressed') !== 'true'
 $('#emit').onclick = (e) => app.setEffects({ emit: toggle(e) })
+$('#sun').onclick = (e) => app.setEffects({ sunny: toggle(e) })
 $('#effects').onchange = () => {
   fastReflections.disabled = !$('#mirror').checked
   app.setEffects(Object.fromEntries(controls.map((el) => [el.id, el.checked])))

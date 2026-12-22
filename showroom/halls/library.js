@@ -6,12 +6,11 @@ import * as T from 'three'
 
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 
+import { download } from '../core/download.js'
 import { runWorker } from '../core/worker-task.js'
 
-async function loadHDR(url, signal) {
-  const response = await fetch(url, { signal })
-  if (!response.ok) throw Error('Missing environment ' + url)
-  const bytes = await response.arrayBuffer()
+async function loadHDR(blob, signal) {
+  const bytes = await blob.arrayBuffer()
   const image =
     (await runWorker(
       () => new Worker(new URL('./hdr.worker.js', import.meta.url), { type: 'module' }),
@@ -41,15 +40,39 @@ const names = {
 }
 
 // Keep only one request per file, including during a rapid sequence of changes.
-export function hallLibrary(base, signal) {
+// Optional file sizes let a room report its total before the first response arrives.
+export function hallLibrary(base, signal, sizes = {}) {
   const cache = new Map(),
+    transfers = new Map(),
+    watchers = new Set(),
     loader = new T.TextureLoader()
   let disposed = false
-  function load(file) {
+  function fetchFile(file) {
+    const transfer = { loaded: 0, total: sizes[file] ?? 0 }
+    transfers.set(file, transfer)
+    return download(base + file, {
+      signal,
+      bytes: sizes[file],
+      onProgress(loaded, total) {
+        Object.assign(transfer, { loaded, total })
+        for (const report of watchers) report()
+      },
+    })
+  }
+  async function loadTexture(blob) {
+    const url = URL.createObjectURL(blob)
+    try {
+      return await loader.loadAsync(url)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+  function request(file) {
     if (!cache.has(file)) {
       if (file.endsWith('.glb')) {
-        const task = new GLTFLoader()
-          .loadAsync(base + file)
+        const task = fetchFile(file)
+          .then((blob) => blob.arrayBuffer())
+          .then((bytes) => new GLTFLoader().parseAsync(bytes, base))
           .then(({ scene }) => {
             const assets = []
             scene.traverse((mesh) => {
@@ -80,7 +103,8 @@ export function hallLibrary(base, signal) {
         return task
       }
       const hdr = file.endsWith('.hdr')
-      const task = (hdr ? loadHDR(base + file, signal) : loader.loadAsync(base + file))
+      const task = fetchFile(file)
+        .then((blob) => (hdr ? loadHDR(blob, signal) : loadTexture(blob)))
         .then((texture) => {
           if (disposed) {
             texture.dispose()
@@ -103,15 +127,31 @@ export function hallLibrary(base, signal) {
     }
     return cache.get(file)
   }
-  async function maps(key) {
-    const [map, normalMap, arm] = await Promise.all(
-      ['Diffuse', 'nor_gl', 'arm'].map((type) => load(names[key] + '_' + type + '.jpg')),
-    )
-    return { map, normalMap, roughnessMap: arm, aoMap: arm, metalnessMap: arm }
-  }
   return {
-    async get(id) {
-      const [floor, metal, stone, wood, sky, light, garage] = await Promise.all([
+    async get(id, onProgress) {
+      // Every file is requested before the first await, so the list is complete
+      // when the first report goes out.
+      const files = new Set()
+      const load = (file) => {
+        files.add(file)
+        return request(file)
+      }
+      const maps = async (key) => {
+        const [map, normalMap, arm] = await Promise.all(
+          ['Diffuse', 'nor_gl', 'arm'].map((type) => load(names[key] + '_' + type + '.jpg')),
+        )
+        return { map, normalMap, roughnessMap: arm, aoMap: arm, metalnessMap: arm }
+      }
+      const report = () => {
+        let loaded = 0,
+          total = 0
+        for (const file of files) {
+          loaded += transfers.get(file).loaded
+          total += transfers.get(file).total
+        }
+        onProgress({ loaded, total })
+      }
+      const task = Promise.all([
         maps('floor'),
         id !== 'rotunda' && maps('metal'),
         id !== 'vector' && maps(id === 'rotunda' ? 'marble' : 'stone'),
@@ -121,7 +161,16 @@ export function hallLibrary(base, signal) {
         id === 'garage' &&
           Promise.all(['garage.glb', 'garage-wall.jpg', 'garage-floor.jpg'].map(load)),
       ])
-      return { floor, metal, stone, wood, sky, light, garage }
+      if (onProgress) {
+        watchers.add(report)
+        report()
+      }
+      try {
+        const [floor, metal, stone, wood, sky, light, garage] = await task
+        return { floor, metal, stone, wood, sky, light, garage }
+      } finally {
+        watchers.delete(report)
+      }
     },
     dispose() {
       disposed = true

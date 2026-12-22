@@ -8,6 +8,7 @@ import { architecture } from '../halls/halls.js'
 import { lightingMaps } from './softboxes.js'
 import { floorReflector } from './reflector.js'
 import { captureRoom } from './probe.js'
+import { probeBlend } from './probe-blend.js'
 import { panoramaIrradiance } from './ambience.js'
 export function createLighting(
   renderer,
@@ -29,9 +30,23 @@ export function createLighting(
     })),
   }
   original.uniforms.lampsOn = { value: false }
+  original.uniforms.sunlight = { value: 0 }
   let contact, cast
-  let hall, space, map, bakedNight
+  let hall, space, map, baked, fade
+  const blend = probeBlend(renderer)
+  function setSun(level) {
+    original.uniforms.sunlight.value = level
+    root.userData.roomProjection.sunlight.value = level
+    if (hall?.sunlight) hall.sunlight.value = level
+  }
+  // An interrupted fade leaves a mixed probe, so the next update captures anew.
+  function dropFade() {
+    if (!fade) return
+    fade.next.dispose()
+    fade = baked = undefined
+  }
   function clearRoom() {
+    dropFade()
     if (hall) {
       scene.remove(hall.room)
       hall.dispose()
@@ -41,30 +56,39 @@ export function createLighting(
       hall = map = null
     }
   }
-  function bakeRoom(night) {
+  function bakeRoom(night, sunny) {
     // The probe captures the room from the car's position. Orbiting the camera
     // or changing paint leaves it valid. clearRoom() discards it on hall changes.
-    if (map && bakedNight === night) return
-    const next = captureRoom({
+    const state = night ? 'night' : sunny ? 'sunny' : 'day'
+    if (map && baked === state) return
+    const next = capture(night, sunny)
+    map?.dispose()
+    map = next
+    baked = state
+  }
+  function capture(night, sunny) {
+    return captureRoom({
       renderer,
       scene,
       hall,
       space,
       night,
+      sunny,
       evening,
       footprint: original.uniforms.carSize.value,
       size: probeSize,
     })
-    map?.dispose()
-    map = next
-    bakedNight = night
   }
   const shadow = selfShadow(renderer, root)
   const projection = roomProjection(root)
-  function update(night, boxes, mirror, emit) {
+  function update(night, boxes, mirror, emit, sunlight) {
+    // Only a room with a roof open to the sun can be sunny.
+    const sunny = Boolean(sunlight && boxes && !night && hall?.shadows)
+    dropFade()
     original.uniforms.lampsOn.value = emit
     shadow.update(space, hall?.shadows?.sun, night, boxes)
     projection(boxes ? space : null, !night && hall?.shadows?.sun)
+    setSun(Number(sunny))
     // The panorama is a slightly green daytime exposure. Balance it so white
     // paint stays neutral, then dim and cool it for the night rig.
     root.userData.roomProjection.ambienceGain.value.set(
@@ -77,12 +101,38 @@ export function createLighting(
     if (hall) {
       hall.night.value = Number(night)
       if (boxes) {
-        bakeRoom(night)
+        bakeRoom(night, sunny)
         scene.environment = map.texture
         scene.environmentIntensity =
           { alpine: 0.85, rotunda: 0.73, vector: 1.5, garage: 0.88 }[space] * (night ? 1.78 : 1)
       }
     }
+  }
+  // Fade the sun in the current daylight room. Each step mixes the finished
+  // probe into the one on the car, starting from whatever is on screen.
+  update.fadeSun = (sunny) => {
+    if (!map || !hall?.shadows || hall.night.value) return false
+    dropFade()
+    const from = original.uniforms.sunlight.value
+    setSun(Number(sunny))
+    fade = { from, to: Number(sunny), next: capture(false, sunny), mixed: 0 }
+    setSun(from)
+    return true
+  }
+  update.stepSun = (progress) => {
+    if (!fade) return
+    const { from, to, next, mixed } = fade
+    setSun(from + (to - from) * progress)
+    if (progress < 1) {
+      blend.draw(map, next, (progress - mixed) / (1 - mixed))
+      fade.mixed = progress
+      return
+    }
+    map.dispose()
+    map = next
+    baked = to ? 'sunny' : 'day'
+    fade = undefined
+    scene.environment = map.texture
   }
   // Suppress only the floor reflection while drawing the side mirrors. Hiding
   // the whole floor would also remove its contact shadows from their view.
@@ -131,6 +181,7 @@ export function createLighting(
   }
   update.dispose = () => {
     clearRoom()
+    blend.dispose()
     shadow.dispose()
     contact?.dispose()
     cast?.dispose()

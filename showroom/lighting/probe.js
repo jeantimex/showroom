@@ -2,7 +2,17 @@
 // the filtered environment.
 import * as T from 'three'
 import { floorAlbedo, garageFloorGain } from './hall-floor.js'
-export function captureRoom({ renderer, scene, hall, space, night, evening, footprint, size }) {
+export function captureRoom({
+  renderer,
+  scene,
+  hall,
+  space,
+  night,
+  sunny,
+  evening,
+  footprint,
+  size,
+}) {
   const env = new T.Scene(),
     group = hall.room
   env.background = new T.Color(night ? 0.015 : 0.15, night ? 0.02 : 0.16, night ? 0.045 : 0.17)
@@ -24,7 +34,9 @@ export function captureRoom({ renderer, scene, hall, space, night, evening, foot
       uniforms: {
         garageFloor: { value: hall.floor },
         footprint: { value: footprint },
-        floorBounce: { value: floorAlbedo[space].clone().multiplyScalar(night ? 0.085 : 0.24) },
+        floorBounce: {
+          value: floorAlbedo[space].clone().multiplyScalar(night ? 0.085 : sunny ? 0.42 : 0.24),
+        },
       },
       vertexShader: `
         varying vec2 floorPoint;

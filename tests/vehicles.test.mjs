@@ -68,7 +68,7 @@ try {
     ...(catalog.bugatti ? ['bugatti'] : []),
   ]
   for (const id of calibrated) assert.ok(catalog[id], 'Missing baseline vehicle ' + id)
-  assert.equal(await p.inputValue('#model'), catalog.bugatti ? 'bugatti' : 'aventador')
+  assert.equal(await p.inputValue('#model'), 'aventador')
   assert.deepEqual(
     await p.locator('#model option').evaluateAll((opts) => opts.map((o) => o.value)),
     cars,

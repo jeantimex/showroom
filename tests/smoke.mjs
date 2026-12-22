@@ -1,7 +1,7 @@
 // Fail on external network requests and browser errors while exercising the main navigation and
 // responsive layout.
 import { catalog } from './catalog.mjs'
-import { chiron, hasGarage } from './demo-assets.mjs'
+import { hasGarage } from './demo-assets.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { base, snapshot } from './browser.mjs'
@@ -29,15 +29,16 @@ try {
   })
   const count = Object.keys(catalog).length
   const model = p.waitForResponse(
-    (r) =>
-      r.url() ===
-        new URL(chiron ? 'models/bugatti.glb' : 'models/aventador-lp700.glb', base).href && r.ok(),
+    (r) => r.url() === new URL('models/aventador-lp700.glb', base).href && r.ok(),
   )
   await Promise.all([p.goto(base), model])
   await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
   // Even when the browser blocks sound, request playback before any interaction.
-  assert.ok((await p.getAttribute('#soundtrack', 'src'))?.endsWith('/music/alpine-hall.mp3'))
-  assert.equal(await p.inputValue('#model'), chiron ? 'bugatti' : 'aventador')
+  assert.equal(await p.getAttribute('#soundtrack', 'data-track'), 'alpine-hall.mp3')
+  assert.equal(await p.inputValue('#model'), 'aventador')
+  assert.equal(await p.locator('#model option').first().getAttribute('value'), 'aventador')
+  // The landing scene is Alpine Hall on a sunny day.
+  assert.equal(await p.getAttribute('#sun', 'aria-pressed'), 'true')
   assert.equal(await p.inputValue('#hall'), 'alpine')
   assert.ok(await p.locator('body.alpine').count())
   const canonical = 'https://jeantimex.github.io/showroom/'
@@ -62,7 +63,7 @@ try {
     p.waitForFunction((track) => {
       const audio = document.querySelector('#soundtrack')
       return (
-        audio.currentSrc.endsWith('/music/' + track + '.mp3') &&
+        audio.dataset.track === track + '.mp3' &&
         !audio.paused &&
         audio.currentTime > 0 &&
         !document.querySelector('#spectrum').hidden
@@ -81,21 +82,29 @@ try {
     assert.equal(await p.inputValue('#hall'), hall)
     await playing(file)
     await p.waitForSelector('#loading', { state: 'detached' })
+    // Only Alpine has a roof open to the sun.
+    assert.equal(await p.locator('#sun').isVisible(), hall === 'alpine')
   }
   await music.click()
   await p.waitForSelector('#spectrum.releasing:visible')
   await music.click()
   await playing('alpine-hall')
+  await p.locator('#sun').click()
+  assert.equal(await p.getAttribute('#sun', 'aria-pressed'), 'false')
   // Keep the Model Y paint and door checks independent of the landing defaults.
   // A vehicle selection supersedes an in-flight room transition.
   await p.selectOption('#hall', 'rotunda')
   assert.equal(await p.getAttribute('#loading', 'data-mode'), 'hall')
   await p.selectOption('#hall', 'alpine')
   await p.evaluate(() => document.activeElement.blur())
-  await p.keyboard.type('v1')
+  await p.keyboard.type('v2')
   assert.equal(await p.inputValue('#model'), 'model-y')
   assert.equal(await p.getAttribute('#loading', 'data-mode'), 'vehicle')
   await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
+  // The weather survives a car change.
+  assert.equal(await p.getAttribute('#sun', 'aria-pressed'), 'false')
+  await p.locator('#sun').click()
+  assert.equal(await p.getAttribute('#sun', 'aria-pressed'), 'true')
   await p.waitForTimeout(1600)
   await snapshot(p, 'screenshots/test.png')
   await p.getByText('Roof').click()

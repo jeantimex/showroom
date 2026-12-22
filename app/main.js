@@ -96,6 +96,7 @@ async function changeHall() {
   // While the first room is pending, ready still owns the vehicle overlay.
   const id = hallPicker.value
   const transition = app.hall && (loading = beginLoading('hall', hallName(id)))
+  if (app.hall !== id) music.leave()
   const soundtrack = loadSong(id)
   try {
     await app.setHall(id)
@@ -117,7 +118,9 @@ setupToolbar(picker, catalog)
 function mount(id) {
   const { vehicle, label } = catalog[id]
   const initialCamera = app?.cameraState
-  const overlay = (loading = beginLoading(app ? 'vehicle' : 'intro', label))
+  const first = !app
+  const overlay = (loading = beginLoading(first ? 'intro' : 'vehicle', label))
+  if (app?.hall && app.hall !== selectedHall()) music.leave()
   app?.dispose()
   picker.value = id
   hallPicker.value = selectedHall()
@@ -163,6 +166,12 @@ function mount(id) {
     .then(async (ok) => {
       if (!ok || app !== mounted) return
       await song
+      if (app !== mounted) return
+      // Only the first visit can be silent. Later changes follow a click.
+      if (first && (await music.blocked())) {
+        if (app !== mounted) return
+        await overlay.enter(() => music.sync(mounted.hall))
+      }
       if (app !== mounted) return
       overlay.finish(() => music.sync(mounted.hall))
       $('#doors').hidden = !app.hasDoors

@@ -8,14 +8,18 @@ const rows = Object.fromEntries(
 )
 const megabytes = (bytes) => (bytes / 1e6).toFixed(1)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-let active, exit
+const enter = overlay.querySelector('.load-enter')
+let active, exit, gate
 
 export function beginLoading(mode, name) {
   const ticket = Symbol()
   active = ticket
   exit?.cancel()
+  gate?.abort()
+  enter.hidden = true
   overlay.dataset.mode = mode
   overlay.removeAttribute('data-measured')
+  overlay.removeAttribute('data-ready')
   status.textContent = 'Loading ' + name
   value.textContent = ''
   for (const row of Object.values(rows)) row.hidden = true
@@ -54,6 +58,30 @@ export function beginLoading(mode, name) {
       if (active !== ticket) return
       delete items[item]
       rows[item].hidden = true
+    },
+    // Wait on the finished screen for a click or key, which also unlocks sound.
+    // The callback runs inside that event, where browsers allow playback.
+    enter(onEnter) {
+      if (active !== ticket) return
+      gate = new AbortController()
+      const { signal } = gate
+      status.textContent = name + ' is ready'
+      overlay.dataset.ready = ''
+      enter.hidden = false
+      enter.focus({ preventScroll: true })
+      return new Promise((resolve) => {
+        const open = (event) => {
+          if (event.type === 'keydown' && /^(Tab|Shift|Control|Alt|Meta|Escape)$/.test(event.key))
+            return
+          event.preventDefault()
+          event.stopPropagation()
+          gate.abort()
+          onEnter()
+          resolve()
+        }
+        overlay.addEventListener('click', open, { signal })
+        window.addEventListener('keydown', open, { signal, capture: true })
+      })
     },
     finish(onReveal) {
       // The viewer schedules the first draw before resolving ready.

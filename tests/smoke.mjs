@@ -7,7 +7,11 @@ import { chromium } from 'playwright'
 import { base, snapshot } from './browser.mjs'
 const browser = await chromium.launch({
   channel: 'chrome',
-  args: ['--enable-unsafe-swiftshader', '--mute-audio'],
+  args: [
+    '--enable-unsafe-swiftshader',
+    '--mute-audio',
+    '--autoplay-policy=document-user-activation-required',
+  ],
 })
 try {
   const p = await browser.newPage({ viewport: { width: 1200, height: 760 } })
@@ -31,7 +35,21 @@ try {
   const model = p.waitForResponse(
     (r) => r.url() === new URL('models/aventador-lp700.glb', base).href && r.ok(),
   )
-  await Promise.all([p.goto(base), model])
+  // Playwright queries count as user activation and would unlock sound. Let the
+  // page announce the entrance button instead of polling for it.
+  await p.addInitScript(() =>
+    new MutationObserver(() => {
+      if (document.querySelector('.load-enter:not([hidden])')) console.log('Entrance shown')
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] }),
+  )
+  const entrance = p.waitForEvent('console', {
+    predicate: (m) => m.text() === 'Entrance shown',
+    timeout: 18000,
+  })
+  await Promise.all([p.goto(base), model, entrance])
+  // The scene is ready, but a new visitor's browser blocks sound until a click.
+  assert.ok(await p.locator('#soundtrack').evaluate((audio) => audio.paused))
+  await p.getByRole('button', { name: 'Enter showroom' }).click()
   await p.waitForSelector('#loading', { state: 'detached', timeout: 18000 })
   // Even when the browser blocks sound, request playback before any interaction.
   assert.equal(await p.getAttribute('#soundtrack', 'data-track'), 'alpine-hall.mp3')

@@ -15,7 +15,7 @@ export function setupMusic(button, audio, canvas) {
   const Audio = window.AudioContext ?? window.webkitAudioContext
   if (!Audio) {
     button.hidden = true
-    return { sync() {}, async load() {} }
+    return { sync() {}, leave() {}, async load() {}, async blocked() {} }
   }
   const context = new Audio()
   const gain = context.createGain()
@@ -76,7 +76,10 @@ export function setupMusic(button, audio, canvas) {
     }
   }
 
+  const rise = 2,
+    fall = 0.8
   function fade(volume) {
+    const seconds = volume ? rise : fall
     // Restart at the instantaneous gain when the user reverses a fade.
     const now = context.currentTime
     const level = gain.gain.value
@@ -86,14 +89,31 @@ export function setupMusic(button, audio, canvas) {
     for (let i = 1; i <= 20; i++) {
       const t = i / 20
       const eased = t * t * (3 - 2 * t)
-      gain.gain.linearRampToValueAtTime(level + (volume - level) * eased, now + 0.7 * t)
+      gain.gain.linearRampToValueAtTime(level + (volume - level) * eased, now + seconds * t)
     }
     canvas.classList.toggle('releasing', volume === 0)
+  }
+
+  // Leaving a room lets its track fall silent before the next one starts.
+  let leaving = false,
+    silentAt = 0
+  function leave() {
+    if (!hall || !enabled || leaving) return
+    leaving = true
+    request++
+    listen(false)
+    fade(0)
+    silentAt = performance.now() + fall * 1000
   }
 
   async function play() {
     const id = ++request
     clearTimeout(pauseTimer)
+    if (leaving && audio.dataset.track !== tracks[hall] && !audio.paused) {
+      await new Promise((resolve) => setTimeout(resolve, silentAt - performance.now()))
+      if (id !== request) return
+    }
+    leaving = false
     // resume() can stay pending under autoplay restrictions. Keep a gesture
     // handler until both the audio graph and the track have started.
     listen(context.state !== 'running')
@@ -123,14 +143,24 @@ export function setupMusic(button, audio, canvas) {
     request++
     listen(false)
     fade(0)
-    pauseTimer = setTimeout(() => audio.pause(), 750)
+    pauseTimer = setTimeout(() => audio.pause(), fall * 1000 + 50)
   }
 
   button.onclick = () => toggle(!enabled)
   return {
     load,
+    leave,
+    // Browsers keep a page silent until its first click or key press, unless
+    // the visitor already plays media here often.
+    async blocked() {
+      if (!enabled) return false
+      const wait = new Promise((resolve) => setTimeout(resolve, 200))
+      await Promise.race([context.resume().catch(() => {}), wait])
+      return context.state !== 'running'
+    },
     sync(current) {
-      if (!current || hall === current) return
+      // A failed room change returns to the track that was fading out.
+      if (!current || (hall === current && !leaving)) return
       hall = current
       button.disabled = false
       if (enabled) play()

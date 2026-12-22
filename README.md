@@ -4,7 +4,7 @@
 
 **[MIT engine](LICENSE)** · [Demo asset licenses](ASSETS.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-![Arancio Argos orange Aventador LP 700-4 in Alpine Hall](docs/alpine/aventador-alpine.jpg)
+![Arancio Argos orange Aventador LP 700-4 with both scissor doors raised in Alpine Hall](docs/alpine/aventador-alpine-hero.jpg)
 
 Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag to orbit, pinch or scroll to zoom, and use the vertical swatches to compare finishes. The car stays in place while you change the room or toggle the vehicle lights.
 

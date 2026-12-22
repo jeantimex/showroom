@@ -21,10 +21,11 @@ const shots = [
     camera: { position: [-5.3, 1.48, 5.8], target: [0, 0.86, 0.34], fov: 23 },
   },
   {
-    name: 'aventador-alpine',
+    name: 'aventador-alpine-hero',
     car: 'aventador',
     hall: 'alpine',
-    camera: { position: [4.65, 0.89, 5.3], target: [0, 0.58, 0.46], fov: 25 },
+    doors: true,
+    camera: { position: [4.65, 0.89, 5.3], target: [0, 0.84, 0.46], fov: 25 },
   },
   {
     name: 'aventador-rosso-mars',

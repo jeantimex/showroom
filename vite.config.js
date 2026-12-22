@@ -27,7 +27,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
   if ((publish || (local && mode === 'private-demo')) && !chiron)
     throw Error('Missing Chiron GLB or AO. See README.md for local setup.')
   const optional = [...(chiron ? chironFiles : []), ...(garage ? garageFiles : [])]
-  const previewImage = 'aventador-alpine.jpg'
+  const previewImage = 'aventador-alpine-hero.jpg'
   return {
     define: {
       'import.meta.env.FEATURED_MAKE': JSON.stringify('Lamborghini'),

@@ -1,0 +1,8 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+for /f "usebackq delims=" %%V in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%V"
+if not defined VSROOT (echo Install Visual Studio C++ Build Tools and Windows SDK. & exit /b 1)
+call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 -no_logo || exit /b 1
+node prepare.mjs || exit /b 1
+cl /nologo /std:c++17 /W4 /O2 /EHsc /Fo:out\ /Fe:out\showroom.exe main.cpp d3d12.lib dxgi.lib d3dcompiler.lib user32.lib

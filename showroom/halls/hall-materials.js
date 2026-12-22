@@ -137,6 +137,25 @@ export function surface(type, maps, night, probe, id, sunlight, sun) {
         float ceiling=roof?0.:(1.-smoothstep(10.,10.8,max(abs(hit.x),abs(hit.y))))*smoothstep(.02,.18,r.y);
         outgoingLight=mix(outgoingLight,vec3(1.6,1.86,2.25)*f*grid*mix(1.,.4,night),ceiling*.68);
         outgoingLight=outgoingLight*.85+transmitted*(1.-f)*(.89+.11*border);
+        ${
+          id === 'alpine'
+            ? `
+        if(!roof && sunlight>0.){
+          // The glass is double-sided. Get the exterior normal from the bay.
+          vec2 outward=abs(point.x)>abs(point.z)?vec2(sign(point.x),0.):vec2(0.,sign(point.z));
+          vec3 toSun=normalize(vec3(sunSlope.x,1.,sunSlope.y));
+          float incidence=dot(outward,toSun.xz);
+          // Forward scatter on the sunward facade follows the viewing ray.
+          float scatter=pow(max(0.,dot(d,toSun)),6.)*max(0.,incidence);
+          // Opposite panes reflect sunlight entering through the roof grid.
+          float lit=max(0.,-incidence)*roofLight(point,sunSlope);
+          float glint=pow(max(0.,dot(r,toSun)),12.)*lit;
+          outgoingLight+=sunColor*sunlight*border*
+            (scatter*.64+glint*.85+ceiling*grid*f*1.8);
+        }
+      `
+            : ''
+        }
         #include <opaque_fragment>
       `,
       )

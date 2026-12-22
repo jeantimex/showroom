@@ -80,12 +80,15 @@ export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
         #endif
         // Keep flake orientations fixed to the body as the camera orbits.
         // Grain and peel are sampled in metres, but the BRDF uses view space.
-        vec3 cell=floor(paintPoint*2400.);
-        vec3 grain=mat3(viewMatrix)*paintNoise(cell);
-        #ifdef SMOOTH_PANEL
-          grain*=.44;
-        #endif
+        // Flakes are .4 mm wide. Farther away, step up through coarser cells so
+        // the grain stays about a pixel wide instead of averaging to nothing.
         float sampleSize=length(fwidth(paintPoint));
+        float octave=max(0.,log2(max(sampleSize,1.e-6)*2400.));
+        float cells=2400.*exp2(-floor(octave));
+        vec3 grain=mat3(viewMatrix)*mix(
+          paintNoise(floor(paintPoint*cells)),
+          paintNoise(floor(paintPoint*cells*.5)),fract(octave));
+        float grainFade=1.-.6*smoothstep(1.,4.5,octave);
         float fade=1.-smoothstep(.0003,.00165,sampleSize);
         // Dense flakes screen the diffuse base and redirect more light
         // into a broad metallic reflection underneath the clear varnish.
@@ -218,7 +221,7 @@ export function studioReflections(car) {
             // Both lobes sample the same room beneath an independent clear coat.
             float facing=saturate(dot(geometryViewDir,normal));
             #ifndef CARBON_WEAVE
-              vec3 flakeNormal=normalize(normal+grain*.16*fade);
+              vec3 flakeNormal=normalize(normal+grain*.07*grainFade);
               float width=mix(.23,.135,fade)-.055*loading*(1.-fade);
               vec3 flakes=getIBLRadiance(geometryViewDir,flakeNormal,width);
               float weight=metalnessFactor*mix(.055,.46,smoothstep(.18,.93,facing));
@@ -253,6 +256,21 @@ export function studioReflections(car) {
               }
               clearcoatRadiance=mix(clearcoatRadiance,haze,hazeWeight);
             #endif
+          #endif
+          #ifdef SHOWROOM_PAINT
+            // Each flake leans toward or away from the light above the camera.
+            // Vary the paint's own colour around its average, under a clean coat.
+            // Whites show the same variation more, so give them less.
+            float white=smoothstep(.45,.8,min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b)));
+            float lean=dot(grain,vec3(.45,.75,.48));
+            float tone=max(.3,1.+lean*.55*grainFade*mix(.75,1.,metalnessFactor)
+              *mix(.45,1.,facing)*(1.-.8*white));
+            radiance*=tone;
+            iblIrradiance*=tone;
+            // A photographer exposes and balances for a white car, so its shaded
+            // sides stay white rather than turning the blue grey of the sky.
+            float fill=dot(iblIrradiance,vec3(.2126,.7152,.0722));
+            iblIrradiance=mix(iblIrradiance,vec3(fill),.42*white)*(1.+.45*white);
           #endif
           // Diffuse fill is fixed in world space. Reduce the lower
           // hemisphere where the chassis blocks light from the floor.

@@ -134,7 +134,7 @@ export default {
       ['Argent', '#b8bec7', 0.84, 0.35],
       ['British Racing Green', '#075239', 0.68, 0.34],
       ['Rouge', '#ad1016', 0.74, 0.34],
-      ['Blanc', '#eceae5', 0.58, 0.32],
+      ['Blanc', '#f4f2ed', 0.12, 0.32],
     ],
     projector: 'headlight',
     headlamps: [

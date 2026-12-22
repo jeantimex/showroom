@@ -2,6 +2,7 @@ import { fitHeadlights } from './headlights.js'
 // The SDC model uses the Aurelion meshopt export, with doors closed and
 // axles levelled before baking. Rebuild the AO if the vertex order changes.
 import { finishes, varnish } from '../shared.js'
+import { fitBadge } from './badge.js'
 import { dequantizeNormals } from '../../../showroom/vehicle/dequantize.js'
 import { finishParts } from '../../../showroom/vehicle/finishes.js'
 
@@ -78,20 +79,21 @@ export default {
       // The export has one black for everything. Lacquer the lips, diffuser
       // and intake blades as exposed carbon, and leave the small trim satin.
       finishParts(root, (name, mesh) => (mesh.name === 'Object_141' ? 'twill' : roles.get(name)))
+      return fitBadge(root)
     },
   },
   adapt(preset) {
     // Separate the centre brake strip before the optics pass registers
     // emitters so it responds to the same lighting switches as the tail lamps.
     const prepare = preset.prepare
-    preset.prepare = (root, bake) => {
+    preset.prepare = async (root, bake, signal) => {
       const strip = root.getObjectByName('Object_68')
       if (strip?.material?.name === 'lamp_front_emitter') {
         strip.material = strip.material.clone()
         strip.material.name = 'high_brake'
         strip.material.color.set(0x820800)
       }
-      const car = prepare(root, bake)
+      const car = await prepare(root, bake, signal)
       fitSidewalls(root, [1.262, 0.335], [-1.457, 0.356])
       return car
     }

@@ -13,7 +13,7 @@ export const finishes = [
   ['Arancio', '#d9601a', 0.12, 0.36, { specular: '#ffb070', ior: 1.6, ...varnish }],
   ['Blu', '#1f5cab', 0.5, 0.35, varnish],
   ['Verde', '#5c9e24', 0.45, 0.36, varnish],
-  ['Bianco', '#deddd8', 0.08, 0.36, varnish],
+  ['Bianco', '#f0efea', 0.03, 0.36, varnish],
   ['Rosso', '#b3161a', 0.15, 0.36, { specular: '#ff8a78', ...varnish }],
   // Black shows little but its coat, where full sky correction looks brown.
   ['Nero', '#0b0c0e', 0.2, 0.36, { ...varnish, coat: 0.9, neutralSky: 0.3 }],

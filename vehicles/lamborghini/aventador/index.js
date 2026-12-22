@@ -1,7 +1,7 @@
 import { fitHeadlights } from './headlights.js'
 // The SDC model uses the Aurelion meshopt export, with doors closed and
 // axles levelled before baking. Rebuild the AO if the vertex order changes.
-import { finishes } from '../shared.js'
+import { finishes, varnish } from '../shared.js'
 import { dequantizeNormals } from '../../../showroom/vehicle/dequantize.js'
 import { finishParts } from '../../../showroom/vehicle/finishes.js'
 
@@ -14,9 +14,6 @@ const roles = new Map([
   ['brake_caliper', 'enamel'],
 ])
 const smooth = new Set(['paint_body', 'wheel_rim'])
-// A sharp coat reads as lacquer. Balance the blue skylight inside it, since
-// weakening the whole coat to avoid a pink hood makes the body look moulded.
-const varnish = { coat: 0.6, coatRoughness: 0.035, neutralSky: 0.85 }
 export default {
   id: 'aventador',
   order: 30,

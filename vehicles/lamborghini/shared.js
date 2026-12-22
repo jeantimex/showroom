@@ -2,13 +2,20 @@
 // dimensions and material names.
 import { finishParts } from '../../showroom/vehicle/finishes.js'
 
+// A sharp coat reads as lacquer. Balance the blue skylight inside it, since
+// weakening the whole coat to avoid a pink hood makes the body look moulded.
+export const varnish = { coat: 0.6, coatRoughness: 0.035, neutralSky: 0.85 }
+
+// Strong metalness swallows the pigment. Keep it for the blue and green, whose
+// flakes should show, and leave the warm colours, white and black mostly solid.
 export const finishes = [
-  ['Arancio', '#f87906', 0.72, 0.32],
-  ['Blu', '#2065b9', 0.79, 0.335],
-  ['Verde', '#69bf20', 0.88, 0.36],
-  ['Bianco', '#e6e6e8', 0.62, 0.32],
-  ['Rosso', '#a60d14', 0.9, 0.37],
-  ['Nero', '#15171c', 0.86, 0.34],
+  ['Arancio', '#d9601a', 0.12, 0.36, { specular: '#ffb070', ior: 1.6, ...varnish }],
+  ['Blu', '#1f5cab', 0.5, 0.35, varnish],
+  ['Verde', '#5c9e24', 0.45, 0.36, varnish],
+  ['Bianco', '#deddd8', 0.08, 0.36, varnish],
+  ['Rosso', '#b3161a', 0.15, 0.36, { specular: '#ff8a78', ...varnish }],
+  // Black shows little but its coat, where full sky correction looks brown.
+  ['Nero', '#0b0c0e', 0.2, 0.36, { ...varnish, coat: 0.9, neutralSky: 0.3 }],
 ]
 export function tune(root) {
   const seen = new Set()

@@ -23,6 +23,7 @@ export default {
     mirrorGlass: 'material_31',
     wheels: [0.851, 1.23, 1.47],
     flakeDensity: 0.72,
+    sideFill: 0.6,
     paint: ['Carbon_R', 'Material'],
     windows: ['material_32'],
     glass: ['Glass'],

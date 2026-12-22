@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node tests/smoke.mjs",
-    "visual": "node tests/vehicles.test.mjs --save-images && node tests/halls.test.mjs --save-images",
+    "visual": "node tests/vehicles.test.mjs --save-images && node tests/halls.test.mjs --save-images && node tests/doors.test.mjs --save-images",
     "test:halls": "node tests/halls.test.mjs",
     "test:calibration": "node tests/calibration.test.mjs",
     "test:reflection": "node tests/reflection.test.mjs",

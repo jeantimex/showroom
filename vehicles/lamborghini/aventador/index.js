@@ -2,6 +2,7 @@ import { fitHeadlights } from './headlights.js'
 // The SDC model uses the Aurelion meshopt export, with doors closed and
 // axles levelled before baking. Rebuild the AO if the vertex order changes.
 import { finishes, varnish } from '../shared.js'
+import { scissorDoors } from '../doors.js'
 import { fitBadge } from './badge.js'
 import { dequantizeNormals } from '../../../showroom/vehicle/dequantize.js'
 import { finishParts } from '../../../showroom/vehicle/finishes.js'
@@ -95,7 +96,7 @@ export default {
       }
       const car = await prepare(root, bake, signal)
       fitSidewalls(root, [1.262, 0.335], [-1.457, 0.356])
-      return car
+      return Object.assign(car, scissorDoors(root, ['door_a_hinge', 'door_b_hinge']))
     }
   },
 }

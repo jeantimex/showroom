@@ -59,6 +59,13 @@ try {
   assert.equal(await p.getAttribute('#sun', 'aria-pressed'), 'true')
   assert.equal(await p.inputValue('#hall'), 'alpine')
   assert.ok(await p.locator('body.alpine').count())
+  const doors = p.getByRole('button', { name: 'Scissor doors' })
+  assert(await p.locator('#viewer-tools #doors + #emit').isVisible())
+  await doors.click()
+  assert.equal(await doors.getAttribute('aria-pressed'), 'true')
+  assert.equal(await doors.getAttribute('title'), 'Close doors')
+  await doors.click()
+  assert.equal(await doors.getAttribute('aria-pressed'), 'false')
   const canonical = 'https://jeantimex.github.io/showroom/'
   assert.equal(await p.getAttribute('link[rel=canonical]', 'href'), canonical)
   assert.equal(

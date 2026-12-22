@@ -132,7 +132,6 @@ button svg,
 }
 .selectors,
 nav,
-#doors,
 .tools,
 #effects {
   background: var(--sheet);
@@ -329,17 +328,6 @@ nav button[aria-pressed='true'] {
   background: #f6f7f8;
   font-weight: 600;
 }
-#doors {
-  padding: 0 18px;
-  font-size: 13px;
-  height: 46px;
-}
-#doors:hover {
-  background: #353b42db;
-}
-#doors[aria-pressed='true'] {
-  background: var(--accent);
-}
 #credit {
   font-size: 11px;
   line-height: 1.65;
@@ -404,10 +392,22 @@ nav button[aria-pressed='true'] {
   padding: 12px 18px;
   border-radius: 12px;
 }
-@media (max-width: 860px) {
+@media (min-width: 821px) and (max-width: 1024px) and (min-height: 571px) {
+  .selectors {
+    position: static;
+    transform: none;
+  }
+  .selectors svg:first-child {
+    display: none;
+  }
+  .selectors select {
+    padding-left: 14px;
+  }
   .tools button {
     width: 34px;
   }
+}
+@media (max-width: 860px) {
   nav button {
     padding: 0 11px;
   }
@@ -531,8 +531,7 @@ nav button[aria-pressed='true'] {
     flex: 1;
     min-width: 0;
   }
-  .selectors svg:first-child,
-  #doors span {
+  .selectors svg:first-child {
     display: none;
   }
   .selectors svg:last-child {
@@ -641,10 +640,6 @@ nav button[aria-pressed='true'] {
     padding: 0;
     height: 42px;
     font-size: 12px;
-  }
-  #doors {
-    height: 40px;
-    padding: 0 10px;
   }
   #credit,
   #credit div:first-child {

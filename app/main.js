@@ -169,6 +169,7 @@ function mount(id) {
   app.ready
     .then(async (ok) => {
       if (!ok || app !== mounted) return
+      $('#doors').hidden = catalog[id].brand !== 'Lamborghini' || !app.hasDoors
       await song
       if (app !== mounted) return
       // Only the first visit can be silent. Later changes follow a click.
@@ -178,7 +179,6 @@ function mount(id) {
       }
       if (app !== mounted) return
       overlay.finish(() => music.sync(mounted.hall))
-      $('#doors').hidden = !app.hasDoors
     })
     .catch((error) => {
       if (app !== mounted) return

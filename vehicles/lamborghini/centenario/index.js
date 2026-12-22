@@ -1,4 +1,5 @@
 // Keep export-specific dimensions and material names beside the model credits.
+import { scissorDoors } from '../doors.js'
 import { finishes, tune } from '../shared.js'
 import { fitRoadsterTrim, levelRoadster } from './roadster.js'
 
@@ -15,6 +16,14 @@ export default {
     'https://sketchfab.com/3d-models/lamborghini-centenario-roadster-sdc-938d3e3642cf4ea895c62c2a4bf6fc08',
   license: 'CC BY 4.0',
   licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+  adapt(preset) {
+    const prepare = preset.prepare
+    preset.prepare = async (root, bake, signal) => {
+      const car = await prepare(root, bake, signal)
+      // These parent groups carry the door skin, glass and mirror together.
+      return Object.assign(car, scissorDoors(root, ['Empty001_16', 'Empty002_20']))
+    }
+  },
   spec: {
     bevel: true,
     url: 'roadster.glb',

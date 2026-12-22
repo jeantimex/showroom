@@ -65,7 +65,7 @@ export function updateControls(app, { view, spin, open, finish, emit, hall, sunn
   // Alpine is the only room with a roof open to the sun.
   $('#sun').hidden = hall !== 'alpine'
   pressed($('#sun'), sunny)
-  $('#doors span').textContent = open ? 'Close doors' : 'Open doors'
+  $('#doors').title = open ? 'Close doors' : 'Open doors'
   $('#finish').textContent = app.finishes[finish]?.[0] ?? ''
   $('#finish').style.setProperty('--paint', paintSample(app.finishes[finish]?.[1]))
   Array.from($('#colors').children).forEach((b, j) => pressed(b, finish === j))

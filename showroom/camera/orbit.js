@@ -111,11 +111,11 @@ export function cameraRig({
         pos.z *= framed / radius
       }
       if (hall === 'garage' && id === 'overview' && camera.aspect >= 1) {
-        target.y *= 0.68
+        target.y = open ? 1 : target.y * 0.68
         pos.set(5.83, target.y + 0.046, 8.8)
         target.z = 0.34
         fov = Math.max(
-          lowProfile ? 11.5 : 16,
+          open ? 17 : lowProfile ? 11.5 : 16,
           T.MathUtils.radToDeg(2 * Math.atan(0.211 / camera.aspect)),
         )
       }

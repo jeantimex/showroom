@@ -5,7 +5,7 @@ import * as T from 'three'
 
 // Fit z = ax + by + c to each exterior pane. Both panes may share
 // one mesh, while the Chiron uses the same finish on its interior mirror.
-function pane(points) {
+function pane(points, mesh) {
   const center = new T.Vector3()
   for (const p of points) center.add(p)
   center.divideScalar(points.length)
@@ -39,6 +39,10 @@ function pane(points) {
   camera.quaternion.setFromRotationMatrix(
     new T.Matrix4().makeBasis(right, up, normal.clone().negate()),
   )
+  // Retain the fitted plane in mesh space so a hinged door carries its reflection.
+  const basis = new T.Matrix4().makeRotationFromQuaternion(camera.quaternion).setPosition(center)
+  const local = mesh.matrixWorld.clone().invert().multiply(basis)
+  const previous = mesh.matrixWorld.clone()
   const target = new T.WebGLRenderTarget(384, 256, {
     type: T.HalfFloatType,
     generateMipmaps: true,
@@ -47,6 +51,15 @@ function pane(points) {
   const matrix = new T.Matrix4(),
     offset = new T.Vector3()
   function project(eye, frustum) {
+    if (!previous.equals(mesh.matrixWorld)) {
+      previous.copy(mesh.matrixWorld)
+      basis.multiplyMatrices(previous, local)
+      center.setFromMatrixPosition(basis)
+      right.setFromMatrixColumn(basis, 0)
+      up.setFromMatrixColumn(basis, 1)
+      normal.setFromMatrixColumn(basis, 2).negate()
+      camera.quaternion.setFromRotationMatrix(basis)
+    }
     const d = offset.subVectors(eye, center).dot(normal)
     if (d < 0.015 || !frustum.intersectsSphere(bounds)) return false
     // The reflected eye looks through the physical aperture. Put the near
@@ -69,6 +82,7 @@ export function sideMirrors(root, materialName) {
   if (!materialName) return
   root.updateMatrixWorld(true)
   const meshes = [],
+    owners = [],
     points = [[], []]
   root.traverse((mesh) => {
     if (!mesh.isMesh || mesh.material.name !== materialName) return
@@ -80,11 +94,13 @@ export function sideMirrors(root, materialName) {
     meshes.push(mesh)
     for (let i = 0; i < pos.count; i++) {
       const p = new T.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)
-      points[Number(p.x > 0)].push(p)
+      const side = Number(p.x > 0)
+      owners[side] = mesh
+      points[side].push(p)
     }
   })
   if (points.some((side) => side.length < 3)) return
-  const panes = points.map(pane)
+  const panes = points.map((side, i) => pane(side, owners[i]))
   if (panes.some((p) => !p)) {
     for (const side of panes) side?.target.dispose()
     return

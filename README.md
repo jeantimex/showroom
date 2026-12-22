@@ -55,6 +55,14 @@ Switching vehicles preserves the camera position, orbit target and zoom. Press a
 
 Press the digit within 1.5 seconds of the letter. For example, `V1`, `R3`, `C2` selects the first car, third room and second swatch. The arrows at the ends of the view bar step through all ten angles. On a touchscreen you can also swipe the bar.
 
+### Lamborghini scissor doors
+
+Select **Scissor doors** just left of the headlights to raise or lower both doors. On a phone, open **Viewer controls** first. Switch to **Profile** to see how the doors swing clear of the body as they rise.
+
+| [Aventador LP 700-4 · Alpine Hall](https://jeantimex.github.io/showroom/?car=aventador&hall=alpine) | [Centenario Roadster · Light Tunnel](https://jeantimex.github.io/showroom/?car=centenario&hall=vector)           |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| ![Orange Aventador with both scissor doors raised in Alpine Hall](docs/aventador-doors.jpg)         | ![White Centenario Roadster with both scissor doors raised under red and blue lights](docs/centenario-doors.jpg) |
+
 ### Tesla Model Y
 
 [Open the Model Y in Alpine Hall](https://jeantimex.github.io/showroom/?car=model-y&hall=alpine) and press the sun button to compare direct sun with softer daylight.

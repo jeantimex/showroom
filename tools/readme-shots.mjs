@@ -6,6 +6,21 @@ import { mkdir } from 'node:fs/promises'
 
 const shots = [
   {
+    name: 'aventador-doors',
+    car: 'aventador',
+    hall: 'alpine',
+    doors: true,
+    camera: { position: [4.3, 1.22, 5.8], target: [0, 0.94, 0.38], fov: 24 },
+  },
+  {
+    name: 'centenario-doors',
+    car: 'centenario',
+    hall: 'vector',
+    finish: 'Bianco',
+    doors: true,
+    camera: { position: [-5.3, 1.48, 5.8], target: [0, 0.86, 0.34], fov: 23 },
+  },
+  {
     name: 'aventador-alpine',
     car: 'aventador',
     hall: 'alpine',
@@ -117,13 +132,19 @@ try {
   page.on('response', (r) => {
     if (!r.ok() && r.status() >= 400) errors.push(r.url())
   })
-  for (const { name, car, hall, finish, camera, view = 'overview', ui } of shots) {
+  for (const { name, car, hall, finish, camera, view = 'overview', ui, doors } of shots) {
+    if (process.argv.includes('--doors') && !doors) continue
     const url = new URL(server.resolvedUrls.local[0])
     url.search = new URLSearchParams({ car, hall, capture: '1' })
     await page.goto(url.href)
     await page.waitForFunction((h) => window.__app?.hall === h && window.__app.settled, hall)
     if ((await page.inputValue('#model')) !== car) throw Error('Unexpected model for ' + name)
     if (finish) await page.getByTitle(finish, { exact: true }).evaluate((button) => button.click())
+    if (doors) {
+      await page.locator('#doors').evaluate((button) => button.click())
+      if ((await page.getAttribute('#doors', 'aria-pressed')) !== 'true')
+        throw Error('Doors did not open for ' + name)
+    }
     await page.evaluate(
       ({ camera, view, ui }) => {
         window.__app.applyShot({ state: { id: camera ? 'custom' : view }, camera })

@@ -182,11 +182,34 @@ try {
     assert.equal(await p.getAttribute('#license', 'href'), entry.licenseUrl)
     assert.equal(await p.locator('#colors button').count(), entry.vehicle.finishes.length)
     if (calibrated.includes(id)) {
-      assert.notEqual(
-        await p.getAttribute('#doors', 'hidden'),
-        null,
-        id + ' unexpectedly supports opening doors',
-      )
+      if (entry.brand === 'Lamborghini') {
+        assert.equal(await p.getAttribute('#doors', 'hidden'), null)
+        const hinges = () =>
+          p.evaluate(
+            (names) =>
+              names.map((name) => {
+                const node = window.__app.scene.getObjectByName(name)
+                return [...node.position.toArray(), ...node.quaternion.toArray()]
+              }),
+            id === 'aventador' ? ['door_a_hinge', 'door_b_hinge'] : ['Empty001_16', 'Empty002_20'],
+          )
+        const rest = await hinges()
+        const toggleDoors = async () => {
+          await p.locator('#doors').evaluate((button) => button.click())
+          await settle()
+        }
+        await toggleDoors()
+        const raised = await hinges()
+        for (const i of [0, 1]) assert.notDeepEqual(raised[i], rest[i])
+        await snapshot(p, 'screenshots/' + id + '-open.png')
+        await toggleDoors()
+        assert.deepEqual(await hinges(), rest)
+      } else
+        assert.notEqual(
+          await p.getAttribute('#doors', 'hidden'),
+          null,
+          id + ' unexpectedly supports opening doors',
+        )
       assert(
         await p.evaluate(() => {
           let panes = 0

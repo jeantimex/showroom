@@ -163,7 +163,9 @@ export function createShowroom(
   function setDoors(value) {
     if (!car?.doors) return
     open = Boolean(value)
-    if (camera.aspect < 1 && rig.active === 'roof') view('roof')
+    if (hall === 'garage' && rig.active === 'overview' && camera.aspect >= 1)
+      view('overview', reducedMotion.matches)
+    else if (camera.aspect < 1 && rig.active === 'roof') view('roof', reducedMotion.matches)
     else notify()
   }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -251,7 +253,9 @@ export function createShowroom(
     if (!dirty && !rig.moving && t === Number(open) && sample === sampleCount) return
     rig.update(now, dt)
     if (dt > 0 && t !== Number(open)) {
-      t = T.MathUtils.clamp(t + (open ? 1 : -1) * dt * 1.4, 0, 1)
+      t = reducedMotion.matches
+        ? Number(open)
+        : T.MathUtils.clamp(t + (open ? 1 : -1) * dt * 1.4, 0, 1)
       const opening = T.MathUtils.smoothstep(t, 0, 1)
       car.doors(opening)
       lighting.refreshShadow()

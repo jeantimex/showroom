@@ -31,7 +31,7 @@ Showroom is a real-time car viewer built with Three.js, WebGL 2 and Vite. Drag t
 
 ![Aventador in Profile view with the music spectrum below the paint name and the music switch beside the headlights](docs/showroom-controls.jpg)
 
-Alpine Hall opens on a sunny day. The sun button, shown only in that room, fades between direct sun and softer daylight.
+Alpine Hall opens on a sunny day. Orbit toward a corner and watch the roof grid and V-shaped supports appear in the side windows. The reflections grow stronger at a shallow angle, while the mountains stay clear when viewed straight through the glass. Use the sun button in Alpine Hall to fade between direct sun and softer daylight.
 
 The loading screen lists the car, room and soundtrack with the size of each download.
 
@@ -173,7 +173,7 @@ A polished hood reads as curved because a straight beam bends in its reflection.
 2. **Capture the room from the car.** [The room probe](showroom/lighting/probe.js) temporarily offsets the architecture so the capture point sits one metre above the floor. It includes a simplified ground surface with reduced bounce under the car. Three.js produces a prefiltered mipmapped radiance environment map (PMREM), which lets rough materials sample a blurrier version of the same surroundings. Each cube face is 1024 pixels wide, or 512 on low-memory devices. Set `probeSize` to change it in an embedded viewer.
 3. **Reuse the capture.** [The lighting controller](showroom/lighting/lighting.js) rebuilds the probe when the room or day/night state changes. Orbiting and changing paint reuse it. Rebuilding on every frame would add work without moving the capture point.
 
-In Alpine Hall the skylight supplies the key light. The side panes transmit less light into the probe so the doors and lower panels stay darker than the hood. This leaves the visible mountain panorama unchanged. Compare a light and dark paint from the same angle before changing a hall's intensity.
+In Alpine Hall the skylight supplies the key light. The side panes transmit less light into the probe so the doors and lower panels stay darker than the hood. The [glass shader](showroom/halls/hall-materials.js) blends the mountain panorama with reflections of the roof, supports and lights using a Fresnel approximation. In direct sun, the roof grid masks the moving highlight on the glass.
 
 The [reflection shader](showroom/lighting/projection.js) traces a ray from each surface to an approximate room boundary, then samples that hit from the probe's capture point. Oak Rotunda uses a cylinder. The other rooms use boxes sized to their main lights. This gives different parts of the windshield and hood different views of the ceiling without recapturing the room. Rough materials fade back to the filtered environment. Keep these bounds in sync when resizing a hall.
 

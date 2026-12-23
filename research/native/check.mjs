@@ -80,6 +80,43 @@ function checkHall(data, depth) {
     if (data[green] > 90 && data[green - 4] <= 90) transitions++
   }
   assert(transitions >= 2, 'Missing reflected roof grid')
+  // The lamp guide and cups should remain visible through the cover without
+  // clipping the whole cluster to white. Intake liners should stay dark.
+  function greenRange(left, top, w, h) {
+    let sum = 0,
+      peak = 0
+    for (let y = top; y < top + h; y++)
+      for (let x = left; x < left + w; x++) {
+        const value = data[(y * width + x) * 4 + 1]
+        sum += value
+        peak = Math.max(peak, value)
+      }
+    return { mean: sum / (w * h), peak }
+  }
+  const lamp = greenRange(436, 371, 27, 17)
+  assert(lamp.mean > 85 && lamp.mean < 195 && lamp.peak > 200, 'Lost headlamp detail')
+  assert(greenRange(983, 348, 14, 30).mean < 35, 'Bright side intake')
+
+  // In the fixed hero shot the floor under the door picks up orange paint.
+  // Compare its red-green difference with exposed floor at the same height.
+  function warmth(left) {
+    let sum = 0
+    for (let y = 555; y < 585; y++)
+      for (let x = left; x < left + 60; x++) {
+        const i = (y * width + x) * 4
+        sum += data[i] - data[i + 1]
+      }
+    return sum / (30 * 60)
+  }
+  assert(warmth(840) > warmth(1150) + 12, 'Missing planar paint reflection')
+  // Check both tyre contact lines against the adjacent floor.
+  for (const [x, y] of [
+    [660, 551],
+    [1060, 481],
+  ]) {
+    const green = (offset) => data[((y + offset) * width + x) * 4 + 1]
+    assert(green(0) + 30 < green(18), 'Missing contact shadow at x=' + x)
+  }
 }
 
 let first, previousHDR

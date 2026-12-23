@@ -1,6 +1,7 @@
 public/
 dist/
 screenshots/
+research/native/out/
 package-lock.json
 .venv/
 .ruff_cache/

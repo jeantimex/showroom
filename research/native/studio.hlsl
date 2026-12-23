@@ -17,6 +17,7 @@ struct Surface {
     centroid float3 normal : NORMAL;
     centroid float3 color : COLOR;
     centroid float4 finish : TEXCOORD;
+    nointerpolation float tag : TEXCOORD1;
 };
 
 Surface carVS(float3 p : POSITION, float3 n : NORMAL, float3 color : COLOR, float4 finish : TEXCOORD) {
@@ -26,11 +27,23 @@ Surface carVS(float3 p : POSITION, float3 n : NORMAL, float3 color : COLOR, floa
     o.normal = n;
     o.color = color;
     o.finish = finish;
+    o.tag = finish.w;
     return o;
 }
 
-float3 film(float3 x) {
-    return pow(saturate(x * (2.51*x+.03) / (x*(2.43*x+.59)+.14)), 1./2.2);
+// Daylight grade from showroom/render/pipeline.js. The swap chain is UNORM,
+// so encode display-linear values to sRGB here, after the HDR resolve.
+float3 film(float3 x, float2 uv) {
+    const float3 weights=float3(.2126,.7152,.0722);
+    x=lerp(dot(x,weights).xxx,x,1.02);
+    float l=max(.0001,dot(x,weights));
+    x*=pow(l/.18,.039+.021*smoothstep(.004,.18,l));
+    x*=1-.22*smoothstep(.3,.833,length((uv-.5)*float2(1.15,1)));
+    x=max(0,x);
+    float3 toe=.22*pow(x/.22,1.23);
+    float3 shoulder=1-.468*exp(-max(x-.532,0)/.468);
+    float3 c=lerp(lerp(toe,x,smoothstep(0,.22,x)),shoulder,step(.532,x));
+    return lerp(12.92*c,1.055*pow(max(0,c),1./2.4)-.055,step(.0031308,c));
 }
 
 Texture2D<float4> alps : register(t2);
@@ -38,8 +51,70 @@ Texture2D<float4> landscape : register(t3);
 Texture2D<float4> concrete : register(t4);
 Texture2D<float4> paving : register(t5);
 TextureCube<float4> enclosure : register(t6);
+Texture2D<float4> mirror : register(t7);
+Texture2D<float4> bodyMask : register(t8);
+Texture2D<float4> sourceLevel : register(t9);
+Texture2D<float> carDepth : register(t10);
+Texture2D<float4> pierMask : register(t11);
+SamplerComparisonState depthCompare : register(s3);
 SamplerState panorama : register(s0);
 SamplerState repeatUV : register(s1);
+SamplerState clampUV : register(s2);
+
+static const float2 sunSlope=float2(-1.23,.37);
+
+// Orthonormal frame in texture coordinates (+Y down, +Z away from light).
+float3 lightSpace(float3 v) {
+    float3 z=-normalize(float3(sunSlope.x,1,sunSlope.y));
+    float3 x=normalize(cross(z,float3(0,1,0)));
+    return float3(dot(v,x),dot(v,cross(z,x)),dot(v,z));
+}
+
+float3 shadowPoint(float3 p) {
+    return .5+lightSpace(p-float3(0,.8,0))/6.6;
+}
+
+float4 shadowVS(float3 p : POSITION) : SV_Position {
+    float3 q=shadowPoint(p);
+    return float4((q.xy-.5)*float2(2,-2),q.z,1);
+}
+
+float blockedLight(float3 p, float3 n) {
+    float3 axis=lightSpace(n);
+    float3 q=shadowPoint(p);
+    if(-axis.z<=.12 || any(abs(q-.5)>.49)) return 0;
+    uint width,height;
+    carDepth.GetDimensions(width,height);
+    float texel=1./width;
+    // Shift comparisons along the receiver plane on steep arches and doors.
+    float2 slope=-axis.xy/axis.z;
+    q.z-=texel*(.65+length(slope));
+    float blocked=0;
+    float2 dir=float2(1,0);
+    [unroll] for(int i=0;i<16;i++) {
+        float2 offset=dir*((i+.5)/16.)*texel*2.2;
+        blocked+=1-carDepth.SampleCmpLevelZero(depthCompare,q.xy+offset,q.z+dot(offset,slope));
+        dir=dir*-.73737+float2(-dir.y,dir.x)*.67549;
+    }
+    return smoothstep(.12,.65,-axis.z)*blocked/16;
+}
+
+float4 contactVS(float3 p : POSITION, uint instance : SV_InstanceID, out float2 mask : COLOR) : SV_Position {
+    mask=instance==0 ? float2(1,0) : float2(0,1);
+    float2 projected=p.xz-p.y*sunSlope*mask.y;
+    return float4(projected*float2(.25,-.25),0,1);
+}
+
+float4 contactPS(float4 pixel : SV_Position, float2 mask : COLOR) : SV_Target {
+    return float4(mask,0,1);
+}
+
+float4 downsamplePS(float4 pixel : SV_Position) : SV_Target {
+    uint w,h;
+    sourceLevel.GetDimensions(w,h);
+    float2 uv=pixel.xy/float2(w>>1,h>>1);
+    return sourceLevel.SampleLevel(clampUV,uv,0);
+}
 
 // Sample halfway between texel centres for a 2x2 linear filter per level.
 float4 filterPS(float4 pixel : SV_Position) : SV_Target {
@@ -85,7 +160,7 @@ float4 hallPS(Surface s) : SV_Target {
         float grazing=1-saturate(abs(dot(n,d)));
         float f=.045+.955*pow(grazing,4);
         float3 reflected=environment(reflect(d,n),.3);
-        float3 glass=lerp(view*float3(.85,.92,.96),reflected,f*.55);
+        float3 glass=lerp(view*float3(1.19,1.23,1.24),reflected,f*.55);
         if(!roof) {
             float3 r=reflect(d,n);
             float2 hit=p.xz+r.xz*(4.57-p.y)/max(.001,r.y);
@@ -102,7 +177,7 @@ float4 hallPS(Surface s) : SV_Target {
     float3 c=s.color*lighting;
     if(material==0) {
         float3 stone=concrete.SampleLevel(repeatUV,s.finish.xy*float2(1,-1),0).rgb;
-        c*=lerp(stone,stone.ggg,.65)*float3(1.48,1.58,1.75);
+        c*=lerp(stone,stone.ggg,.65)*float3(1.68,1.74,1.7);
     } else {
         float edge=pow(1-saturate(abs(dot(n,d))),4);
         c*=.34+.5*edge;
@@ -144,11 +219,11 @@ float3 grain(float3 p) {
     return lerp(grainPlane(cell,t.xy),grainPlane(cell+float3(0,0,1),t.xy),t.z);
 }
 
-float3 arancio(Surface s, float3 n, float3 v, float3 diffuse, float footprint) {
+float3 arancio(Surface s, float3 n, float3 v, float3 diffuse, float footprint, float variation) {
     float octave=max(0,log2(max(1,footprint*2400)));
     float3 p=s.position*2400*exp2(-floor(octave));
     float3 fleck=lerp(grain(p),grain(p*.5),frac(octave));
-    float fade=1-.75*smoothstep(1,4.5,octave);
+    float fade=1-.76*smoothstep(1,4.5,octave);
     float3 flakeNormal=normalize(n+.075*fade*fleck);
     float loading=s.finish.w*s.finish.z;
     float metal=s.finish.z+.48*loading*(1-s.finish.z);
@@ -156,7 +231,7 @@ float3 arancio(Surface s, float3 n, float3 v, float3 diffuse, float footprint) {
     // Longer path through the pigmented binder at grazing angles.
     float path=1-sqrt(1-.44*(1-facing*facing));
     float3 pigment=pow(max(s.color,.002),1+path*(.38+.48*metal))*(1-.21*metal*(1-facing));
-    float3 base=pigment*diffuse*(1-metal)*(1+.12*s.finish.w*fade*fleck.z);
+    float3 base=pigment*diffuse*(1-metal)*(1+.37*s.tag*fade*fleck.z);
     // IOR 1.6 and warm #ffa070 specular tint, underneath the varnish.
     float3 f0=lerp(.05325*float3(1,.352,.162),pigment,metal);
     float3 reflected=reflection(s.position,reflect(-v,flakeNormal),s.finish.y);
@@ -166,27 +241,75 @@ float3 arancio(Surface s, float3 n, float3 v, float3 diffuse, float footprint) {
     // Independent dielectric coat, IOR 1.5. Attenuate the underlying paint
     // as the surface reflects more incident light toward grazing angles.
     float coat=.6*(.04+.96*pow(1-facing,5));
-    float3 gloss=reflection(s.position,reflect(-v,n),.035);
+    float3 gloss=reflection(s.position,reflect(-v,n),min(.18,.035+.18*variation));
     float luminance=dot(gloss,float3(.2126,.7152,.0722));
-    gloss=lerp(gloss,luminance.xxx,.85);
-    return lerp(base,gloss,coat);
+    gloss=lerp(gloss,luminance*float3(1.06,1,.9),.85);
+    gloss=gloss*1.17+.25*saturate(n.y);
+    return lerp(base,gloss,coat)*lerp(.88,1,smoothstep(-.65,-.22,n.y));
+}
+
+float4 lensPS(Surface s) : SV_Target {
+    float3 n=normalize(s.normal), v=normalize(eye-s.position);
+    float facing=saturate(abs(dot(n,v)));
+    float3 reflected=reflection(s.position,reflect(-v,n),.05);
+    float3 tint=s.position.z>0 ? float3(.92,.97,1) : float3(1,.22,.16);
+    return float4(tint*reflected,.075+.38*pow(1-facing,5));
+}
+
+float3 headlamp(float3 optic,float facing) {
+    float pitch=optic.z*370;
+    float radius=length(optic.xy);
+    float prism=cos(pitch*6.283185)*(1-smoothstep(.18,.5,fwidth(pitch)));
+    float rings=cos(radius*52)*(1-smoothstep(.025,.065,fwidth(radius)));
+    float guide=.17+smoothstep(.28,.94,facing)*(.74+.085*prism);
+    float cup=.63+.18*rings+.16*facing+1.1*(1-smoothstep(.2,.59,radius));
+    float lamp=lerp(cup,.075+.26*facing,smoothstep(.67,.8,radius));
+    return float3(.77,.90,1.05)*(optic.z>0 ? guide : lamp);
 }
 
 float4 carPS(Surface s) : SV_Target {
     float3 v=normalize(eye-s.position);
     float3 n=normalize(s.normal);
     float3 r=reflect(-v,n);
-    float ao=lerp(.12,1,saturate(s.finish.x));
+    // The GLB contains two-sided intake liners. A back face must not
+    // receive full-strength grazing reflections through every opening.
+    float back=dot(n,v)<0 ? .18 : 1;
+    n=faceforward(n,-v,n);
+    float ao=lerp(.08,1,saturate(s.finish.x))*back;
     float rough=s.finish.y;
     float metal=saturate(s.finish.z);
-    float3 light=normalize(float3(-.35,.82,.5));
+    float3 light=normalize(float3(sunSlope.x,1,sunSlope.y));
+    float shadow=.48*blockedLight(s.position,n);
     float3 diffuse=environment(n,1)*1.8+.58*saturate(dot(n,light));
     float footprint=length(fwidth(s.position));
-    if (s.finish.w>0) return float4(arancio(s,n,v,diffuse,footprint)*ao,1);
-    float3 env=reflection(s.position,r,rough);
+    float variation=length(fwidth(r));
+    float tag=s.tag;
+    float facing=saturate(dot(n,v));
+    if (tag>0) {
+        // Balance the side windows and overhead sky separately. The orange
+        // pigment stays the same as the GLB adapter's Arancio Argos swatch.
+        float side=1-smoothstep(.1,.8,n.y);
+        float3 fill=lerp(float3(.9,1.11,1.55),float3(1.24,1.52,1.98),side);
+        fill*=1-.16*saturate(dot(n,light));
+        fill*=lerp(.32,1,smoothstep(-.5,.05,n.y));
+        fill*=lerp(.43,1,smoothstep(.13,.36,s.position.y));
+        fill+=float3(.12,.16,.21)*saturate(n.z);
+        float3 paint=arancio(s,n,v,diffuse*fill,footprint,variation);
+        return float4(paint*ao*(1-shadow),1);
+    }
+    if(tag==-2) return float4(headlamp(s.color,abs(dot(n,v))),1);
+    if(tag==-3) return float4(float3(.009,.011,.014)*ao*(1-shadow),1);
+    float3 env=reflection(s.position,r,rough)*1.45;
     float3 f0=lerp(.045,s.color,metal);
-    float3 f=f0+(1-f0)*pow(1-saturate(dot(n,v)),5);
-    float3 c=s.color*diffuse*(1-metal)*ao + env*f*(1-.84*rough)*ao;
+    float3 f=f0+(1-f0)*pow(1-facing,5);
+    float3 c=s.color*diffuse*(1-metal)+env*f*(1-.84*rough);
+
+    if(tag<0 && tag>-1) {
+        float coat=.04+.96*pow(1-facing,5);
+        c=lerp(c,reflection(s.position,r,min(.35,-tag+.24*variation)),coat);
+    }
+    if(tag==-4) c*=.72;
+    c*=ao*(1-shadow);
     c+=max(0,-s.finish.z)*s.color;
     return float4(c,1);
 }
@@ -204,25 +327,75 @@ float3 viewRay(float2 uv) {
     return forward+lens.z*(right*xy.x+up*xy.y);
 }
 
+float contactLight(float2 p) {
+    float2 uv=p*.125+.5;
+    float nearBody=bodyMask.SampleLevel(clampUV,uv,3.2).r;
+    float broad=bodyMask.SampleLevel(clampUV,uv,5.35).r;
+    float body=1-.59*nearBody-.37*broad+.11*nearBody*broad;
+    float2 wheel=abs(p)-float2(.865,p.y<0 ? 1.457 : 1.262);
+    float tire=length(wheel*float2(1,.89));
+    return body*(1-exp(-18*max(0,tire-.11)));
+}
+
+float3 floorReflection(float2 uv, float roughness, float occlusion, float grazing) {
+    float level=roughness*9+1.45*(1-occlusion)+.18*smoothstep(.55,1,occlusion);
+    level=clamp(level+log2(viewport.y/450),.25,6);
+    float2 delta=exp2(level)*float2(.43,.42+.22*grazing)/viewport;
+    float3 light=0;
+    [unroll] for(int x=-1;x<=1;x+=2)
+        [unroll] for(int y=-1;y<=1;y+=2)
+            light+=.25*mirror.SampleLevel(clampUV,uv+float2(x,y)*delta,level).rgb;
+    float peak=max(light.r,max(light.g,light.b));
+    return light/(1+.28*max(0,peak-1));
+}
+
 float4 studioPS(float4 pixel : SV_Position, out float depth : SV_Depth) : SV_Target {
     float2 uv=pixel.xy/viewport;
-    float2 xy=(uv-.5)*float2(2*aspect,-2);
     float3 ray=viewRay(uv);
     float3 p=eye+ray*eye.y/max(.0001,-ray.y);
-    float3 stone=paving.SampleLevel(repeatUV,p.xz*.29,0).rgb;
-    float3 ground=float3(.15,.195,.27)*(.56+2*stone);
-    float2 joint=abs(frac(p.xz/1.8+.5)-.5);
-    ground*=.83+.17*smoothstep(0,.003,min(joint.x,joint.y));
-    float3 bounce=enclosure.SampleLevel(panorama,roomRay(p,reflect(normalize(ray),float3(0,1,0))),5.4).rgb;
-    ground+=bounce*.25;
-    float2 d=max(abs(p.xz)-float2(.68,1.84),0);
-    float shade=1-.93*exp(-dot(d,d)*4);
-    float2 wheel=abs(p.xz)-float2(.865,p.z>0?1.457:1.262);
-    shade*=1-.96*exp(-dot(wheel,wheel)*42);
-    float3 c=ground*shade;
+    float2 slabUV=p.xz/3.6;
+    float4 stone=paving.Sample(repeatUV,slabUV);
+    float3 ground=float3(.258,.315,.425)*clamp(.88+3*stone.r,.85,1.24);
+    float2 joint=abs(frac(p.xz/1.8+.5)-.5)*1.8;
+    float2 footprint=max(fwidth(p.xz),.00001);
+    float2 coverage=clamp((.0025+.5*footprint-joint)/footprint,0,min(1,.005/footprint));
+    float seam=max(coverage.x,coverage.y);
+    // Isolate fine aggregate from the broad stains in the concrete scan.
+    float2 fineUV=slabUV*4.3+float2(.21,-.47);
+    float4 fine=paving.Sample(repeatUV,fineUV);
+    float mean=paving.SampleBias(repeatUV,fineUV,2.5).r;
+    float detail=1-smoothstep(.004,.028,min(footprint.x,footprint.y));
+    float grain=clamp((fine.r-mean)/max(mean,.04),-.5,.4)*detail;
+    ground*=1+.34*grain;
+    float light=contactLight(p.xz);
+    // Soft daylight through the Alpine girders. The pier plinths sit on the
+    // same 5.4 m bays as the geometry built in showroom/halls/alpine.js.
+    float2 grid=abs(frac((p.xz+4.73*sunSlope)/1.8+.5)-.5)*1.8;
+    float2 skylight=smoothstep(.018,.268,grid);
+    float2 pier=float2(max(abs(p.x),abs(p.z))-8.4,min(abs(p.x),abs(p.z)));
+    pier.y-=5.4*step(2.7,pier.y);
+    float gap=length(max(abs(pier)-float2(.345,.32),0));
+    float baseAO=1-.62*exp(-12*gap)-.31*exp(-2.8*gap);
+    float2 pierMasks=pierMask.SampleLevel(clampUV,p.xz/24+.5,0).rg;
+    float pierShadow=lerp(pierMasks.r,pierMasks.g,smoothstep(0,2.4,gap));
+    float sun=skylight.x*skylight.y;
+    float2 maskUV=p.xz*.125+.5;
+    float cast=lerp(bodyMask.SampleLevel(clampUV,maskUV,3).g,
+                    bodyMask.SampleLevel(clampUV,maskUV,4.65).g,.55);
+    ground*=(.49+(.14+.35*sun)*(1-pierShadow))*(1-cast*(.31+.22*sun));
+    ground*=lerp(float3(.94,.97,1),float3(1.04,1.01,.96),sun*(1-pierShadow));
+    float grazing=1-saturate(-normalize(ray).y);
+    ground*=.99-.13*smoothstep(.77,.94,grazing);
+    ground*=.95+.08*frac(sin(dot(floor(p.xz/1.8),float2(37.3,9.2)))*437.5);
+    float rough=lerp(clamp(.39*.94*stone.g-.12*grain,.23,.4),.65,seam);
+    float2 ripple=(stone.ba*2-1)*.002+(fine.ba*2-1)*.003*detail;
+    float3 bounce=floorReflection(uv+ripple,rough,light,grazing);
+    float spec=(.17+.22*pow(grazing,5))*(1-.9*(rough-.25));
+    float3 c=ground*light*(1-.32*seam)+bounce*spec*smoothstep(0,.6,light);
+    c*=baseAO*smoothstep(0,.58,light);
     float4 clip=mul(float4(p,1),viewProjection);
     depth=ray.y<0 ? saturate(clip.z/clip.w) : 1;
-    return float4(c*(1-.13*dot(xy,xy)),1);
+    return float4(c,1);
 }
 
 Texture2DMS<float4,4> hdrSamples : register(t0);
@@ -240,15 +413,12 @@ struct Frame {
 Frame resolvePS(float4 pixel : SV_Position) {
     int2 at=int2(pixel.xy);
     Frame o;
-    o.display=0;
     o.hdr=0;
     o.depth=1;
     int nearest=0;
     [unroll] for(int k=0;k<4;++k){
         float4 c=hdrSamples.Load(at,k);
         o.hdr+=.25*c;
-        // Preserve the prototype's film curve before averaging display samples.
-        o.display+=.25*float4(film(c.rgb),1);
         float z=depthSamples.Load(at,k);
         if(z<o.depth){
             o.depth=z;
@@ -262,7 +432,7 @@ Frame resolvePS(float4 pixel : SV_Position) {
     float4 previous=mul(world,previousVP);
     float2 oldUV=previous.xy/max(.0001,previous.w)*float2(.5,-.5)+.5;
     o.velocity=moved && previous.w>.0001 ? (oldUV-uv)*viewport : 0;
-    if(mode==2)o.display=float4(film(o.hdr.rgb*.25),1);
+    o.display=float4(film(o.hdr.rgb*(mode==2 ? .25 : 1),pixel.xy/viewport),1);
     if(mode==3)o.display=float4((1-smoothstep(3,13,viewZ)).xxx,1);
     if(mode==4){
         float speed=length(o.velocity);

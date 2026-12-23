@@ -25,7 +25,8 @@ try {
   await page.route('**/native-asset/*', async (route) => {
     const request = route.request()
     const name = new URL(request.url()).pathname.split('/').pop()
-    if (!['hall', 'landscape', 'concrete', 'floor'].includes(name)) throw Error('Unexpected asset')
+    if (!['hall', 'landscape', 'concrete', 'floor', 'piers'].includes(name))
+      throw Error('Unexpected asset')
     const bytes = request.postDataBuffer()
     const part = Number(new URL(request.url()).searchParams.get('row'))
     writeFileSync(new URL('./out/' + name + '.bin', import.meta.url), bytes, {
@@ -40,7 +41,7 @@ try {
     const { architecture } = await import('/showroom/halls/halls.js')
     const { hallLibrary } = await import('/showroom/halls/library.js')
     const maps = await hallLibrary('/halls/', new globalThis.AbortController().signal).get('alpine')
-    const { room } = architecture('alpine', maps)
+    const { room, shadows } = architecture('alpine', maps)
     async function save(name, body) {
       const res = await globalThis.fetch('/native-asset/' + name, { method: 'POST', body })
       if (!res.ok) throw Error(name)
@@ -61,7 +62,40 @@ try {
     }
     await texture('landscape', maps.sky, 8192, 3072)
     await texture('concrete', maps.stone.map, 1024, 1024)
-    await texture('floor', maps.floor.map, 1024, 1024)
+    await texture('piers', shadows.texture, 1536, 1536)
+    // Store the slab scan, roughness and tangent-space XY in one linear texture.
+    const canvas = globalThis.document.createElement('canvas')
+    canvas.width = canvas.height = 1024
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    function pixels(map) {
+      ctx.drawImage(map.image, 0, 0, 1024, 1024)
+      return ctx.getImageData(0, 0, 1024, 1024).data
+    }
+    const floor = pixels(maps.floor.map)
+    const arm = pixels(maps.floor.roughnessMap)
+    const normal = pixels(maps.floor.normalMap)
+    for (let i = 0; i < floor.length; i += 4) {
+      floor[i] = 255 * (floor[i] / 255) ** 2.2
+      floor[i + 1] = arm[i + 1]
+      floor[i + 2] = normal[i]
+      floor[i + 3] = normal[i + 1]
+    }
+    // Downsample after packing. Alpha contains a normal component, so canvas
+    // resizing (which premultiplies alpha) would distort the other channels.
+    const levels = [floor]
+    for (let size = 512; size >= 32; size >>= 1) {
+      const input = levels.at(-1)
+      const output = new Uint8ClampedArray(size * size * 4)
+      const stride = size * 8
+      for (let i = 0; i < output.length; i++) {
+        const x = (i >> 2) % size
+        const y = Math.floor(i / (4 * size))
+        const j = 2 * y * stride + 8 * x + (i % 4)
+        output[i] = (input[j] + input[j + 4] + input[j + stride] + input[j + stride + 4]) / 4
+      }
+      levels.push(output)
+    }
+    await save('floor', new globalThis.Blob(levels))
     const vertices = [],
       indices = []
     let base = 0,

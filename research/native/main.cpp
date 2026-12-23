@@ -19,6 +19,8 @@ using Microsoft::WRL::ComPtr;
 using namespace DirectX;
 constexpr UINT W = 1280, H = 720;
 constexpr UINT probeLevels = 7;
+constexpr UINT floorLevels = 7, floorRT = 7+6*(probeLevels-1), floorSRV = 7+probeLevels-1;
+constexpr UINT shadowSRV = floorSRV+2+2*floorLevels, shadowSize = 2048;
 constexpr DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
 UINT displayMode = 1;
 constexpr DXGI_FORMAT outputs[] = {format, DXGI_FORMAT_R16G16B16A16_FLOAT,
@@ -59,7 +61,7 @@ struct Studio {
     ComPtr<ID3D12CommandQueue> queue;
     ComPtr<IDXGISwapChain3> swap;
     ComPtr<ID3D12DescriptorHeap> rtv, dsv, srv;
-    Resource colors[2], multisample, depth, textures[4], probe, guides[3], readback[4];
+    Resource colors[2], multisample, depth, textures[4], probe, guides[3], readback[4], shadow, piers;
     XMFLOAT4X4 lastVP{};
     bool history = false;
     D3D12_CPU_DESCRIPTOR_HANDLE colorHandle(UINT index) {
@@ -68,12 +70,19 @@ struct Studio {
         return h;
     }
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> car, hall, studio, resolve, filter;
+    ComPtr<ID3D12PipelineState> car, hall, studio, resolve, filter, silhouette, downsample;
+    ComPtr<ID3D12PipelineState> shadowPass, lenses;
+    struct FloorMap {
+        Resource texture;
+        UINT width, height, rtvBase, srvBase;
+    };
+    FloorMap mirror{{},W,H,floorRT,floorSRV+2};
+    FloorMap contact{{},512,512,floorRT+floorLevels,floorSRV+2+floorLevels};
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList> list;
     ComPtr<ID3D12Fence> fence;
     UINT64 serial = 0;
-    struct Mesh { Resource data; UINT vertices, indices; } vehicle, room;
+    struct Mesh { Resource data; UINT vertices, indices, transparent=0; } vehicle, room;
     static constexpr UINT stride = 13 * sizeof(float);
 
     Resource resource(D3D12_HEAP_TYPE type, D3D12_RESOURCE_DESC desc, D3D12_RESOURCE_STATES state) {
@@ -103,7 +112,11 @@ struct Studio {
         input.read(reinterpret_cast<char*>(header), sizeof(header));
         mesh.vertices = header[1];
         mesh.indices = header[2];
-        if (header[0] != 0x324d5653 || !mesh.vertices || !mesh.indices || mesh.vertices > 5000000 ||
+        const bool carMesh = &mesh==&vehicle;
+        if (carMesh) input.read(reinterpret_cast<char*>(&mesh.transparent),sizeof(UINT));
+        if (header[0] != (carMesh ? 0x334d5653u : 0x324d5653u) ||
+            mesh.transparent>mesh.indices || mesh.transparent%3 ||
+            !mesh.vertices || !mesh.indices || mesh.vertices > 5000000 ||
             mesh.indices > 15000000 || mesh.indices % 3) throw std::runtime_error("Invalid mesh header");
         UINT bytes = mesh.vertices * stride + mesh.indices * 4;
         mesh.data = buffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -126,7 +139,7 @@ struct Studio {
     }
 
     void loadTexture(UINT slot, const char* path, UINT width, UINT height, UINT16 levels=1) {
-        auto& texture = textures[slot-2];
+        auto& texture = slot==shadowSRV+1 ? piers : textures[slot-2];
         const bool hdr = slot==2;
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -134,7 +147,8 @@ struct Studio {
         desc.Height = height;
         desc.MipLevels = levels;
         desc.DepthOrArraySize = 1;
-        desc.Format = hdr ? outputs[1] : DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        const bool srgb = slot==3 || slot==4;
+        desc.Format = hdr ? outputs[1] : srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
         desc.SampleDesc.Count = 1;
         texture = resource(D3D12_HEAP_TYPE_DEFAULT, desc, D3D12_RESOURCE_STATE_COPY_DEST);
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT layouts[6];
@@ -181,7 +195,10 @@ struct Studio {
         D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,0,0,0};
         D3D12_DESCRIPTOR_RANGE sky{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,4,2,0,0};
         D3D12_DESCRIPTOR_RANGE cube{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,6,0,0};
-        D3D12_ROOT_PARAMETER params[4]{};
+        D3D12_DESCRIPTOR_RANGE floorInputs{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,7,0,0};
+        D3D12_DESCRIPTOR_RANGE source{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,9,0,0};
+        D3D12_DESCRIPTOR_RANGE shadowMap{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,10,0,0};
+        D3D12_ROOT_PARAMETER params[7]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         params[0].Constants.Num32BitValues = sizeof(Camera)/4;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -191,6 +208,12 @@ struct Studio {
         params[2].DescriptorTable = {1,&sky};
         params[3] = params[1];
         params[3].DescriptorTable = {1,&cube};
+        params[4] = params[1];
+        params[4].DescriptorTable = {1,&floorInputs};
+        params[5] = params[1];
+        params[5].DescriptorTable = {1,&source};
+        params[6] = params[1];
+        params[6].DescriptorTable = {1,&shadowMap};
         D3D12_STATIC_SAMPLER_DESC sampler{};
         sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
         sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
@@ -199,13 +222,21 @@ struct Studio {
         sampler.MaxLOD = D3D12_FLOAT32_MAX;
         sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_ROOT_SIGNATURE_DESC desc{};
-        D3D12_STATIC_SAMPLER_DESC samplers[] = {sampler,sampler};
+        D3D12_STATIC_SAMPLER_DESC samplers[] = {sampler,sampler,sampler,sampler};
         samplers[1].ShaderRegister = 1;
         samplers[1].AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-        desc.NumStaticSamplers = 2;
+        samplers[1].Filter = D3D12_FILTER_ANISOTROPIC;
+        samplers[1].MaxAnisotropy = 8;
+        samplers[2].ShaderRegister = 2;
+        samplers[2].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        samplers[3] = samplers[2];
+        samplers[3].ShaderRegister = 3;
+        samplers[3].Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+        samplers[3].ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+        desc.NumStaticSamplers = 4;
         desc.pStaticSamplers = samplers;
         desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-        desc.NumParameters = 4;
+        desc.NumParameters = 7;
         desc.pParameters = params;
         ComPtr<ID3DBlob> bytes;
         check(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &bytes, nullptr));
@@ -243,10 +274,39 @@ struct Studio {
         p.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
         make("carVS", "carPS", &car);
         make("carVS", "hallPS", &hall);
-        p.InputLayout = {};
+        auto& blend = p.BlendState.RenderTarget[0];
+        blend.BlendEnable = TRUE;
+        blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+        blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+        blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
+        blend.DestBlendAlpha = D3D12_BLEND_ONE;
+        blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        p.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+        make("carVS","lensPS",&lenses);
+        blend.BlendEnable = FALSE;
+        auto depthOnly = p;
+        auto shadowVS = shader("shadowVS","vs_5_0");
+        depthOnly.VS = {shadowVS->GetBufferPointer(),shadowVS->GetBufferSize()};
+        depthOnly.PS = {};
+        depthOnly.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+        depthOnly.NumRenderTargets = 0;
+        depthOnly.RTVFormats[0] = DXGI_FORMAT_UNKNOWN;
+        depthOnly.SampleDesc.Count = 1;
+        depthOnly.InputLayout.NumElements = 1;
+        check(device->CreateGraphicsPipelineState(&depthOnly,IID_PPV_ARGS(&shadowPass)));
         p.DepthStencilState = {};
         p.DSVFormat = DXGI_FORMAT_UNKNOWN;
         p.SampleDesc.Count = 1;
+        p.InputLayout.NumElements = 1;
+        // Union the two projected silhouettes independently in R and G.
+        blend.BlendEnable = TRUE;
+        blend.SrcBlend = blend.DestBlend = D3D12_BLEND_ONE;
+        blend.SrcBlendAlpha = blend.DestBlendAlpha = D3D12_BLEND_ONE;
+        blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_MAX;
+        make("contactVS","contactPS",&silhouette);
+        blend.BlendEnable = FALSE;
+        p.InputLayout = {};
+        make("studioVS","downsamplePS",&downsample);
         make("studioVS","filterPS",&filter);
         p.NumRenderTargets = 4;
         std::copy_n(outputs, 4, p.RTVFormats);
@@ -271,14 +331,14 @@ struct Studio {
         check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heap.NumDescriptors = 7+6*(probeLevels-1); // Scene, probe scratch and filtered faces
+        heap.NumDescriptors = floorRT+2*floorLevels;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&rtv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-        heap.NumDescriptors = 2;
+        heap.NumDescriptors = 3;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&dsv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        heap.NumDescriptors = 7+probeLevels-1;
+        heap.NumDescriptors = shadowSRV+2;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&srv)));
         D3D12_RESOURCE_DESC image{};
         image.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -339,9 +399,12 @@ struct Studio {
         loadTexture(2,"alps.bin",1024,512,6);
         loadTexture(3,"landscape.bin",8192,3072);
         loadTexture(4,"concrete.bin",1024,1024);
-        loadTexture(5,"floor.bin",1024,1024);
+        loadTexture(5,"floor.bin",1024,1024,6);
+        loadTexture(shadowSRV+1,"piers.bin",1536,1536);
         pipelines();
         captureHall();
+        initFloor();
+        captureShadow();
     }
 
     void bindScene(const Camera& camera) {
@@ -354,13 +417,13 @@ struct Studio {
         list->SetGraphicsRootDescriptorTable(2,sky);
     }
 
-    void drawMesh(const Mesh& mesh) {
+    void drawMesh(const Mesh& mesh, UINT instances=1) {
         auto address = mesh.data->GetGPUVirtualAddress();
         D3D12_VERTEX_BUFFER_VIEW vb{address,mesh.vertices*stride,stride};
         D3D12_INDEX_BUFFER_VIEW ib{address+mesh.vertices*stride,mesh.indices*4,DXGI_FORMAT_R32_UINT};
         list->IASetVertexBuffers(0,1,&vb);
         list->IASetIndexBuffer(&ib);
-        list->DrawIndexedInstanced(mesh.indices,1,0,0,0);
+        list->DrawIndexedInstanced(mesh.indices-mesh.transparent,instances,0,0,0);
     }
 
     // The room is static. Render it once before drawing the car, then look up
@@ -472,21 +535,147 @@ struct Studio {
         device->CreateShaderResourceView(probe.Get(),&view,cpu);
     }
 
+    D3D12_GPU_DESCRIPTOR_HANDLE srvHandle(UINT index) {
+        auto handle = srv->GetGPUDescriptorHandleForHeapStart();
+        handle.ptr += index*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        return handle;
+    }
+
+    void transition(ID3D12Resource* res, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to, UINT level=0) {
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Transition = {res,level,from,to};
+        list->ResourceBarrier(1,&barrier);
+    }
+
+    void setViewport(UINT width, UINT height) {
+        D3D12_VIEWPORT viewport{0,0,float(width),float(height),0,1};
+        D3D12_RECT rect{0,0,LONG(width),LONG(height)};
+        list->RSSetViewports(1,&viewport);
+        list->RSSetScissorRects(1,&rect);
+    }
+
+    void filterFloor(const FloorMap& map) {
+        list->SetPipelineState(downsample.Get());
+        for (UINT level=1; level<floorLevels; ++level) {
+            transition(map.texture.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                       D3D12_RESOURCE_STATE_RENDER_TARGET,level);
+            setViewport(map.width>>level,map.height>>level);
+            auto dest = colorHandle(map.rtvBase+level);
+            list->OMSetRenderTargets(1,&dest,FALSE,nullptr);
+            list->SetGraphicsRootDescriptorTable(5,srvHandle(map.srvBase+level-1));
+            list->DrawInstanced(3,1,0,0);
+            list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+            transition(map.texture.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,
+                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,level);
+        }
+    }
+
+    void initFloor() {
+        auto step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        auto base = srv->GetCPUDescriptorHandleForHeapStart();
+        for (auto* map : {&mirror,&contact}) {
+            D3D12_RESOURCE_DESC desc{};
+            desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+            desc.Width = map->width;
+            desc.Height = map->height;
+            desc.DepthOrArraySize = 1;
+            desc.MipLevels = floorLevels;
+            desc.SampleDesc.Count = 1;
+            desc.Format = outputs[1];
+            desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+            map->texture = resource(D3D12_HEAP_TYPE_DEFAULT,desc,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            auto full = base;
+            full.ptr += (floorSRV+(map==&contact))*step;
+            device->CreateShaderResourceView(map->texture.Get(),nullptr,full);
+            for (UINT level=0; level<floorLevels; ++level) {
+                D3D12_RENDER_TARGET_VIEW_DESC target{};
+                target.Format = outputs[1];
+                target.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+                target.Texture2D.MipSlice = level;
+                device->CreateRenderTargetView(map->texture.Get(),&target,colorHandle(map->rtvBase+level));
+                D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+                view.Format = outputs[1];
+                view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                view.Texture2D.MostDetailedMip = level;
+                view.Texture2D.MipLevels = 1;
+                auto source = base;
+                source.ptr += (map->srvBase+level)*step;
+                device->CreateShaderResourceView(map->texture.Get(),&view,source);
+            }
+        }
+
+        // The closed car is stationary. Its overhead silhouette is camera independent.
+        check(allocator->Reset());
+        check(list->Reset(allocator.Get(),silhouette.Get()));
+        list->SetGraphicsRootSignature(root.Get());
+        bindScene(Camera{});
+        setViewport(contact.width,contact.height);
+        transition(contact.texture.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        auto dest = colorHandle(contact.rtvBase);
+        const float clear[4]{};
+        list->ClearRenderTargetView(dest,clear,0,nullptr);
+        list->OMSetRenderTargets(1,&dest,FALSE,nullptr);
+        drawMesh(vehicle,2);
+        list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+        transition(contact.texture.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        filterFloor(contact);
+        submit(false);
+    }
+
+    // The car pose and daylight direction are fixed. Both the mirror and main
+    // views can therefore share this single light-space depth capture.
+    void captureShadow() {
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width = desc.Height = shadowSize;
+        desc.MipLevels = desc.DepthOrArraySize = 1;
+        desc.Format = DXGI_FORMAT_R32_TYPELESS;
+        desc.SampleDesc.Count = 1;
+        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+        shadow = resource(D3D12_HEAP_TYPE_DEFAULT,desc,D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        auto z = dsv->GetCPUDescriptorHandleForHeapStart();
+        z.ptr += 2*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+        D3D12_DEPTH_STENCIL_VIEW_DESC target{};
+        target.Format = DXGI_FORMAT_D32_FLOAT;
+        target.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+        device->CreateDepthStencilView(shadow.Get(),&target,z);
+        D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+        view.Format = DXGI_FORMAT_R32_FLOAT;
+        view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        view.Texture2D.MipLevels = 1;
+        auto handle = srv->GetCPUDescriptorHandleForHeapStart();
+        handle.ptr += shadowSRV*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        device->CreateShaderResourceView(shadow.Get(),&view,handle);
+        check(allocator->Reset());
+        check(list->Reset(allocator.Get(),shadowPass.Get()));
+        list->SetGraphicsRootSignature(root.Get());
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        setViewport(shadowSize,shadowSize);
+        list->ClearDepthStencilView(z,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);
+        list->OMSetRenderTargets(0,nullptr,FALSE,&z);
+        drawMesh(vehicle);
+        list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+        transition(shadow.Get(),D3D12_RESOURCE_STATE_DEPTH_WRITE,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        submit(false);
+    }
+
+    void drawObjects() {
+        list->SetPipelineState(hall.Get());
+        drawMesh(room);
+        list->SetPipelineState(car.Get());
+        list->SetGraphicsRootDescriptorTable(6,srvHandle(shadowSRV));
+        drawMesh(vehicle);
+        list->SetPipelineState(lenses.Get());
+        list->DrawIndexedInstanced(vehicle.transparent,1,vehicle.indices-vehicle.transparent,0,0);
+    }
+
     void draw(bool hero=false) {
         UINT i = swap ? swap->GetCurrentBackBufferIndex() : 0;
         check(allocator->Reset());
         check(list->Reset(allocator.Get(), studio.Get()));
-        auto transition = [&](ID3D12Resource* res, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
-            D3D12_RESOURCE_BARRIER barrier{};
-            barrier.Transition.pResource = res;
-            barrier.Transition.StateBefore = from;
-            barrier.Transition.StateAfter = to;
-            list->ResourceBarrier(1, &barrier);
-        };
-        D3D12_VIEWPORT viewport{0,0,float(W),float(H),0,1};
-        D3D12_RECT rect{0,0,W,H};
-        list->RSSetViewports(1, &viewport);
-        list->RSSetScissorRects(1, &rect);
+        setViewport(W,H);
         auto color = rtv->GetCPUDescriptorHandleForHeapStart(), z = dsv->GetCPUDescriptorHandleForHeapStart();
         list->OMSetRenderTargets(1, &color, FALSE, &z);
         list->ClearDepthStencilView(z, D3D12_CLEAR_FLAG_DEPTH, 1, 0, 0, nullptr);
@@ -506,14 +695,33 @@ struct Studio {
         camera.mode = displayMode;
         camera.moved = std::memcmp(&camera.vp,&camera.previous,sizeof(lastVP)) != 0;
         bindScene(camera);
-        auto cube = srv->GetGPUDescriptorHandleForHeapStart();
-        cube.ptr += 6*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        list->SetGraphicsRootDescriptorTable(3,cube);
+        list->SetGraphicsRootDescriptorTable(3,srvHandle(6));
+
+        // Reflect across y=0. Floor pixels then use the same screen coordinates
+        // in both views. Reuse MSAA color and depth before the primary pass.
+        Camera reflected = camera;
+        reflected.eye.y = -camera.eye.y;
+        XMStoreFloat4x4(&reflected.vp,XMMatrixScaling(1,-1,1)*view*projection);
+        list->SetGraphicsRoot32BitConstants(0,sizeof(Camera)/4,&reflected,0);
+        const float clear[4]{};
+        list->ClearRenderTargetView(color,clear,0,nullptr);
+        drawObjects();
+        list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+        transition(multisample.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+        transition(mirror.texture.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_RESOLVE_DEST);
+        list->ResolveSubresource(mirror.texture.Get(),0,multisample.Get(),0,outputs[1]);
+        transition(mirror.texture.Get(),D3D12_RESOURCE_STATE_RESOLVE_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        transition(multisample.Get(),D3D12_RESOURCE_STATE_RESOLVE_SOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        filterFloor(mirror);
+
+        setViewport(W,H);
+        list->OMSetRenderTargets(1,&color,FALSE,&z);
+        list->ClearDepthStencilView(z,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);
+        list->SetPipelineState(studio.Get());
+        list->SetGraphicsRoot32BitConstants(0,sizeof(Camera)/4,&camera,0);
+        list->SetGraphicsRootDescriptorTable(4,srvHandle(floorSRV));
         list->DrawInstanced(3,1,0,0);
-        list->SetPipelineState(hall.Get());
-        drawMesh(room);
-        list->SetPipelineState(car.Get());
-        drawMesh(vehicle);
+        drawObjects();
 
         // Resolve HDR and display independently. Resolve depth and motion together.
         list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);

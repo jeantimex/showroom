@@ -16,6 +16,36 @@ Drag to orbit, scroll to zoom and press Escape to close. Run the executable from
 
 Press **T** in color mode to toggle temporal antialiasing over 4x MSAA. It starts enabled. A stationary view settles over nine samples and then stops drawing. The color history stores linear HDR and view depth in alternating RGBA16F textures. Camera matrices and motion vectors exclude the subpixel sample offsets. During motion the shader recenters the current sample, reprojects history, rejects depth mismatches and limits old color to the current 3 by 3 neighborhood. Camera cuts and leaving temporal mode discard accumulation. The raw guides remain single-frame inputs.
 
+## Optional Streamline capability check
+
+The Windows x64 setup script downloads the [NVIDIA Streamline 2.14.16 release](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16), verifies the pinned SHA-256 and extracts headers, binaries and licenses under the ignored `out/streamline` directory. Review the bundled licenses before redistributing any binaries. Rebuild after setup.
+
+```powershell
+.\research\native\setup-streamline.ps1
+.\research\native\build.cmd
+.\research\native\out\showroom.exe --streamline
+node research/native/compare.mjs --streamline
+```
+
+The standalone probe uses the viewer's adapter selection and D3D12 device creation. It verifies the NVIDIA interposer signature, initializes in manual mode with local plugins, binds the device and queries features against its adapter LUID. It asks NGX for DLAA and DLSS Quality input dimensions at the viewer's output size. Exit code 0 indicates both settings queries and shutdown succeeded. Code 2 indicates an unavailable SDK, initialization failure or unsuccessful readiness check. Other feature results are informational. A missing plugin leaves hardware support undetermined.
+
+The added flag on the comparison command runs the probe before the regular tests. The ordinary viewer and captures use the existing MSAA and temporal paths without loading Streamline. Builds without the SDK headers retain the renderer and report the missing integration on request.
+
+## NVIDIA DLAA
+
+After the optional setup and build, launch the DLAA viewer or run the comparison from the repository root.
+
+```powershell
+.\research\native\out\showroom.exe --dlaa
+node research/native/compare.mjs --dlaa
+```
+
+In the DLAA viewer, press **D** to switch between DLAA and native TAA. Press **T** to disable or restore the selected temporal filter. The title shows the current mode. All three paths start from the same 4x MSAA render. DLAA runs at 1280 by 720 with no upscaling. If initialization or feature evaluation fails, the viewer falls back to native TAA. The dedicated capture fails on fallback so it cannot label TAA frames as DLAA.
+
+The DLAA pass uses the resolved scene-linear HDR, device depth and current-to-previous pixel motion before the film curve. It supplies unjittered camera transforms, the projected pixel displacement and a reset on camera cuts or temporal mode changes. Streamline receives a separate RGBA16F output texture and presents through its swap chain proxy. The graphics pass rebinds renderer state and applies the same color grade as native TAA.
+
+The comparison runs the capability check and regular tests, then checks DLAA against matching still, orbit and zoom poses. Inspect `out/hero.png`, `out/taaHero.png` and `out/dlaaHero.png` side by side. The DLAA capture uses a hidden window for the same presentation path as the interactive viewer.
+
 ## Inspect the frame
 
 Use the number row while the window is focused. Each key selects a display mode. The three single-sample guide textures are produced on every draw, regardless of which view is displayed.
@@ -58,7 +88,7 @@ The report measures mean absolute error per sRGB channel on a 0 to 255 scale. Th
 - The main pass saves linear colour and view depth before drawing the cabin glass. It reuses the HDR guide as scratch space until the final resolve. The 5 mm window profile uses an index of refraction of 1.52, normal transmission of 0.65 and view-dependent Fresnel reflection. The screen-space shift is capped at five pixels and fades near foreground edges. The floor mirror uses the same panes without the refraction lookup. Depth and motion still describe the opaque surfaces behind the windows.
 - The half-resolution GTAO pass searches three slices with six steps per side over a 42 cm radius. A 5 by 5 filter follows local depth slopes and a depth-weighted 3 by 3 upsample restores full resolution. The HDR resolve applies 55% strength before grading, attenuated on highlights, transparent layers and existing floor contact shadows. Key 5 shows the unweighted visibility, with white for unoccluded surfaces. Off-screen and hidden geometry cannot contribute.
 - The viewer uses a fixed 1280 by 720 target, a single pose and one frame in flight. It omits vehicle atlas textures and the interactive doors.
-- Sun and night modes, animated object motion and NVIDIA Streamline are future work. This build does not load any DLSS components.
+- Sun and night modes, animated object motion and DLSS Super Resolution are future work.
 
 ## Asset credit
 

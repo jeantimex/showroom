@@ -626,6 +626,12 @@ Frame resolvePS(float4 pixel : SV_Position) {
     return o;
 }
 
+// DLAA produces scene-linear HDR at the display resolution.
+float4 displayPS(float4 pixel : SV_Position) : SV_Target {
+    float3 color=sourceLevel.Load(int3(int2(pixel.xy),0)).rgb;
+    return float4(film(color,pixel.xy/viewport),1);
+}
+
 Texture2D<float4> currentHDR : register(t12);
 Texture2D<float> currentDepth : register(t13);
 Texture2D<float2> currentMotion : register(t14);

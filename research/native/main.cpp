@@ -14,6 +14,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include "streamline.h"
 
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
@@ -24,6 +25,8 @@ constexpr UINT shadowSRV = floorSRV+2+2*floorLevels, shadowSize = 2048;
 constexpr UINT aoRT = floorRT+2*floorLevels, aoSRV = shadowSRV+3;
 constexpr UINT historyRT = aoRT+2, guideSRV = aoSRV+2, historySRV = guideSRV+3;
 bool temporalEnabled = true;
+bool dlaaEnabled = false;
+bool dlaaAvailable = false;
 constexpr XMFLOAT2 offsets[] = {{0,0},{-.375f,.125f},{.375f,-.125f},{-.125f,-.375f},
     {.125f,.375f},{-.375f,-.125f},{.375f,.125f},{-.125f,.375f},{.125f,-.375f}};
 constexpr UINT sampleCount = UINT(std::size(offsets));
@@ -64,12 +67,31 @@ ComPtr<ID3DBlob> shader(const char* entry, const char* target) {
 }
 
 using Resource = ComPtr<ID3D12Resource>;
+
+ComPtr<ID3D12Device> createDevice(ComPtr<IDXGIFactory6>& factory) {
+    check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)));
+    ComPtr<IDXGIAdapter1> adapter;
+    check(factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                                              IID_PPV_ARGS(&adapter)));
+    DXGI_ADAPTER_DESC1 info{};
+    check(adapter->GetDesc1(&info));
+    std::printf("D3D12 adapter: %ls\n", info.Description);
+    ComPtr<ID3D12Device> device;
+    check(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)));
+    return device;
+}
+
 struct Studio {
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12CommandQueue> queue;
+    Resource dlaaOutput, guides[3];
+    // The swap chain proxy must be released before unloading Streamline.
+    std::unique_ptr<Dlaa> dlaa;
     ComPtr<IDXGISwapChain3> swap;
+    ComPtr<ID3D12PipelineState> displayPass;
+    bool lastDlaa = false;
     ComPtr<ID3D12DescriptorHeap> rtv, dsv, srv;
-    Resource colors[2], multisample, depth, textures[4], probe, guides[3], readback[4], shadow, piers;
+    Resource colors[2], multisample, depth, textures[4], probe, readback[4], shadow, piers;
     XMFLOAT4X4 lastVP{};
     bool history = false;
     UINT accumulated = 0, phase = 0, writeIndex = 0;
@@ -346,18 +368,25 @@ struct Studio {
         p.NumRenderTargets = 2;
         p.RTVFormats[2] = p.RTVFormats[3] = DXGI_FORMAT_UNKNOWN;
         make("studioVS","temporalPS",&temporalPass);
+        p.NumRenderTargets = 1;
+        p.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
+        make("studioVS","displayPS",&displayPass);
     }
 
-    explicit Studio(HWND window) {
+    explicit Studio(HWND window, bool captureDisplay=false) {
         ComPtr<IDXGIFactory6> factory;
-        check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)));
-        ComPtr<IDXGIAdapter1> adapter;
-        check(factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
-                                                  IID_PPV_ARGS(&adapter)));
-        DXGI_ADAPTER_DESC1 info{};
-        check(adapter->GetDesc1(&info));
-        std::printf("D3D12 adapter: %ls\n", info.Description);
-        check(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)));
+        device = createDevice(factory);
+        if (dlaaEnabled) {
+            try {
+                dlaa=createDlaa(device.Get(),W,H);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr,"Streamline setup: %s\n",e.what());
+            }
+            if (!dlaa) {
+                std::puts("DLAA unavailable, using native TAA");
+                dlaaEnabled=false;
+            }
+        }
         D3D12_COMMAND_QUEUE_DESC q{};
         check(device->CreateCommandQueue(&q, IID_PPV_ARGS(&queue)));
         check(device->CreateCommandAllocator(q.Type, IID_PPV_ARGS(&allocator)));
@@ -373,7 +402,7 @@ struct Studio {
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&dsv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        heap.NumDescriptors = historySRV+2;
+        heap.NumDescriptors = historySRV+3;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&srv)));
         D3D12_RESOURCE_DESC image{};
         image.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -419,6 +448,12 @@ struct Studio {
             device->CreateShaderResourceView(temporalHistory[j].Get(),nullptr,guide);
             guide.ptr += descriptorSize;
         }
+        if (dlaa) {
+            auto output=image;
+            output.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+            dlaaOutput=resource(D3D12_HEAP_TYPE_DEFAULT,output,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            device->CreateShaderResourceView(dlaaOutput.Get(),nullptr,guide);
+        }
         auto behind = srv->GetCPUDescriptorHandleForHeapStart();
         behind.ptr += (shadowSRV+2)*device->GetDescriptorHandleIncrementSize(heap.Type);
         device->CreateShaderResourceView(guides[0].Get(),nullptr,behind);
@@ -445,7 +480,19 @@ struct Studio {
             ComPtr<IDXGISwapChain1> chain;
             check(factory->CreateSwapChainForHwnd(queue.Get(), window, &sc, nullptr, nullptr, &chain));
             check(factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER));
+            if (dlaa) {
+                void* proxy=chain.Get();
+                if (!dlaa->upgrade(&proxy)) {
+                    dlaa.reset();
+                    dlaaEnabled=false;
+                } else {
+                    chain.Detach();
+                    chain.Attach(static_cast<IDXGISwapChain1*>(proxy));
+                }
+            }
             check(chain.As(&swap));
+            if (captureDisplay)
+                readback[0]=buffer(W*H*pixelBytes[0],D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
             for (UINT i = 0; i < 2; ++i) check(swap->GetBuffer(i, IID_PPV_ARGS(&colors[i])));
         } else {
             image.Format = format;
@@ -795,6 +842,44 @@ struct Studio {
         writeIndex ^= 1;
     }
 
+    bool drawDlaa(D3D12_CPU_DESCRIPTOR_HANDLE display, const Camera& camera,
+                  FXMMATRIX view, CXMMATRIX projection, float fov) {
+        list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+        constexpr auto read=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        constexpr auto rt=D3D12_RESOURCE_STATE_RENDER_TARGET;
+        constexpr auto uav=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        constexpr auto pixel=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        for (auto& g : guides) transition(g.Get(),rt,read);
+        transition(dlaaOutput.Get(),pixel,uav);
+        DlaaFrame frame{};
+        frame.list=list.Get();
+        frame.color=guides[0].Get();
+        frame.depth=guides[1].Get();
+        frame.motion=guides[2].Get();
+        frame.output=dlaaOutput.Get();
+        XMStoreFloat4x4(&frame.view,view);
+        XMStoreFloat4x4(&frame.projection,projection);
+        frame.previous=camera.previous;
+        frame.jitter=camera.jitter;
+        frame.nearZ=camera.lens.x;
+        frame.farZ=camera.lens.y;
+        frame.fov=fov;
+        frame.reset=!camera.accumulated;
+        bool success=dlaa->evaluate(frame);
+        transition(dlaaOutput.Get(),uav,pixel);
+        for (auto& g : guides) transition(g.Get(),read,rt);
+        // Manual integration leaves command list state owned by the feature.
+        list->SetGraphicsRootSignature(root.Get());
+        bindScene(camera);
+        setViewport(W,H);
+        if (!success) return false;
+        list->OMSetRenderTargets(1,&display,FALSE,nullptr);
+        list->SetPipelineState(displayPass.Get());
+        list->SetGraphicsRootDescriptorTable(5,srvHandle(historySRV+2));
+        list->DrawInstanced(3,1,0,0);
+        return true;
+    }
+
     void draw(bool hero=false, bool cabin=false) {
         UINT i = swap ? swap->GetCurrentBackBufferIndex() : 0;
         check(allocator->Reset());
@@ -821,7 +906,8 @@ struct Studio {
         camera.mode = displayMode;
         camera.moved = std::memcmp(&camera.vp,&camera.previous,sizeof(lastVP)) != 0;
         bool temporal = temporalEnabled && displayMode==1;
-        if (!history || !temporal) accumulated = phase = 0;
+        bool useDlaa=temporal && dlaaEnabled && dlaa;
+        if (!history || !temporal || lastDlaa!=useDlaa) accumulated = phase = 0;
         camera.accumulated = accumulated;
         camera.jitter = offsets[phase];
         bindScene(camera);
@@ -869,7 +955,14 @@ struct Studio {
         list->SetPipelineState(resolve.Get());
         list->DrawInstanced(3,1,0,0);
         if (temporal) {
-            drawTemporal(handles[0]);
+            if (useDlaa && !drawDlaa(handles[0],camera,view,projection,fov)) {
+                // Never sample either stale history after a failed evaluation.
+                useDlaa=dlaaEnabled=false;
+                accumulated=phase=camera.accumulated=0;
+                bindScene(camera);
+                std::puts("DLAA evaluation failed, using native TAA");
+            }
+            if (!useDlaa) drawTemporal(handles[0]);
             phase = (phase+1)%sampleCount;
             accumulated = camera.moved ? 1 : std::min(accumulated+1,sampleCount);
         }
@@ -878,7 +971,7 @@ struct Studio {
         transition(depth.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         for (UINT j=0; j<4; ++j) {
             auto* target = targets[j];
-            if (swap) {
+            if (swap && !readback[j]) {
                 transition(target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
                 continue;
             }
@@ -893,12 +986,13 @@ struct Studio {
             transition(target, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
         }
         submit(swap.Get()!=nullptr);
+        lastDlaa=useDlaa;
         lastVP = camera.vp;
         history = true;
     }
 
     void capture(const std::string& name, bool colorOnly=false) {
-        draw(name=="hero" || name=="ao" || name=="taaHero" || name=="taaCut",name=="cabin");
+        draw(name=="hero" || name=="ao" || name=="taaHero" || name=="taaCut" || name=="dlaaHero",name=="cabin");
         const char* suffix[] = {".rgba",".hdr16",".depth32",".motion16"};
         for (UINT j=0; j<(colorOnly ? 1u : 4u); ++j) {
             void* pixels;
@@ -935,6 +1029,11 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         InvalidateRect(h,nullptr,FALSE);
         return 0;
     case WM_KEYDOWN:
+        if (w=='D' && dlaaAvailable && !(l & (1<<30))) {
+            dlaaEnabled=!dlaaEnabled;
+            temporalEnabled=true;
+            InvalidateRect(h,nullptr,FALSE);
+        }
         if (w=='T' && !(l & (1<<30))) {
             temporalEnabled = !temporalEnabled;
             InvalidateRect(h,nullptr,FALSE);
@@ -954,6 +1053,11 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 
 int main(int argc,char** argv) try {
     std::filesystem::current_path(std::filesystem::absolute(argv[0]).parent_path());
+    if (argc==2 && std::string(argv[1])=="--streamline") {
+        ComPtr<IDXGIFactory6> factory;
+        auto device = createDevice(factory);
+        return probeStreamline(device.Get(),W,H) ? 0 : 2;
+    }
     if (argc==2 && std::string(argv[1])=="--capture") {
         Studio studio(nullptr);
         temporalEnabled=false;
@@ -1024,7 +1128,41 @@ int main(int argc,char** argv) try {
     HWND h=CreateWindowW(wc.lpszClassName,L"Showroom / D3D12  -  Aventador LP 700-4  |  Drag to orbit, scroll to zoom  |  1 Color  2 HDR  3 Depth  4 Motion  5 GTAO  T Temporal AA",
         style,CW_USEDEFAULT,CW_USEDEFAULT,area.right-area.left,area.bottom-area.top,nullptr,nullptr,wc.hInstance,nullptr);
     if (!h) throw std::runtime_error("CreateWindow failed");
-    Studio studio(h);
+    const bool captureDlaa=argc==2 && std::string(argv[1])=="--capture-dlaa";
+    dlaaEnabled=captureDlaa || (argc==2 && std::string(argv[1])=="--dlaa");
+    Studio studio(h,captureDlaa);
+    dlaaAvailable=bool(studio.dlaa);
+    if (captureDlaa) {
+        if (!studio.dlaa) return 2;
+        for (UINT j=1;j<sampleCount;++j) studio.draw(true);
+        studio.capture("dlaaHero",true);
+        if (!studio.lastDlaa) return 2;
+        studio.history=false;
+        studio.draw();
+        yaw+=.025f;
+        studio.capture("dlaaOrbit",true);
+        radius-=.2f;
+        studio.capture("dlaaZoom",true);
+        if (!studio.lastDlaa) return 2;
+        SendMessageW(h,WM_KEYDOWN,'D',0);
+        studio.draw();
+        if (studio.lastDlaa || studio.accumulated!=1) throw std::runtime_error("TAA switch failed");
+        SendMessageW(h,WM_KEYDOWN,'T',0);
+        studio.draw();
+        if (studio.accumulated) throw std::runtime_error("MSAA switch failed");
+        SendMessageW(h,WM_KEYDOWN,'D',0);
+        studio.history=false;
+        yaw=.76f;
+        radius=7.05f;
+        for (UINT j=0;j<sampleCount;++j) studio.draw();
+        for (UINT j=0;j<sampleCount;++j) {
+            yaw+=.001f;
+            studio.capture("slowDLAA"+std::to_string(j),true);
+            if (!studio.lastDlaa) return 2;
+        }
+        DestroyWindow(h);
+        return 0;
+    }
     if (argc==2 && std::string(argv[1])=="--smoke") {
         studio.draw();
         const float startYaw = yaw;
@@ -1048,9 +1186,22 @@ int main(int argc,char** argv) try {
     }
     ShowWindow(h,SW_SHOW);
     MSG msg{};
+    std::wstring lastTitle;
     while (GetMessageW(&msg,nullptr,0,0)>0) {
         bool paint = msg.message==WM_PAINT && !IsIconic(h);
-        if (paint) studio.draw();
+        if (paint) {
+            studio.draw();
+            if (dlaaAvailable) {
+                const wchar_t* aa=displayMode!=1 ? L"Guide" : studio.lastDlaa ? L"DLAA" :
+                    temporalEnabled ? L"TAA" : L"MSAA";
+                std::wstring title=std::wstring(L"Showroom / D3D12  |  ")+aa+
+                    L"  |  D DLAA/TAA   T Temporal on/off   1 Color   2 HDR   3 Depth   4 Motion   5 GTAO";
+                if (title!=lastTitle) {
+                    lastTitle=title;
+                    SetWindowTextW(h,title.c_str());
+                }
+            }
+        }
         DispatchMessageW(&msg);
         if (paint && temporalEnabled && displayMode==1 && studio.accumulated<sampleCount)
             InvalidateRect(h,nullptr,FALSE);

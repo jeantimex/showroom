@@ -2,6 +2,7 @@ import { PNG } from 'pngjs'
 import { readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { argv } from 'node:process'
 import { URL, fileURLToPath } from 'node:url'
 import { PerspectiveCamera, Vector3 } from 'three'
 
@@ -9,7 +10,11 @@ const width = 1280,
   height = 720,
   count = width * height
 const out = new URL('./out/', import.meta.url)
-for (const mode of ['--smoke', '--capture'])
+const modes = ['--smoke', '--capture']
+const dlaa = argv.includes('--dlaa')
+if (argv.includes('--streamline') || dlaa) modes.unshift('--streamline')
+if (dlaa) modes.push('--capture-dlaa')
+for (const mode of modes)
   execFileSync(fileURLToPath(new URL('showroom.exe', out)), [mode], { stdio: 'inherit' })
 
 function read(name, ext, Type, channels) {
@@ -243,3 +248,29 @@ const msaa = orbitVariation('MSAA')
 const taa = orbitVariation('TAA')
 globalThis.console.log('Slow orbit variation', { msaa, taa })
 assert(taa > 0 && taa < 0.85 * msaa, 'Unstable temporal resolve during slow orbit')
+
+if (dlaa) {
+  for (const [name, reference] of [
+    ['dlaaHero', 'hero'],
+    ['dlaaOrbit', 'orbitColor'],
+    ['dlaaZoom', 'zoomColor'],
+  ]) {
+    const data = read(name, 'rgba', Uint8Array, 4)
+    const baseline = read(reference, 'rgba', Uint8Array, 4)
+    let error = 0
+    for (let i = 0; i < data.length; i++) error += Math.abs(data[i] - baseline[i])
+    const mae = error / (3 * count)
+    assert(mae > 0 && mae < 5, name + ' missing or diverged from reference')
+    if (name === 'dlaaHero') {
+      const taaHero = read('taaHero', 'rgba', Uint8Array, 4)
+      const ratio = highlightDetail(data) / highlightDetail(baseline)
+      assert(ratio > 0.4 && ratio < 0.9, 'Unexpected DLAA fender detail ratio ' + ratio)
+      assert(!data.every((v, i) => v === taaHero[i]), 'DLAA duplicated TAA')
+    }
+    writeFileSync(new URL(name + '.png', out), PNG.sync.write({ width, height, data }))
+    globalThis.console.log(name, { mae })
+  }
+  const variation = orbitVariation('DLAA')
+  globalThis.console.log('DLAA slow orbit variation', variation)
+  assert(variation > 0 && variation < 0.85 * msaa, 'Unstable DLAA slow orbit')
+}

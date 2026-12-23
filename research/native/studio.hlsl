@@ -260,12 +260,24 @@ float3 grain(float3 p) {
 }
 
 float3 arancio(Surface s, float3 n, float3 v, float3 diffuse, float footprint, float variation) {
-    float octave=max(0,log2(max(1,footprint*2400)));
-    float3 p=s.position*2400*exp2(-floor(octave));
-    float3 fleck=lerp(grain(p),grain(p*.5),frac(octave));
-    float fade=1-.76*smoothstep(1,4.5,octave);
+    bool fine=s.tag>1;
+    float3 fleck;
+    float fade;
+    if(fine) {
+        // Match the Web paint's two scales of unresolved pearl clusters.
+        float groupBlend=smoothstep(.00035,.0024,footprint);
+        fleck=.5*lerp(grain(s.position*1650),grain(s.position*610),groupBlend);
+        float span=footprint*285;
+        fade=rsqrt(1+span*span);
+    } else {
+        float octave=max(0,log2(max(1,footprint*2400)));
+        float3 p=s.position*2400*exp2(-floor(octave));
+        fleck=lerp(grain(p),grain(p*.5),frac(octave));
+        fade=1-.76*smoothstep(1,4.5,octave);
+    }
     float3 flakeNormal=normalize(n+.07*fade*fleck);
-    float loading=s.finish.w*s.finish.z;
+    float density=fine ? 0 : s.tag;
+    float loading=density*s.finish.z;
     float metal=s.finish.z+.48*loading*(1-s.finish.z);
     float facing=saturate(dot(n,v));
     // Longer path through the pigmented binder at grazing angles.
@@ -277,7 +289,7 @@ float3 arancio(Surface s, float3 n, float3 v, float3 diffuse, float footprint, f
     float energy=dot(pigment,weights);
     float3 tint=lerp(sqrt(pigment),sqrt(energy).xxx,.13*metal);
     pigment=tint*tint*(energy/dot(tint*tint,weights));
-    float3 base=pigment*diffuse*(1-metal)*(1+.49*s.tag*fade*fleck.z);
+    float3 base=pigment*diffuse*(1-metal)*(1+.49*density*fade*fleck.z);
     // IOR 1.6 and warm #ffa070 specular tint, underneath the varnish.
     float3 f0=lerp(.05325*float3(1,.352,.162),pigment,metal);
     float3 reflected=reflection(s.position,reflect(-v,n),s.finish.y);
@@ -285,7 +297,15 @@ float3 arancio(Surface s, float3 n, float3 v, float3 diffuse, float footprint, f
     float width=lerp(.23,.135,resolved)-.055*loading*(1-resolved);
     float3 flakes=reflection(s.position,reflect(-v,flakeNormal),width);
     float weight=metal*lerp(.055,.46,smoothstep(.18,.93,facing));
+    if(fine) weight=max(weight,.09*smoothstep(.1,.75,facing));
     reflected=lerp(reflected,flakes,lerp(weight,.68*lerp(.26,1,facing),loading));
+    if(fine) {
+        float alignment=dot(fleck,reflect(-v,n));
+        float sheen=smoothstep(.24,.47,alignment)*fade;
+        float incident=smoothstep(.16,1.4,dot(flakes,weights));
+        base*=1+.135*fleck.z*fade;
+        reflected+=float3(1,.98,.94)*sheen*(.8+2.2*incident);
+    }
     float3 baseFresnel=f0+(1-f0)*pow(path,5);
     base+=reflected*baseFresnel*(1-.84*s.finish.y);
 

@@ -78,8 +78,11 @@ export async function exportCar(id) {
     const tile = paint && !m.defines?.SF26_LIVERY ? undefined : textures.get(m.map?.image)
     const rotation = new T.Matrix3().getNormalMatrix(matrixWorld)
     const sign = matrixWorld.determinant() < 0
+    // Values above one select the fine-flake BRDF in studio.hlsl.
     const tag = paint
-      ? 0.72
+      ? m.defines.FINE_FLAKES
+        ? 2
+        : 0.72
       : decal
         ? -6
         : /tyre|Tire|Rubber_Rough|pneu/.test(m.name)

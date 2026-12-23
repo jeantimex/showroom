@@ -143,17 +143,24 @@ float3 environment(float3 d, float roughness) {
     return lerp(sky.ggg,sky,.45);
 }
 
+// Reflection hits use the probe lighting from the actual hit position.
+#ifdef SHOWROOM_DXR
+float4 hallLight(Surface s,float3 d) {
+    const bool capture=true;
+    float3 p=s.position;
+#else
 float4 hallPS(Surface s) : SV_Target {
     float3 p=s.position;
     float3 d=normalize(p-eye);
-    float3 n=normalize(s.normal);
-    int material=int(s.finish.z+.5);
     bool capture=lens.w>0;
     if(!capture) {
         // Peel away the roof and near walls when orbiting outside the room.
         if(eye.y>4.1 && p.y>4.1) discard;
         if(max(abs(eye.x),abs(eye.z))>8 && dot(p.xz,eye.xz)>60) discard;
     }
+#endif
+    float3 n=normalize(s.normal);
+    int material=int(s.finish.z+.5);
     if(material==4) {
         float2 uv=skyUV(d);
         bool roof=p.y>4.8;
@@ -206,6 +213,10 @@ float3 reflection(float3 p, float3 r, float rough) {
     float3 broad=lerp(float3(.11,.12,.14),environment(r,rough)*1.6,smoothstep(-.2,.2,r.y));
     return lerp(sharp,broad,.12+.88*smoothstep(.07,.42,rough));
 }
+
+#ifdef SHOWROOM_DXR
+#include "reflections.hlsli"
+#endif
 
 // Smooth, body-fixed grain. Blend between cell sizes as the pixel footprint changes.
 float3 grainHash(float3 cell) {
@@ -261,6 +272,9 @@ float3 arancio(Surface s, float3 n, float3 v, float3 diffuse, float footprint, f
     float3 ray=reflect(-v,normalize(n+.003*peel));
     float rough=min(.18,.035+.18*variation);
     float3 gloss=reflection(s.position,ray,rough);
+#ifdef SHOWROOM_DXR
+    gloss=traceReflection(s.position+.003*n,ray,gloss,.78,rough);
+#endif
     float3 haze=reflection(s.position,ray,rough+.13);
     gloss=lerp(gloss,haze,(.17+.22*loading)*(1-.58*facing));
     float luminance=dot(gloss,weights);
@@ -425,6 +439,13 @@ float4 studioPS(float4 pixel : SV_Position, out float depth : SV_Depth) : SV_Tar
     float rough=lerp(clamp(.39*.94*stone.g-.12*grain,.23,.4),.65,seam);
     float2 ripple=(stone.ba*2-1)*.002+(fine.ba*2-1)*.003*detail;
     float3 bounce=floorReflection(uv+ripple,rough,light,grazing);
+#ifdef SHOWROOM_DXR
+    // Preserve the broad filtered lobe of the honed stone.
+    if(ray.y<0 && max(abs(p.x),abs(p.z))<10.8) {
+        float3 r=normalize(reflect(normalize(ray),normalize(float3(ripple.x,1,ripple.y))));
+        bounce=traceReflection(p,r,bounce,.15*(1-seam),rough);
+    }
+#endif
     float spec=(.17+.22*pow(grazing,5))*(1-.9*(rough-.25));
     float3 c=ground*light*(1-.32*seam)+bounce*spec*smoothstep(0,.6,light);
     c*=baseAO*smoothstep(0,.58,light);
@@ -468,6 +489,9 @@ float4 windowLight(Surface s, bool refractCabin) {
     float transmission=pow(.65,.35+.65*opticalDepth)*(1-fresnel);
     float rough=lerp(.044,.047,smoothstep(.64,.94,abs(n.x)));
     float3 radiance=reflection(s.position,reflect(ray,n),rough);
+#ifdef SHOWROOM_DXR
+    radiance=traceReflection(s.position+.003*n,reflect(ray,n),radiance,.84,rough);
+#endif
     // Reinforce the narrow fluorescent highlight lost in the mip filter.
     float peak=dot(radiance,float3(.2126,.7152,.0722));
     float3 reflected=radiance*fresnel*(1.5+.85*smoothstep(2,7,peak));

@@ -7,6 +7,7 @@ import { PNG } from 'pngjs'
 
 const out = new URL('./out/', import.meta.url)
 const executable = fileURLToPath(new URL('showroom.exe', out))
+const dxr = argv.includes('--dxr')
 const modes = ['taa']
 if (argv.includes('--dlaa') || argv.includes('--dlss')) modes.push('dlaa')
 if (argv.includes('--dlss')) modes.push('dlss')
@@ -22,12 +23,23 @@ function readFrame(mode, height, panel = false) {
 
 for (const mode of modes) {
   const args = mode === 'taa' ? [] : ['--' + mode]
+  if (dxr) args.push('--dxr')
   execFileSync(executable, [...args, '--capture-sizes'], { stdio: 'inherit' })
   // The last capture returns to 720p after the 4K frame, testing both
   // directions of a resize on a single device and swap chain.
-  const reference = readFrame(mode, 720)
+  const key = dxr ? 'dxr-' + mode : mode
+  const reference = readFrame(key, 720)
+  if (dxr) {
+    const off = readFileSync(new URL('resolution-' + key + '-off.rgba', out))
+    assert.equal(off.length, reference.length)
+    let changed = 0
+    for (let i = 0; i < off.length; i += 4) {
+      if (Math.abs(reference[i] - off[i]) > 10) changed++
+    }
+    assert(changed > 1000 && changed < 150000, 'Unexpected DXR reflection coverage')
+  }
   for (const height of [1080, 1440, 2160]) {
-    const frame = readFrame(mode, height)
+    const frame = readFrame(key, height)
     const scale = height / 720
     const width = 1280 * scale
     let error = 0
@@ -45,7 +57,7 @@ for (const mode of modes) {
     assert(mae < 10, 'Framing or lighting changed on resize')
     globalThis.console.log({ mode, width, height, mae })
     if (height === 2160) {
-      const panel = readFrame(mode, height, true)
+      const panel = readFrame(key, height, true)
       let lit = 0
       for (let i = 0; i < 800 * width * 4; i += 4)
         if (panel[i + 1] > 220 && panel[i + 2] < 150) lit++

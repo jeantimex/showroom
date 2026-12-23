@@ -30,6 +30,26 @@ The window fits the available desktop at 16:9. If the selected output is larger,
 
 Run `node research/native/resolutions.mjs` for native TAA captures. Add `--dlaa` for DLAA or `--dlss` for all three modes on supported hardware. The test cycles through the outputs on one swap chain per mode, checks framing and saves full-resolution PNGs such as `out/resolution-dlaa-2160.png`. The regular comparison suite stays at 720p.
 
+## DXR reflections
+
+Run `.\research\native\out\showroom.exe --dlaa --1440p --dxr` to start with reflections enabled. Press **X** in the viewer to switch them on or off. The title shows the active state. The default is off. The feature also works with native TAA, MSAA and DLSS Quality. Diagnostic views use the raster path.
+
+The build uses the Windows SDK's DXC when available. Rerun build.cmd after shader edits to refresh the compiled ray tracing variants. The viewer checks for DXR tier 1.1 and Shader Model 6.5 and falls back to raster reflections when unavailable.
+
+One inline ray per shaded paint, cabin glass or floor pixel tests the static hall and opaque vehicle triangles. The hit supplies a single reflected lighting sample. Car hits use approximate diffuse shading. The probe still supplies rough lobes and misses, and the filtered planar pass preserves the broad floor reflection. The floor is analytic and doesn't participate as a triangle hit. The acceleration structures assume a stationary car and are allocated on first use.
+
+Run `node research/native/resolutions.mjs --dxr --dlss` to test all three temporal modes, including a toggle back to raster. Drop the final flag for TAA alone. Captures use the `out/resolution-dxr-` prefix.
+
+## DLSS 5 Neural Rendering access
+
+Checked 2026-12-22. [NVIDIA's developer forum response](https://forums.developer.nvidia.com/t/official-dlss-5-neural-rendering-plugin-access-for-unreal-engine-5-8-2/382731/11) describes partner-only access. The [DLSS download page](https://developer.nvidia.com/rtx/dlss) and [Streamline releases](https://github.com/NVIDIA-RTX/Streamline/releases) list no public Neural Rendering SDK in this check.
+
+The installed Streamline 2.14.16 headers define `kFeatureDLSS_NR` (1004). The package lacks `sl.dlss_nr.dll` and an NR integration guide. The probe checks for that file only. Its presence alone would leave driver support and actual NR execution unverified. The viewer evaluates `kFeatureDLSS` for DLAA and Quality.
+
+[NVIDIA's research overview](https://research.nvidia.com/labs/adlr/DLSS5/) describes rendered color, motion vectors, temporal state and artistic controls. The viewer already produces color and camera motion vectors and handles history resets. The public research leaves the exact integration contract open.
+
+When an official SDK becomes available, verify licensing, runtime requirements, buffer formats, motion conventions, history ownership and placement relative to grading and UI. Query NR support on the active adapter and verify a successful evaluation before showing an active status. Compare matched captures during orbit, camera cuts and resolution changes, keeping the existing paths available for fallback.
+
 ## Optional Streamline capability check
 
 The Windows x64 setup script downloads the [NVIDIA Streamline 2.14.16 release](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16), verifies the pinned SHA-256 and extracts headers, binaries and licenses under the ignored `out/streamline` directory. Review the bundled licenses before redistributing any binaries. Rebuild after setup.

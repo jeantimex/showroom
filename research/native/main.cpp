@@ -31,6 +31,8 @@ constexpr UINT shadowSRV = floorSRV+2+2*floorLevels, shadowSize = 2048;
 constexpr UINT aoRT = floorRT+2*floorLevels, aoSRV = shadowSRV+3;
 constexpr UINT historyRT = aoRT+2, guideSRV = aoSRV+2, historySRV = guideSRV+3;
 constexpr UINT gradeRT=historyRT+2, gradeSRV=historySRV+3;
+constexpr UINT raySRV=gradeSRV+1;
+bool rayAvailable=false, rayEnabled=false;
 int sharpness=54;
 bool sharpenEnabled=true;
 bool temporalEnabled = true;
@@ -108,6 +110,9 @@ struct Studio {
     Resource graded;
     ComPtr<ID3D12PipelineState> statusPass;
     Resource statusBuffer;
+    ComPtr<ID3D12PipelineState> rayCar, rayWindow, rayFloor;
+    Resource blas, tlas, rayMeshes[2];
+    bool lastRays=false;
     bool lastDlss = false, lastQuality = false;
     ComPtr<ID3D12DescriptorHeap> rtv, dsv, srv;
     Resource colors[2], multisample, depth, textures[4], probe, readback[4], shadow, piers;
@@ -261,7 +266,8 @@ struct Studio {
         D3D12_DESCRIPTOR_RANGE source{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,9,0,0};
         D3D12_DESCRIPTOR_RANGE shadowMap{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,10,0,0};
         D3D12_DESCRIPTOR_RANGE guidesRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,3,12,0,0};
-        D3D12_ROOT_PARAMETER params[9]{};
+        D3D12_DESCRIPTOR_RANGE geometry{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,4,17,0,0};
+        D3D12_ROOT_PARAMETER params[11]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         params[0].Constants.Num32BitValues = sizeof(Camera)/4;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -282,6 +288,10 @@ struct Studio {
         params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
         params[8].Descriptor.ShaderRegister = 15;
         params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        params[9]=params[8];
+        params[9].Descriptor.ShaderRegister=16;
+        params[10]=params[1];
+        params[10].DescriptorTable={1,&geometry};
         D3D12_STATIC_SAMPLER_DESC sampler{};
         sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
         sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
@@ -322,16 +332,33 @@ struct Studio {
         p.RTVFormats[0] = outputs[1];
         p.DSVFormat = DXGI_FORMAT_D32_FLOAT;
         p.SampleDesc.Count = 4;
-        auto make = [&](const char* vertex, const char* pixel, ID3D12PipelineState** state) {
+        auto make = [&](const char* vertex, const char* pixel, ID3D12PipelineState** state, ID3D12PipelineState** dxr=nullptr) {
             auto vs = shader(vertex, "vs_5_0"), ps = shader(pixel, "ps_5_0");
             p.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
             p.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
             check(device->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(state)));
+            if (dxr && rayAvailable) {
+                auto file=std::filesystem::path(pixel).replace_extension(".dxil");
+                ComPtr<ID3DBlob> code,vertexCode;
+                auto vertexFile=std::filesystem::path(vertex).replace_extension(".dxil");
+                auto variant=p;
+                HRESULT hr=D3DReadFileToBlob(file.c_str(),&code);
+                if (SUCCEEDED(hr)) hr=D3DReadFileToBlob(vertexFile.c_str(),&vertexCode);
+                if (SUCCEEDED(hr)) {
+                    variant.VS={vertexCode->GetBufferPointer(),vertexCode->GetBufferSize()};
+                    variant.PS={code->GetBufferPointer(),code->GetBufferSize()};
+                    hr=device->CreateGraphicsPipelineState(&variant,IID_PPV_ARGS(dxr));
+                }
+                if (FAILED(hr)) {
+                    std::fprintf(stderr,"DXR unavailable for %s (0x%08lX)\n",pixel,hr);
+                    rayAvailable=false;
+                }
+            }
         };
         p.DepthStencilState.DepthEnable = TRUE;
         p.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
         p.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-        make("studioVS", "studioPS", &studio);
+        make("studioVS", "studioPS", &studio,&rayFloor);
         const D3D12_INPUT_ELEMENT_DESC layout[] = {
             {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
             {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
@@ -340,7 +367,7 @@ struct Studio {
         };
         p.InputLayout = {layout, 4};
         p.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
-        make("carVS", "carPS", &car);
+        make("carVS", "carPS", &car,&rayCar);
         make("carVS", "hallPS", &hall);
         auto& blend = p.BlendState.RenderTarget[0];
         blend.BlendEnable = TRUE;
@@ -353,7 +380,7 @@ struct Studio {
         p.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         make("carVS","lensPS",&lenses);
         blend.SrcBlend = D3D12_BLEND_ONE;
-        make("carVS","windowPS",&glazing);
+        make("carVS","windowPS",&glazing,&rayWindow);
         make("carVS","mirrorWindowPS",&reflectedGlazing);
         blend.BlendEnable = FALSE;
         auto depthOnly = p;
@@ -432,7 +459,7 @@ struct Studio {
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&dsv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        heap.NumDescriptors = gradeSRV+1;
+        heap.NumDescriptors = raySRV+4;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&srv)));
         auto image=allocateTargets();
         initOutput(window,factory.Get(),captureDisplay,image);
@@ -443,7 +470,16 @@ struct Studio {
         loadTexture(4,"concrete.bin",1024,1024);
         loadTexture(5,"floor.bin",1024,1024,6);
         loadTexture(shadowSRV+1,"piers.bin",1536,1536);
+#ifdef SHOWROOM_DXR
+        D3D12_FEATURE_DATA_D3D12_OPTIONS5 options{};
+        D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_5};
+        rayAvailable=SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5,&options,sizeof(options))) &&
+            options.RaytracingTier>=D3D12_RAYTRACING_TIER_1_1 &&
+            SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL,&model,sizeof(model))) &&
+            model.HighestShaderModel>=D3D_SHADER_MODEL_6_5;
+#endif
         pipelines();
+        if (rayEnabled && !rayAvailable) std::puts("DXR unavailable, using raster reflections");
         captureHall();
         initFloor();
         captureShadow();
@@ -842,10 +878,104 @@ struct Studio {
         submit(false);
     }
 
-    void drawObjects() {
+    // Static world-space geometry. Keep only the acceleration structures and
+    // local vertex/index copies after the first frame with reflections enabled.
+    void initRays() {
+        ComPtr<ID3D12Device5> dxr;
+        ComPtr<ID3D12GraphicsCommandList4> commands;
+        check(device.As(&dxr));
+        check(list.As(&commands));
+        check(allocator->Reset());
+        check(list->Reset(allocator.Get(),nullptr));
+        D3D12_RAYTRACING_GEOMETRY_DESC geometry[2]{};
+        auto handle=srv->GetCPUDescriptorHandleForHeapStart();
+        UINT step=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        handle.ptr+=raySRV*step;
+        for (UINT i=0;i<2;++i) {
+            const Mesh& mesh=i ? vehicle : room;
+            auto& local=rayMeshes[i];
+            local=resource(D3D12_HEAP_TYPE_DEFAULT,mesh.data->GetDesc(),D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyBufferRegion(local.Get(),0,mesh.data.Get(),0,mesh.data->GetDesc().Width);
+            transition(local.Get(),D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            auto& g=geometry[i];
+            g.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+            g.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
+            auto& t=g.Triangles;
+            t.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
+            t.IndexFormat=DXGI_FORMAT_R32_UINT;
+            t.VertexCount=mesh.vertices;
+            t.IndexCount=mesh.opaque();
+            t.VertexBuffer={local->GetGPUVirtualAddress(),stride};
+            t.IndexBuffer=t.VertexBuffer.StartAddress+mesh.vertices*stride;
+            D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+            view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            view.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;
+            view.Buffer.NumElements=mesh.vertices;
+            view.Buffer.StructureByteStride=stride;
+            device->CreateShaderResourceView(local.Get(),&view,handle);
+            handle.ptr+=step;
+            view.Buffer.FirstElement=mesh.vertices*stride/4;
+            view.Buffer.NumElements=mesh.opaque();
+            view.Buffer.StructureByteStride=4;
+            device->CreateShaderResourceView(local.Get(),&view,handle);
+            handle.ptr+=step;
+        }
+        auto allocate=[&](UINT64 bytes,D3D12_RESOURCE_STATES state) {
+            D3D12_RESOURCE_DESC desc{};
+            desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;
+            desc.Width=bytes;
+            desc.Height=desc.SampleDesc.Count=1;
+            desc.DepthOrArraySize=desc.MipLevels=1;
+            desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+            desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+            return resource(D3D12_HEAP_TYPE_DEFAULT,desc,state);
+        };
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS bottom{},top{};
+        bottom.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+        bottom.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+        bottom.NumDescs=2;
+        bottom.pGeometryDescs=geometry;
+        top.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+        top.NumDescs=1;
+        D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO lower{},upper{};
+        dxr->GetRaytracingAccelerationStructurePrebuildInfo(&bottom,&lower);
+        dxr->GetRaytracingAccelerationStructurePrebuildInfo(&top,&upper);
+        auto scratch=allocate(std::max(lower.ScratchDataSizeInBytes,upper.ScratchDataSizeInBytes),
+                              D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        blas=allocate(lower.ResultDataMaxSizeInBytes,D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
+        tlas=allocate(upper.ResultDataMaxSizeInBytes,D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
+        D3D12_RAYTRACING_INSTANCE_DESC instance{};
+        instance.Transform[0][0]=instance.Transform[1][1]=instance.Transform[2][2]=1;
+        instance.InstanceMask=255;
+        instance.AccelerationStructure=blas->GetGPUVirtualAddress();
+        auto upload=buffer(sizeof(instance),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        void* mapped;
+        check(upload->Map(0,nullptr,&mapped));
+        std::memcpy(mapped,&instance,sizeof(instance));
+        upload->Unmap(0,nullptr);
+        top.InstanceDescs=upload->GetGPUVirtualAddress();
+        auto build=[&](auto inputs,Resource& result) {
+            D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC desc{};
+            desc.Inputs=inputs;
+            desc.DestAccelerationStructureData=result->GetGPUVirtualAddress();
+            desc.ScratchAccelerationStructureData=scratch->GetGPUVirtualAddress();
+            commands->BuildRaytracingAccelerationStructure(&desc,0,nullptr);
+            // Order both the AS dependency and reuse of the scratch buffer.
+            D3D12_RESOURCE_BARRIER barrier{};
+            barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            commands->ResourceBarrier(1,&barrier);
+        };
+        build(bottom,blas);
+        build(top,tlas);
+        submit(false);
+        std::puts("DXR 1.1 inline reflections ready");
+    }
+
+    void drawObjects(bool rays=false) {
         list->SetPipelineState(hall.Get());
         drawMesh(room);
-        list->SetPipelineState(car.Get());
+        list->SetPipelineState(rays ? rayCar.Get() : car.Get());
         list->SetGraphicsRootDescriptorTable(6,srvHandle(shadowSRV));
         drawMesh(vehicle);
         list->SetPipelineState(lenses.Get());
@@ -873,7 +1003,7 @@ struct Studio {
             list->OMSetRenderTargets(1,&color,FALSE,&z);
             list->SetGraphicsRootDescriptorTable(5,srvHandle(shadowSRV+2));
         }
-        list->SetPipelineState(mirrored ? reflectedGlazing.Get() : glazing.Get());
+        list->SetPipelineState(mirrored ? reflectedGlazing.Get() : lastRays ? rayWindow.Get() : glazing.Get());
         list->DrawIndexedInstanced(vehicle.panes,1,vehicle.indices-vehicle.panes,0,0);
         if (!mirrored)
             transition(guides[0].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
@@ -1001,6 +1131,10 @@ struct Studio {
         // Render into the top-left active rectangle of the full-size targets.
         const UINT width=quality ? dlss->qualityWidth : W;
         const UINT height=quality ? dlss->qualityHeight : H;
+        const bool rays=rayEnabled && rayAvailable && displayMode==1;
+        if (rays && !tlas) initRays();
+        if (lastRays!=rays) history=false;
+        lastRays=rays;
         bool failed=false;
         UINT i = swap ? swap->GetCurrentBackBufferIndex() : 0;
         check(allocator->Reset());
@@ -1057,11 +1191,15 @@ struct Studio {
         setViewport(width,height);
         list->OMSetRenderTargets(1,&color,FALSE,&z);
         list->ClearDepthStencilView(z,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);
-        list->SetPipelineState(studio.Get());
+        if (rays) {
+            list->SetGraphicsRootShaderResourceView(9,tlas->GetGPUVirtualAddress());
+            list->SetGraphicsRootDescriptorTable(10,srvHandle(raySRV));
+        }
+        list->SetPipelineState(rays ? rayFloor.Get() : studio.Get());
         list->SetGraphicsRoot32BitConstants(0,sizeof(Camera)/4,&camera,0);
         list->SetGraphicsRootDescriptorTable(4,srvHandle(floorSRV));
         list->DrawInstanced(3,1,0,0);
-        drawObjects();
+        drawObjects(rays);
         drawWindows(false);
 
         // Resolve HDR and display independently. Resolve depth and motion together.
@@ -1242,6 +1380,10 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         InvalidateRect(h,nullptr,FALSE);
         return 0;
     case WM_KEYDOWN:
+        if (w=='X' && rayAvailable && !(l & (1<<30))) {
+            rayEnabled=!rayEnabled;
+            InvalidateRect(h,nullptr,FALSE);
+        }
         if (w=='R' && !(l & (1<<30))) {
             requestedSize=(requestedSize+1)%sizeCount;
             InvalidateRect(h,nullptr,FALSE);
@@ -1313,6 +1455,7 @@ int main(int argc,char** argv) try {
     bool explicitSize=false;
     int count=1;
     for (int i=1;i<argc;++i) {
+        if (std::string(argv[i])=="--dxr") { rayEnabled=true; continue; }
         UINT j=0;
         while (j<sizeCount && std::string(argv[i])!=sizes[j].flag) ++j;
         if (j==sizeCount) argv[count++]=argv[i];
@@ -1426,6 +1569,8 @@ int main(int argc,char** argv) try {
     if (captureSizes) {
         const bool requestedQuality=std::string(argv[1])=="--dlss";
         const std::string mode=requestedQuality ? "dlss" : requestedNvidia ? "dlaa" : "taa";
+        const std::string prefix=rayEnabled ? "resolution-dxr-" : "resolution-";
+        if (rayEnabled && !rayAvailable) throw std::runtime_error("DXR required for this capture");
         for (UINT j=0;j<sizeCount;++j) {
             if (j==0) {
                 showStatus=true;
@@ -1436,14 +1581,21 @@ int main(int argc,char** argv) try {
             studio.resize(sizes[requestedSize]);
             fitWindow(h,sizes[requestedSize]);
             for (UINT k=1;k<sampleCount;++k) studio.draw(true);
-            studio.capture("resolution-"+mode+"-"+std::to_string(studio.H),true);
+            studio.capture(prefix+mode+"-"+std::to_string(studio.H),true);
             if (studio.lastDlss!=requestedNvidia || studio.lastQuality!=requestedQuality) return 2;
             std::printf("Captured %s %ux%u\n",mode.c_str(),studio.W,studio.H);
             if (studio.H==2160) {
                 showStatus=true;
-                studio.capture("resolution-"+mode+"-panel",true);
+                studio.capture(prefix+mode+"-panel",true);
                 showStatus=false;
             }
+        }
+        if (rayEnabled) {
+            if (!studio.lastRays) throw std::runtime_error("DXR was inactive");
+            SendMessageW(h,WM_KEYDOWN,'X',0);
+            for (UINT k=1;k<sampleCount;++k) studio.draw(true);
+            studio.capture(prefix+mode+"-off",true);
+            if (studio.lastRays) throw std::runtime_error("DXR toggle failed");
         }
         DestroyWindow(h);
         return 0;
@@ -1553,12 +1705,13 @@ int main(int argc,char** argv) try {
                 fitWindow(h,sizes[requestedSize]);
             }
             studio.draw();
-            if (requestedNvidia) {
+            {
                 const wchar_t* aa=displayMode!=1 ? L"Guide" : studio.lastQuality ? L"DLSS Quality" :
                     studio.lastDlss ? L"DLAA" :
                     temporalEnabled ? L"TAA" : L"MSAA";
                 std::wstring title=std::wstring(L"Showroom / D3D12  |  ")+aa+
-                    (dlssAvailable ? L"  |  Q DLSS Quality/DLAA   D NVIDIA/TAA" : L"  |  NVIDIA unavailable")+
+                    (rayAvailable ? (studio.lastRays ? L"  |  X DXR reflections ON" : L"  |  X DXR reflections OFF") : L"  |  DXR unavailable")+
+                    (dlssAvailable ? L"  |  Q DLSS Quality/DLAA   D NVIDIA/TAA" : requestedNvidia ? L"  |  NVIDIA unavailable" : L"")+
                     L"   T Temporal on/off   H Status   1 Color   2 HDR   3 Depth   4 Motion   5 GTAO";
                 if (title!=lastTitle) {
                     lastTitle=title;

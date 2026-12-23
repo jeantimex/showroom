@@ -34,6 +34,7 @@ async function tune(root, signal) {
   root.traverse(({ material: m }) => {
     if (!m?.isMeshStandardMaterial || seen.has(m)) return
     seen.add(m)
+    if (m.name === 'paint') m.defines.FINE_FLAKES = 1
     if (m.name === 'black_refl') {
       m.roughness = 0.2
       m.metalness = 0.45

@@ -80,15 +80,24 @@ export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
         #endif
         // Keep flake orientations fixed to the body as the camera orbits.
         // Grain and peel are sampled in metres, but the BRDF uses view space.
-        // Flakes are .4 mm wide. Farther away, step up through coarser cells so
-        // the grain stays about a pixel wide instead of averaging to nothing.
         float sampleSize=length(fwidth(paintPoint));
+        #ifdef FINE_FLAKES
+        // Two fixed scales represent groups of unresolved flakes. Filter the
+        // fine variation first, without enlarging the grains at a distance.
+        float groupBlend=smoothstep(.00035,.0024,sampleSize);
+        vec3 pearlGrain=mix(peelNoise(paintPoint*1650.),
+          peelNoise(paintPoint*610.),groupBlend);
+        vec3 grain=mat3(viewMatrix)*pearlGrain;
+        float grainFade=inversesqrt(1.+pow(sampleSize*285.,2.));
+        #else
+        // Coarser metallic finishes keep visible grain at showroom distances.
         float octave=max(0.,log2(max(sampleSize,1.e-6)*2400.));
         float cells=2400.*exp2(-floor(octave));
         vec3 grain=mat3(viewMatrix)*mix(
           paintNoise(floor(paintPoint*cells)),
           paintNoise(floor(paintPoint*cells*.5)),fract(octave));
         float grainFade=1.-.6*smoothstep(1.,4.5,octave);
+        #endif
         float fade=1.-smoothstep(.0003,.00165,sampleSize);
         // Dense flakes screen the diffuse base and redirect more light
         // into a broad metallic reflection underneath the clear varnish.
@@ -228,6 +237,10 @@ export function studioReflections(car) {
               // Keep the broad base dominant at grazing angles. Tilted flakes
               // catch a tighter image of the softboxes on face-on panels.
               weight=mix(weight,.68*mix(.26,1.,facing),loading);
+              #ifdef FINE_FLAKES
+                // Pearl white has a weak dielectric sheen even at low metalness.
+                weight=max(weight,.09*smoothstep(.1,.75,facing));
+              #endif
               radiance=mix(radiance,flakes,weight);
               // Return a small neutral component from exposed aluminium flakes.
               // Only bright incident light can lift the pigment toward silver.
@@ -263,10 +276,26 @@ export function studioReflections(car) {
             // Whites show the same variation more, so give them less.
             float white=smoothstep(.45,.8,min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b)));
             float lean=dot(grain,vec3(.45,.75,.48));
+            #ifdef FINE_FLAKES
+            // Diffuse light reveals fine grain. Only a few orientations
+            // catch a bright source as the viewing direction changes.
+            float alignment=dot(grain,reflect(-geometryViewDir,normal));
+            float sheen=smoothstep(.24,.47,alignment)*grainFade;
+            float incident=smoothstep(.16,1.4,glint);
+            float pearlKey=0.;
+            if(dot(daylightSlope,daylightSlope)>0.){
+              vec3 L=normalize(vec3(daylightSlope.x,1.,daylightSlope.y));
+              pearlKey=max(0.,dot(inverseTransformDirection(normal,viewMatrix),L))
+                *roofLight(roomPoint,daylightSlope);
+            }
+            iblIrradiance*=1.+.072*pearlGrain.z*grainFade;
+            radiance+=vec3(1.,.98,.94)*sheen*(.45+1.6*incident+4.*pearlKey);
+            #else
             float tone=max(.3,1.+lean*.55*grainFade*mix(.75,1.,metalnessFactor)
               *mix(.45,1.,facing)*(1.-.8*white));
             radiance*=tone;
             iblIrradiance*=tone;
+            #endif
             // A photographer exposes and balances for a white car, so its shaded
             // sides stay white rather than turning the blue grey of the sky.
             float fill=dot(iblIrradiance,vec3(.2126,.7152,.0722));

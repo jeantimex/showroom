@@ -400,7 +400,8 @@ float4 studioPS(float4 pixel : SV_Position, out float depth : SV_Depth) : SV_Tar
     c*=baseAO*smoothstep(0,.58,light);
     float4 clip=mul(float4(p,1),viewProjection);
     depth=ray.y<0 ? saturate(clip.z/clip.w) : 1;
-    return float4(c,1);
+    // Reduce extra screen-space darkening inside the existing contact mask.
+    return float4(c,light);
 }
 
 Texture2DMS<float4,4> hdrSamples : register(t0);
@@ -470,6 +471,91 @@ float4 windowLight(Surface s, bool refractCabin) {
 float4 windowPS(Surface s) : SV_Target { return windowLight(s,true); }
 float4 mirrorWindowPS(Surface s) : SV_Target { return windowLight(s,false); }
 
+float3 viewPoint(int2 at) {
+    float d=depthSamples.Load(clamp(at,0,int2(viewport)-1),0);
+    float z=lens.x*lens.y/(lens.y-d*(lens.y-lens.x));
+    return float3(((at+.5)/viewport*2-1)*float2(aspect,-1)*lens.z,-1)*z;
+}
+
+float3 surfaceStep(float3 p,int2 at,int2 stepUV) {
+    float3 a=viewPoint(at+stepUV)-p, b=p-viewPoint(at-stepUV);
+    return abs(a.z)<abs(b.z) ? a : b;
+}
+
+float horizon(float3 p,float3 v,int2 at) {
+    if(any(at<0)||any(at>=int2(viewport))) return -1;
+    float3 delta=viewPoint(at)-p;
+    if(abs(delta.z)>1.2) return -1;
+    return dot(v,delta)*rsqrt(max(1e-8,dot(delta,delta)))-.01;
+}
+
+// Integrate the two horizon arcs of each view-aligned slice. Store
+// positive view depth alongside visibility for bilateral reconstruction.
+float2 gtaoPS(float4 pixel : SV_Position) : SV_Target {
+    uint2 cell=uint2(pixel.xy);
+    int2 at=int2(cell)*2+1;
+    float3 p=viewPoint(at);
+    float z=-p.z;
+    if(z>=17) return float2(1,z);
+    float3 v=normalize(-p);
+    float3 n=normalize(cross(surfaceStep(p,at,int2(0,1)),surfaceStep(p,at,int2(1,0))));
+    if(dot(n,v)<0) n=-n;
+    float radius=.42*.5*viewport.y/(lens.z*z);
+    float jitter=frac((cell.x%5u+5u*(cell.y%5u))*.36);
+    float sum=0;
+    [loop] for(int i=0;i<3;++i){
+        float angle=(i+jitter)*3.14159265/3;
+        float3 dir=float3(cos(angle),sin(angle),0);
+        float3 tangent=normalize(dir-v*dot(v,dir));
+        float2 projected=float2(dot(n,tangent),dot(n,v));
+        projected*=rsqrt(max(1e-7,dot(projected,projected)));
+        float2 h=float2(-projected.x,projected.x);
+        [loop] for(int j=1;j<=6;++j){
+            int2 offset=int2(round(dir.xy*float2(1,-1)*radius*pow(saturate(j/6.),1.4)));
+            float2 hit=float2(horizon(p,v,at+offset),horizon(p,v,at-offset));
+            h+=max(0,hit-h)*lerp(1,2./(j+1),.6);
+        }
+        h=clamp(h,-1,1);
+        float2 arc=acos(h)-h*sqrt(saturate(1-h*h));
+        sum+=.5*(projected.y*(2-dot(h,h))+projected.x*(arc.x-arc.y));
+    }
+    return float2(pow(saturate(sum/3),1.15),z);
+}
+
+float2 aoAt(int2 at) {
+    return sourceLevel.Load(int3(clamp(at,0,int2(viewport*.5)-1),0)).rg;
+}
+
+float depthSlope(int2 at,int2 axis,float z) {
+    float a=aoAt(at+axis).y-z, b=z-aoAt(at-axis).y;
+    return abs(a)<abs(b) ? a : b;
+}
+
+float2 smoothPS(float4 pixel : SV_Position) : SV_Target {
+    int2 at=int2(pixel.xy);
+    float z=aoAt(at).y;
+    // Account for the slope of the floor before rejecting depth edges.
+    float2 slope=float2(depthSlope(at,int2(1,0),z),depthSlope(at,int2(0,1),z));
+    float2 sum=0;
+    for(int y=-2;y<=2;++y) for(int x=-2;x<=2;++x){
+        float2 tap=aoAt(at+int2(x,y));
+        float gap=tap.y-z-dot(slope,float2(x,y));
+        sum+=float2(tap.x,1)/(1+45*abs(gap));
+    }
+    return float2(sum.x/sum.y,z);
+}
+
+float contactVisibility(float2 pixel,float z) {
+    if(z>=17) return 1;
+    float2 sum=0;
+    for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x){
+        float2 uv=(pixel-.5+2.6*float2(x,y))/viewport;
+        float2 tap=sourceLevel.SampleLevel(clampUV,uv,0).rg;
+        sum+=float2(tap.x,1)/(1+45*abs(tap.y-z));
+    }
+    return lerp(sum.x/sum.y,1,smoothstep(11,17,z));
+}
+
 struct Frame {
     float4 display : SV_Target0;
     float4 hdr : SV_Target1;
@@ -501,7 +587,12 @@ Frame resolvePS(float4 pixel : SV_Position) {
     float4 previous=mul(world,previousVP);
     float2 oldUV=previous.xy/max(.0001,previous.w)*float2(.5,-.5)+.5;
     o.velocity=moved && previous.w>.0001 ? (oldUV-uv)*viewport : 0;
+    float visibility=contactVisibility(pixel.xy,viewZ);
+    float luminance=dot(o.hdr.rgb,float3(.2126,.7152,.0722));
+    float weight=smoothstep(.25,.86,o.hdr.a)*(1-smoothstep(.4,1.3,luminance));
+    o.hdr=float4(o.hdr.rgb*lerp(1,visibility,.55*weight),1);
     o.display=float4(film(o.hdr.rgb*(mode==2 ? .25 : 1),pixel.xy/viewport),1);
+    if(mode==5)o.display=float4(visibility.xxx,1);
     if(mode==3)o.display=float4((1-smoothstep(3,13,viewZ)).xxx,1);
     if(mode==4){
         float speed=length(o.velocity);

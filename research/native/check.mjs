@@ -120,7 +120,7 @@ function checkHall(data, depth) {
 }
 
 let first, previousHDR
-for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear', 'hero', 'cabin']) {
+for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear', 'hero', 'ao', 'cabin']) {
   const data = read(name, 'rgba', Uint8Array, 4)
   const hdr = read(name, 'hdr16', Float16Array, 4)
   const depth = read(name, 'depth32', Float32Array, 1)
@@ -153,6 +153,18 @@ for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear', 'hero', 'c
     assert(metres(580, 380) > 3 && metres(1080, 380) < 2.5, 'Lost cabin depth')
   } else assert(near > 0 && near < 0.995 && far > 0.997 && far < 1, 'Invalid device depth')
   if (name === 'hero') checkHall(data, depth)
+  if (name === 'ao') {
+    assert(
+      hdr.every((v, i) => v === previousHDR[i]),
+      'AO preview changed the HDR guide',
+    )
+    const visibility = (x, y) => data[(y * width + x) * 4]
+    assert(visibility(680, 348) < 180, 'Missing front wheel arch occlusion')
+    assert(visibility(420, 540) < 150, 'Missing underbody occlusion')
+    assert(visibility(680, 650) > 248 && visibility(680, 100) > 248, 'Dark open areas')
+    for (let i = 0; i < data.length; i += 4)
+      assert(data[i] === data[i + 1] && data[i] === data[i + 2], 'Expected grayscale visibility')
+  }
   if (name === 'front' || name === 'rear' || name === 'hero')
     assert(paint > 25000 && paint < 520000, 'Paint coverage ' + paint)
   if (name === 'front') first = data

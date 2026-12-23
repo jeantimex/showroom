@@ -21,6 +21,7 @@ constexpr UINT W = 1280, H = 720;
 constexpr UINT probeLevels = 7;
 constexpr UINT floorLevels = 7, floorRT = 7+6*(probeLevels-1), floorSRV = 7+probeLevels-1;
 constexpr UINT shadowSRV = floorSRV+2+2*floorLevels, shadowSize = 2048;
+constexpr UINT aoRT = floorRT+2*floorLevels, aoSRV = shadowSRV+3;
 constexpr DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
 UINT displayMode = 1;
 constexpr DXGI_FORMAT outputs[] = {format, DXGI_FORMAT_R16G16B16A16_FLOAT,
@@ -72,6 +73,8 @@ struct Studio {
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> car, hall, studio, resolve, filter, silhouette, downsample;
     ComPtr<ID3D12PipelineState> shadowPass, lenses, saveCabin, glazing, reflectedGlazing;
+    ComPtr<ID3D12PipelineState> occlusionPass[2];
+    Resource occlusion[2];
     struct FloorMap {
         Resource texture;
         UINT width, height, rtvBase, srvBase;
@@ -287,7 +290,8 @@ struct Studio {
         blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
         blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
         blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
-        blend.DestBlendAlpha = D3D12_BLEND_ONE;
+        // Preserve the fraction of uncovered opaque light for the AO composite.
+        blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
         blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         p.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         make("carVS","lensPS",&lenses);
@@ -320,6 +324,9 @@ struct Studio {
         make("studioVS","downsamplePS",&downsample);
         make("studioVS","behindPS",&saveCabin);
         make("studioVS","filterPS",&filter);
+        p.RTVFormats[0] = DXGI_FORMAT_R16G16_FLOAT;
+        make("studioVS","gtaoPS",&occlusionPass[0]);
+        make("studioVS","smoothPS",&occlusionPass[1]);
         p.NumRenderTargets = 4;
         std::copy_n(outputs, 4, p.RTVFormats);
         make("studioVS", "resolvePS", &resolve);
@@ -343,14 +350,14 @@ struct Studio {
         check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heap.NumDescriptors = floorRT+2*floorLevels;
+        heap.NumDescriptors = aoRT+2;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&rtv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
         heap.NumDescriptors = 3;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&dsv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        heap.NumDescriptors = shadowSRV+3;
+        heap.NumDescriptors = aoSRV+2;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&srv)));
         D3D12_RESOURCE_DESC image{};
         image.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -387,6 +394,17 @@ struct Studio {
         auto behind = srv->GetCPUDescriptorHandleForHeapStart();
         behind.ptr += (shadowSRV+2)*device->GetDescriptorHandleIncrementSize(heap.Type);
         device->CreateShaderResourceView(guides[0].Get(),nullptr,behind);
+        auto half = image;
+        half.Width = W/2;
+        half.Height = H/2;
+        half.Format = DXGI_FORMAT_R16G16_FLOAT;
+        for (UINT pass=0; pass<2; ++pass) {
+            occlusion[pass] = resource(D3D12_HEAP_TYPE_DEFAULT,half,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            device->CreateRenderTargetView(occlusion[pass].Get(),nullptr,colorHandle(aoRT+pass));
+            auto inputAO = srv->GetCPUDescriptorHandleForHeapStart();
+            inputAO.ptr += (aoSRV+pass)*device->GetDescriptorHandleIncrementSize(heap.Type);
+            device->CreateShaderResourceView(occlusion[pass].Get(),nullptr,inputAO);
+        }
         if (window) {
             DXGI_SWAP_CHAIN_DESC1 sc{};
             sc.Width = W;
@@ -713,6 +731,23 @@ struct Studio {
             transition(guides[0].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
     }
 
+    void drawOcclusion() {
+        setViewport(W/2,H/2);
+        list->SetGraphicsRootDescriptorTable(1,srvHandle(0));
+        for (UINT pass=0; pass<2; ++pass) {
+            auto* target = occlusion[pass].Get();
+            transition(target,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);
+            auto dest = colorHandle(aoRT+pass);
+            list->OMSetRenderTargets(1,&dest,FALSE,nullptr);
+            list->SetPipelineState(occlusionPass[pass].Get());
+            list->DrawInstanced(3,1,0,0);
+            list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+            transition(target,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            list->SetGraphicsRootDescriptorTable(5,srvHandle(aoSRV+pass));
+        }
+        setViewport(W,H);
+    }
+
     void draw(bool hero=false, bool cabin=false) {
         UINT i = swap ? swap->GetCurrentBackBufferIndex() : 0;
         check(allocator->Reset());
@@ -773,6 +808,7 @@ struct Studio {
         list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
         transition(multisample.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         transition(depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        drawOcclusion();
         ID3D12Resource* targets[] = {colors[i].Get(),guides[0].Get(),guides[1].Get(),guides[2].Get()};
         D3D12_CPU_DESCRIPTOR_HANDLE handles[] = {colorHandle(4+i),colorHandle(1),colorHandle(2),colorHandle(3)};
         for (auto* target : targets)
@@ -806,7 +842,7 @@ struct Studio {
     }
 
     void capture(const std::string& name) {
-        draw(name=="hero",name=="cabin");
+        draw(name=="hero" || name=="ao",name=="cabin");
         const char* suffix[] = {".rgba",".hdr16",".depth32",".motion16"};
         for (UINT j=0; j<4; ++j) {
             void* pixels;
@@ -843,7 +879,7 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         InvalidateRect(h,nullptr,FALSE);
         return 0;
     case WM_KEYDOWN:
-        if (w>='1' && w<='4') {
+        if (w>='1' && w<='5') {
             displayMode=UINT(w-'0');
             InvalidateRect(h,nullptr,FALSE);
         }
@@ -877,6 +913,9 @@ int main(int argc,char** argv) try {
         studio.capture("rear");
         studio.history=false;
         studio.capture("hero");
+        displayMode=5;
+        studio.capture("ao");
+        displayMode=1;
         studio.history=false;
         studio.capture("cabin");
         return 0;
@@ -890,7 +929,7 @@ int main(int argc,char** argv) try {
     constexpr DWORD style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
     RECT area{0,0,W,H};
     AdjustWindowRect(&area,style,FALSE);
-    HWND h=CreateWindowW(wc.lpszClassName,L"Showroom / D3D12  -  Aventador LP 700-4  |  Drag to orbit, scroll to zoom  |  1 Color  2 HDR  3 Depth  4 Motion",
+    HWND h=CreateWindowW(wc.lpszClassName,L"Showroom / D3D12  -  Aventador LP 700-4  |  Drag to orbit, scroll to zoom  |  1 Color  2 HDR  3 Depth  4 Motion  5 GTAO",
         style,CW_USEDEFAULT,CW_USEDEFAULT,area.right-area.left,area.bottom-area.top,nullptr,nullptr,wc.hInstance,nullptr);
     if (!h) throw std::runtime_error("CreateWindow failed");
     Studio studio(h);

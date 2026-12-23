@@ -547,6 +547,36 @@ try {
   let red = 0
   for (let i = 0; i < lit.data.length; i += 4) if (lit.data[i] - dark.data[i] > 50) red++
   assert(red > 5000, 'Model Y rear lighting failed to switch off')
+  // Isolated pearl highlights used to appear on every finish. Sample the
+  // flat bumper strip between the light bar and the plate, away from edges.
+  await p.setViewportSize({ width: 1440, height: 900 })
+  await p.evaluate(() => {
+    const sun = document.querySelector('#sun')
+    if (sun.getAttribute('aria-pressed') !== 'true') sun.click()
+    window.__app.applyShot({
+      state: { id: 'paint' },
+      camera: { position: [1.77, 1.6, 6.15], target: [0, 0.77, 0.5], fov: 23 },
+    })
+  })
+  for (const [name] of catalog['model-y'].vehicle.finishes) {
+    await p.getByTitle(name).evaluate((b) => b.click())
+    await settle()
+    const { data, width } = await pixels(p, 'screenshots/model-y-' + name + '.png', {
+      x: 220,
+      y: 614,
+      width: 464,
+      height: 42,
+    })
+    let spikes = 0
+    for (let y = 2; y < 40; y++) {
+      for (let x = 2; x < 461; x++) {
+        const i = 4 * (y * width + x) + 1
+        const around = (data[i - 4] + data[i + 4] + data[i - width * 4] + data[i + width * 4]) / 4
+        if (data[i] - around > 10) spikes++
+      }
+    }
+    assert(spikes < 80, name + ' bumper glitter spikes ' + spikes)
+  }
   await p.setViewportSize({ width: 1050, height: 650 })
   await p.goto(base + '?capture=1&car=model-y&hall=alpine')
   await settle()

@@ -9,9 +9,9 @@ const finishes = [
   ['Quicksilver', '#969da6', 0.84, 0.34],
   ['Ultra Red', '#a50c19', 0.73, 0.33],
   ['Deep Blue', '#123c8a', 0.77, 0.33],
-  ['Pearl White Multi-Coat', '#fcfbf7', 0.03, 0.36],
+  ['Pearl White Multi-Coat', '#fcfbf7', 0.03, 0.36, { pearl: 1, grain: 1 }],
   ['Stealth Grey', '#434951', 0.83, 0.36],
-  ['Solid Black', '#121319', 0.48, 0.32],
+  ['Solid Black', '#121319', 0.48, 0.32, { grain: 0 }],
 ]
 
 async function tune(root, signal) {
@@ -34,6 +34,7 @@ async function tune(root, signal) {
   root.traverse(({ material: m }) => {
     if (!m?.isMeshStandardMaterial || seen.has(m)) return
     seen.add(m)
+    if (m.name === 'paint') m.defines.FINE_FLAKES = 1
     if (m.name === 'black_refl') {
       m.roughness = 0.2
       m.metalness = 0.45

@@ -20,6 +20,16 @@ The panel is composited after grading and excluded from image comparisons. The c
 
 Press **T** in color mode to toggle temporal antialiasing over 4x MSAA. It starts enabled. A stationary view settles over nine samples and then stops drawing. The color history stores linear HDR and view depth in alternating RGBA16F textures. Camera matrices and motion vectors exclude the subpixel sample offsets. During motion the shader recenters the current sample, reprojects history, rejects depth mismatches and limits old color to the current 3 by 3 neighborhood. Camera cuts and leaving temporal mode discard accumulation. The raw guides remain single-frame inputs.
 
+In color mode, drag **Sharpness** from 0 to 100%, or press **+** and **-** for five-point steps. Toggle it with **S** or click the label. The default 54% approximates the settled Web filter. Moving frames and frames without temporal history use one third of the selected strength. The filter limits sharpening near high-contrast foreground edges. It runs on display-linear color after temporal reconstruction and grading, before sRGB encoding and the panel. Diagnostic views bypass sharpening. Compare `out/taaUnsharpened.png` and `out/taaHero.png` after the native checks.
+
+## Output resolution
+
+Click the resolution row or press **R** to cycle through 720p, 1080p, 1440p and 4K UHD. The viewer starts at 1440p on displays at least 1440 pixels tall, 1080p on displays at least 1080 pixels tall and 720p otherwise. Override this with `--720p`, `--1080p`, `--1440p` or `--4k`. For example, run `.\research\native\out\showroom.exe --dlaa --4k` after setting up Streamline.
+
+The window fits the available desktop at 16:9. If the selected output is larger, Windows scales the preview down. The status row shows render and output dimensions. Switching resolutions resets temporal history and recreates the size-dependent targets while keeping the camera and selected filter.
+
+Run `node research/native/resolutions.mjs` for native TAA captures. Add `--dlaa` for DLAA or `--dlss` for all three modes on supported hardware. The test cycles through the outputs on one swap chain per mode, checks framing and saves full-resolution PNGs such as `out/resolution-dlaa-2160.png`. The regular comparison suite stays at 720p.
+
 ## Optional Streamline capability check
 
 The Windows x64 setup script downloads the [NVIDIA Streamline 2.14.16 release](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16), verifies the pinned SHA-256 and extracts headers, binaries and licenses under the ignored `out/streamline` directory. Review the bundled licenses before redistributing any binaries. Rebuild after setup.
@@ -44,7 +54,7 @@ After the optional setup and build, launch either viewer mode from the repositor
 .\research\native\out\showroom.exe --dlss
 ```
 
-Press **Q** to switch between DLSS Quality and DLAA, **D** to switch between the selected NVIDIA mode and native TAA, or **T** to disable or restore temporal filtering. The title shows the current mode. All paths use 4x MSAA. DLAA runs at 1280 by 720. Quality uses the input size recommended by Streamline, measured at 853 by 480 on the test RTX 5090, and reconstructs 1280 by 720. The normal launch still starts with native TAA.
+Press **Q** to switch between DLSS Quality and DLAA, **D** to switch between the selected NVIDIA mode and native TAA, or **T** to disable or restore temporal filtering. The title shows the current mode. All paths use 4x MSAA. DLAA runs at the selected output size. Quality uses the input size recommended by Streamline for that output. The normal launch still starts with native TAA.
 
 Quality renders the main scene, mirrored scene and guides into the upper-left portion of full-size targets. The input tags and motion vector scale follow the active dimensions. Output, projection aspect ratio and grading stay at display size. The smaller viewport reduces scene shading work, while allocations, clears, mirror resolve and some filtering still cover the full size. Switching NVIDIA modes releases the previous feature after its fence completes and resets history. The guide views use full resolution.
 
@@ -95,7 +105,7 @@ The report measures mean absolute error per sRGB channel on a 0 to 255 scale. Th
 - A 2048 by 2048 orthographic depth capture covers the stationary car in a 6.6 metre light volume. The main and mirrored views share the same 16-tap depth comparison filter with receiver-plane bias. Rebuild the shadow map if the car pose or light direction changes.
 - The main pass saves linear colour and view depth before drawing the cabin glass. It reuses the HDR guide as scratch space until the final resolve. The 5 mm window profile uses an index of refraction of 1.52, normal transmission of 0.65 and view-dependent Fresnel reflection. The screen-space shift is capped at five pixels and fades near foreground edges. The floor mirror uses the same panes without the refraction lookup. Depth and motion still describe the opaque surfaces behind the windows.
 - The half-resolution GTAO pass searches three slices with six steps per side over a 42 cm radius. A 5 by 5 filter follows local depth slopes and a depth-weighted 3 by 3 upsample restores full resolution. The HDR resolve applies 55% strength before grading, attenuated on highlights, transparent layers and existing floor contact shadows. Key 5 shows the unweighted visibility, with white for unoccluded surfaces. Off-screen and hidden geometry cannot contribute.
-- The viewer uses a fixed 1280 by 720 target, a single pose and one frame in flight. It omits vehicle atlas textures and the interactive doors.
+- The viewer uses a single pose and one frame in flight. It omits vehicle atlas textures and the interactive doors.
 - Sun and night modes and animated object motion are future work.
 
 ## Asset credit

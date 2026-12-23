@@ -9,7 +9,7 @@ cbuffer Camera : register(b0) {
     float4 lens; // Near, far, tangent of half vertical FOV, probe flag.
     float2 jitter; // Offset of the sample grid in pixels, positive down.
     uint accumulated;
-    uint padding;
+    float sharpAmount;
     float2 renderScale; // Active render rectangle divided by allocated size.
 };
 
@@ -37,8 +37,8 @@ Surface carVS(float3 p : POSITION, float3 n : NORMAL, float3 color : COLOR, floa
     return o;
 }
 
-// Daylight grade from showroom/render/pipeline.js. The swap chain is UNORM,
-// so encode display-linear values to sRGB here, after the HDR resolve.
+// Daylight grade from showroom/render/pipeline.js. Keep display-linear RGB
+// for the neighborhood filter before encoding the UNORM swap chain.
 float3 film(float3 x, float2 uv) {
     const float3 weights=float3(.2126,.7152,.0722);
     x=lerp(dot(x,weights).xxx,x,1.02);
@@ -48,8 +48,7 @@ float3 film(float3 x, float2 uv) {
     x=max(0,x);
     float3 toe=.22*pow(x/.22,1.23);
     float3 shoulder=1-.468*exp(-max(x-.532,0)/.468);
-    float3 c=lerp(lerp(toe,x,smoothstep(0,.22,x)),shoulder,step(.532,x));
-    return lerp(12.92*c,1.055*pow(max(0,c),1./2.4)-.055,step(.0031308,c));
+    return lerp(lerp(toe,x,smoothstep(0,.22,x)),shoulder,step(.532,x));
 }
 
 Texture2D<float4> alps : register(t2);
@@ -640,7 +639,9 @@ Frame resolvePS(float4 pixel : SV_Position) {
 ByteAddressBuffer statusPixels : register(t15);
 float4 statusPS(float4 pixel : SV_Position) : SV_Target {
     uint3 info=statusPixels.Load3(0);
-    uint2 pos=uint2(pixel.xy)-info.z;
+    // A scissor edge can split a pixel quad at fractional window scales.
+    // Root buffer SRVs have no hardware bounds checks for helper lanes.
+    uint2 pos=min(uint2(pixel.xy)-info.z,info.xy-1);
     uint argb=statusPixels.Load(12+4*(pos.y*info.x+pos.x));
     return float4((argb>>16)&255,(argb>>8)&255,argb&255,argb>>24)/255.;
 }
@@ -654,6 +655,33 @@ float4 displayPS(float4 pixel : SV_Position) : SV_Target {
 Texture2D<float4> currentHDR : register(t12);
 Texture2D<float> currentDepth : register(t13);
 Texture2D<float2> currentMotion : register(t14);
+
+// Port of showroom/render/resolve.js. Bound negative weights by the
+// headroom in every channel and protect nearby high-contrast chrome.
+float4 finishPS(float4 pixel : SV_Position) : SV_Target {
+    int2 p=int2(pixel.xy);
+    float3 c=sourceLevel.Load(int3(p,0)).rgb;
+    if(mode>=3) return float4(c,1);
+    if(sharpAmount>0){
+        int2 edge=int2(viewport)-1;
+        int2 x=int2(1,0), y=int2(0,1);
+        float3 a=sourceLevel.Load(int3(min(edge,p+x),0)).rgb;
+        float3 b=sourceLevel.Load(int3(max(0,p-x),0)).rgb;
+        float3 d=sourceLevel.Load(int3(min(edge,p+y),0)).rgb;
+        float3 e=sourceLevel.Load(int3(max(0,p-y),0)).rgb;
+        float3 lo=min(min(a,b),min(d,e)), hi=max(max(a,b),max(d,e));
+        float3 safe=min(min(c,lo)/max(hi,.0001),(1-max(c,hi))/max(1-lo,.0001));
+        float w=sharpAmount*clamp(min(safe.r,min(safe.g,safe.b))*.25,0,.1875);
+        // DLSS Quality stores depth in the active input rectangle.
+        int2 at=int2(pixel.xy*renderScale);
+        float depth=currentDepth.Load(int3(at,0));
+        float z=lens.x*lens.y/(lens.y-depth*(lens.y-lens.x));
+        float contrast=dot(hi-lo,float3(.2126,.7152,.0722));
+        w*=1-.85*(1-smoothstep(2,6,z))*smoothstep(.005,.08,contrast);
+        c=saturate((c-w*(a+b+d+e))/(1-4*w));
+    }
+    return float4(lerp(12.92*c,1.055*pow(max(0,c),1./2.4)-.055,step(.0031308,c)),1);
+}
 
 struct TemporalFrame {
     float4 display : SV_Target0;

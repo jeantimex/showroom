@@ -19,16 +19,18 @@ struct GraphicsSession {
 
 // Only rasterized on a status change. The compositor reads premultiplied
 // ARGB after grading, so neither accumulated history nor HDR contains text.
-std::vector<uint32_t> RenderStatus::pixels() const {
+std::vector<uint32_t> RenderStatus::pixels(float scale) const {
     using namespace Gdiplus;
     static GraphicsSession session;
-    std::vector<uint32_t> data(3+width*height);
-    data[0]=width;
-    data[1]=height;
-    data[2]=margin;
-    Bitmap bitmap(width,height,width*4,PixelFormat32bppPARGB,
+    const int w=scaled(width,scale), h=scaled(height,scale);
+    std::vector<uint32_t> data(3+w*h);
+    data[0]=w;
+    data[1]=h;
+    data[2]=scaled(margin,scale);
+    Bitmap bitmap(w,h,w*4,PixelFormat32bppPARGB,
                   reinterpret_cast<BYTE*>(data.data()+3));
     Graphics g(&bitmap);
+    g.ScaleTransform(scale,scale);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     const Color lime(0xffc2f673), ink(0xff142210), white(0xfff3f6fb), muted(0xffbec8d2);
@@ -67,9 +69,11 @@ std::vector<uint32_t> RenderStatus::pixels() const {
     chip(qualityButton,L"DLSS Quality",quality,qualityAvailable);
     chip(dlaaButton,L"DLAA",nvidia && !quality,nvidiaAvailable);
     chip(taaButton,L"TAA",temporal && !nvidia,true);
-    auto size=[](unsigned w,unsigned h) { return std::to_wstring(w)+L" \u00d7 "+std::to_wstring(h); };
-    label(size(inputWidth,inputHeight)+L"  \u2192  "+size(outputWidth,outputHeight),
-          number,white,13,68,244,29);
+    auto size=[](unsigned w,unsigned h) { return std::to_wstring(w)+L"\u00d7"+std::to_wstring(h); };
+    box(15,73,20,20,4,Color(0xff354050));
+    label(L"R",caption,white,15,72,20,21,StringAlignmentCenter);
+    label(size(inputWidth,inputHeight)+L" \u2192 "+size(outputWidth,outputHeight),
+          number,white,40,68,216,29);
     label(std::to_wstring((inputWidth*100+outputWidth/2)/outputWidth)+L"%",
           caption,muted,251,68,58,29,StringAlignmentFar);
     const wchar_t* hint=view!=1 ? L"1  Return to color" :
@@ -79,7 +83,17 @@ std::vector<uint32_t> RenderStatus::pixels() const {
         !nvidia ? L"D  NVIDIA     T  Temporal off" :
         qualityAvailable ? L"Q  Quality / DLAA     D  TAA     T  Off" :
         L"D  DLAA / TAA     T  Off";
-    label(hint,normal,muted,14,99,245,27);
+    const bool enabled=sharpen && view==1;
+    label(L"S   Sharpness",caption,enabled ? lime : muted,14,98,103,26);
+    int center=slider.y+slider.h/2;
+    int fill=(slider.w-1)*strength/100;
+    box(slider.x,center-2,slider.w,4,2,Color(0xff475361));
+    if (enabled && fill>=4) box(slider.x,center-2,fill,4,2,lime);
+    SolidBrush knob(enabled ? white : muted);
+    g.FillEllipse(&knob,slider.x+fill-5,center-5,10,10);
+    label(view!=1 ? L"N/A" : enabled ? std::to_wstring(strength)+L"%" : L"Off",
+          caption,enabled ? white : muted,266,98,43,26,StringAlignmentFar);
+    label(hint,normal,muted,14,132,245,27);
     label(L"H  Hide",normal,white,hideButton.x,hideButton.y,hideButton.w,hideButton.h,StringAlignmentFar);
     g.Flush(FlushIntentionSync);
     return data;

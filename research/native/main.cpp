@@ -19,12 +19,20 @@
 
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
-constexpr UINT W = 1280, H = 720;
+struct Resolution { UINT width,height; const char* flag; };
+constexpr Resolution sizes[]={{1280,720,"--720p"},{1920,1080,"--1080p"},
+                              {2560,1440,"--1440p"},{3840,2160,"--4k"}};
+constexpr UINT sizeCount=UINT(std::size(sizes));
+UINT requestedSize=0;
+float panelScale=1;
 constexpr UINT probeLevels = 7;
 constexpr UINT floorLevels = 7, floorRT = 7+6*(probeLevels-1), floorSRV = 7+probeLevels-1;
 constexpr UINT shadowSRV = floorSRV+2+2*floorLevels, shadowSize = 2048;
 constexpr UINT aoRT = floorRT+2*floorLevels, aoSRV = shadowSRV+3;
 constexpr UINT historyRT = aoRT+2, guideSRV = aoSRV+2, historySRV = guideSRV+3;
+constexpr UINT gradeRT=historyRT+2, gradeSRV=historySRV+3;
+int sharpness=54;
+bool sharpenEnabled=true;
 bool temporalEnabled = true;
 bool dlssEnabled = false;
 bool dlssAvailable = false;
@@ -48,7 +56,8 @@ struct Camera {
     UINT mode, moved;
     XMFLOAT4 lens;
     XMFLOAT2 jitter;
-    UINT accumulated, padding;
+    UINT accumulated;
+    float sharpAmount;
     XMFLOAT2 renderScale;
 };
 static_assert(sizeof(Camera) == 50*4);
@@ -87,6 +96,7 @@ ComPtr<ID3D12Device> createDevice(ComPtr<IDXGIFactory6>& factory) {
 }
 
 struct Studio {
+    UINT W=sizes[requestedSize].width, H=sizes[requestedSize].height;
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12CommandQueue> queue;
     Resource dlssOutput, guides[3];
@@ -94,6 +104,8 @@ struct Studio {
     std::unique_ptr<Dlss> dlss;
     ComPtr<IDXGISwapChain3> swap;
     ComPtr<ID3D12PipelineState> displayPass;
+    ComPtr<ID3D12PipelineState> finishPass;
+    Resource graded;
     ComPtr<ID3D12PipelineState> statusPass;
     Resource statusBuffer;
     bool lastDlss = false, lastQuality = false;
@@ -374,6 +386,7 @@ struct Studio {
         make("studioVS","smoothPS",&occlusionPass[1]);
         p.NumRenderTargets = 4;
         std::copy_n(outputs, 4, p.RTVFormats);
+        p.RTVFormats[0]=outputs[1]; // Keep graded RGB linear until the final filter.
         make("studioVS", "resolvePS", &resolve);
         p.NumRenderTargets = 2;
         p.RTVFormats[2] = p.RTVFormats[3] = DXGI_FORMAT_UNKNOWN;
@@ -381,6 +394,8 @@ struct Studio {
         p.NumRenderTargets = 1;
         p.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
         make("studioVS","displayPS",&displayPass);
+        p.RTVFormats[0]=format;
+        make("studioVS","finishPS",&finishPass);
         blend.BlendEnable = TRUE;
         blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         blend.SrcBlend = blend.SrcBlendAlpha = D3D12_BLEND_ONE;
@@ -410,15 +425,32 @@ struct Studio {
         check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heap.NumDescriptors = historyRT+2;
+        heap.NumDescriptors = gradeRT+1;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&rtv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
         heap.NumDescriptors = 3;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&dsv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        heap.NumDescriptors = historySRV+3;
+        heap.NumDescriptors = gradeSRV+1;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&srv)));
+        auto image=allocateTargets();
+        initOutput(window,factory.Get(),captureDisplay,image);
+        load(vehicle,"aventador.bin");
+        load(room,"hall.bin");
+        loadTexture(2,"alps.bin",1024,512,6);
+        loadTexture(3,"landscape.bin",8192,3072);
+        loadTexture(4,"concrete.bin",1024,1024);
+        loadTexture(5,"floor.bin",1024,1024,6);
+        loadTexture(shadowSRV+1,"piers.bin",1536,1536);
+        pipelines();
+        captureHall();
+        initFloor();
+        captureShadow();
+    }
+
+    D3D12_RESOURCE_DESC allocateTargets() {
+        const auto descriptorSize=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         D3D12_RESOURCE_DESC image{};
         image.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         image.Width = W;
@@ -442,12 +474,11 @@ struct Studio {
         sample.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         sample.Format = outputs[1];
         device->CreateShaderResourceView(multisample.Get(), &sample, input);
-        input.ptr += device->GetDescriptorHandleIncrementSize(heap.Type);
+        input.ptr += descriptorSize;
         sample.Format = DXGI_FORMAT_R32_FLOAT;
         device->CreateShaderResourceView(depth.Get(), &sample, input);
         image.SampleDesc.Count = 1;
         auto guide = srv->GetCPUDescriptorHandleForHeapStart();
-        const auto descriptorSize = device->GetDescriptorHandleIncrementSize(heap.Type);
         guide.ptr += guideSRV*descriptorSize;
         for (UINT j=0; j<3; ++j) {
             image.Format = outputs[j+1];
@@ -469,8 +500,12 @@ struct Studio {
             dlssOutput=resource(D3D12_HEAP_TYPE_DEFAULT,output,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             device->CreateShaderResourceView(dlssOutput.Get(),nullptr,guide);
         }
+        graded=resource(D3D12_HEAP_TYPE_DEFAULT,image,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        device->CreateRenderTargetView(graded.Get(),nullptr,colorHandle(gradeRT));
+        guide.ptr+=descriptorSize;
+        device->CreateShaderResourceView(graded.Get(),nullptr,guide);
         auto behind = srv->GetCPUDescriptorHandleForHeapStart();
-        behind.ptr += (shadowSRV+2)*device->GetDescriptorHandleIncrementSize(heap.Type);
+        behind.ptr += (shadowSRV+2)*descriptorSize;
         device->CreateShaderResourceView(guides[0].Get(),nullptr,behind);
         auto half = image;
         half.Width = W/2;
@@ -480,9 +515,14 @@ struct Studio {
             occlusion[pass] = resource(D3D12_HEAP_TYPE_DEFAULT,half,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             device->CreateRenderTargetView(occlusion[pass].Get(),nullptr,colorHandle(aoRT+pass));
             auto inputAO = srv->GetCPUDescriptorHandleForHeapStart();
-            inputAO.ptr += (aoSRV+pass)*device->GetDescriptorHandleIncrementSize(heap.Type);
+            inputAO.ptr += (aoSRV+pass)*descriptorSize;
             device->CreateShaderResourceView(occlusion[pass].Get(),nullptr,inputAO);
         }
+        image.Format=format;
+        return image;
+    }
+
+    void initOutput(HWND window, IDXGIFactory6* factory, bool captureDisplay, D3D12_RESOURCE_DESC image) {
         if (window) {
             DXGI_SWAP_CHAIN_DESC1 sc{};
             sc.Width = W;
@@ -506,28 +546,45 @@ struct Studio {
                 }
             }
             check(chain.As(&swap));
-            if (captureDisplay)
-                readback[0]=buffer(W*H*pixelBytes[0],D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-            for (UINT i = 0; i < 2; ++i) check(swap->GetBuffer(i, IID_PPV_ARGS(&colors[i])));
+            bindOutput(captureDisplay);
         } else {
-            image.Format = format;
             colors[0] = resource(D3D12_HEAP_TYPE_DEFAULT, image, D3D12_RESOURCE_STATE_COMMON);
+            device->CreateRenderTargetView(colors[0].Get(),nullptr,colorHandle(4));
             for (UINT j=0; j<4; ++j)
                 readback[j] = buffer(W*H*pixelBytes[j], D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
         }
-        for (UINT j=0; j<(window ? 2u : 1u); ++j)
+    }
+
+    void bindOutput(bool captureDisplay) {
+        if (captureDisplay)
+            readback[0]=buffer(W*H*pixelBytes[0],D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        for (UINT j=0;j<2;++j) {
+            check(swap->GetBuffer(j,IID_PPV_ARGS(&colors[j])));
             device->CreateRenderTargetView(colors[j].Get(), nullptr, colorHandle(4+j));
-        load(vehicle,"aventador.bin");
-        load(room,"hall.bin");
-        loadTexture(2,"alps.bin",1024,512,6);
-        loadTexture(3,"landscape.bin",8192,3072);
-        loadTexture(4,"concrete.bin",1024,1024);
-        loadTexture(5,"floor.bin",1024,1024,6);
-        loadTexture(shadowSRV+1,"piers.bin",1536,1536);
-        pipelines();
-        captureHall();
-        initFloor();
-        captureShadow();
+        }
+    }
+
+    void resize(Resolution size) {
+        if (W==size.width && H==size.height) return;
+        // submit() waits for the frame fence. Retire NGX before replacing
+        // tagged resources, then discard all references to the back buffers.
+        if (dlss && !dlss->resize(size.width,size.height))
+            throw std::runtime_error("Failed to retire the Streamline viewport");
+        qualityAvailable=dlssAvailable && dlss->qualityWidth && dlss->qualityHeight;
+        if (!qualityAvailable) qualityEnabled=false;
+        for (auto& color : colors) color.Reset();
+        check(swap->ResizeBuffers(2,size.width,size.height,format,0));
+        W=size.width;
+        H=size.height;
+        bindOutput(readback[0]!=nullptr);
+        allocateTargets();
+        mirror.width=W;
+        mirror.height=H;
+        initFloor(true);
+        history=lastQuality=lastDlss=false;
+        accumulated=phase=writeIndex=0;
+        statusBuffer.Reset();
+        statusDirty=true;
     }
 
     void bindScene(const Camera& camera) {
@@ -693,10 +750,11 @@ struct Studio {
         }
     }
 
-    void initFloor() {
+    void initFloor(bool mirrorOnly=false) {
         auto step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         auto base = srv->GetCPUDescriptorHandleForHeapStart();
         for (auto* map : {&mirror,&contact}) {
+            if (mirrorOnly && map==&contact) return;
             D3D12_RESOURCE_DESC desc{};
             desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
             desc.Width = map->width;
@@ -898,9 +956,23 @@ struct Studio {
         return true;
     }
 
+    void finishDisplay(D3D12_CPU_DESCRIPTOR_HANDLE display) {
+        constexpr auto rt=D3D12_RESOURCE_STATE_RENDER_TARGET;
+        constexpr auto read=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+        transition(graded.Get(),rt,read);
+        transition(guides[1].Get(),rt,read);
+        list->OMSetRenderTargets(1,&display,FALSE,nullptr);
+        list->SetGraphicsRootDescriptorTable(5,srvHandle(gradeSRV));
+        list->SetGraphicsRootDescriptorTable(7,srvHandle(guideSRV));
+        list->SetPipelineState(finishPass.Get());
+        list->DrawInstanced(3,1,0,0);
+        transition(guides[1].Get(),read,rt);
+    }
+
     void drawStatus(D3D12_CPU_DESCRIPTOR_HANDLE display, const RenderStatus& status) {
         if (!statusBuffer || statusDirty) {
-            auto pixels=status.pixels();
+            auto pixels=status.pixels(panelScale);
             const UINT bytes=UINT(pixels.size()*sizeof(uint32_t));
             if (!statusBuffer)
                 statusBuffer=buffer(bytes,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -912,8 +984,9 @@ struct Studio {
             statusBuffer->Unmap(0,nullptr);
             statusDirty=false;
         }
-        constexpr LONG m=RenderStatus::margin;
-        D3D12_RECT bounds{m,m,m+LONG(RenderStatus::width),m+LONG(RenderStatus::height)};
+        LONG m=RenderStatus::scaled(RenderStatus::margin,panelScale);
+        D3D12_RECT bounds{m,m,m+RenderStatus::scaled(RenderStatus::width,panelScale),
+                              m+RenderStatus::scaled(RenderStatus::height,panelScale)};
         list->RSSetScissorRects(1,&bounds);
         list->OMSetRenderTargets(1,&display,FALSE,nullptr);
         list->SetGraphicsRootShaderResourceView(8,statusBuffer->GetGPUVirtualAddress());
@@ -955,6 +1028,9 @@ struct Studio {
         camera.mode = displayMode;
         camera.moved = std::memcmp(&camera.vp,&camera.previous,sizeof(lastVP)) != 0;
         if (!history || !temporal || lastDlss!=useDlss || lastQuality!=quality) accumulated = phase = 0;
+        // As in the web resolve, a single sample needs less edge enhancement.
+        camera.sharpAmount=sharpenEnabled && displayMode==1 ?
+            sharpness*.01f*(camera.moved || !accumulated ? .18f/.54f : 1.f) : 0.f;
         camera.accumulated = accumulated;
         camera.jitter = offsets[phase];
         bindScene(camera);
@@ -994,7 +1070,9 @@ struct Studio {
         transition(depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         drawOcclusion(width,height);
         ID3D12Resource* targets[] = {colors[i].Get(),guides[0].Get(),guides[1].Get(),guides[2].Get()};
-        D3D12_CPU_DESCRIPTOR_HANDLE handles[] = {colorHandle(4+i),colorHandle(1),colorHandle(2),colorHandle(3)};
+        const auto display=colorHandle(4+i);
+        transition(graded.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        D3D12_CPU_DESCRIPTOR_HANDLE handles[] = {colorHandle(gradeRT),colorHandle(1),colorHandle(2),colorHandle(3)};
         for (auto* target : targets)
             transition(target, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET);
         list->OMSetRenderTargets(4,handles,FALSE,nullptr);
@@ -1007,9 +1085,10 @@ struct Studio {
             phase = (phase+1)%sampleCount;
             accumulated = camera.moved ? 1 : std::min(accumulated+1,sampleCount);
         }
+        finishDisplay(display);
         if (swap && showStatus && !failed)
-            drawStatus(handles[0],{displayMode,width,height,W,H,temporal,useDlss,quality,
-                                   dlssAvailable,qualityAvailable,nvidiaFallback});
+            drawStatus(display,{displayMode,width,height,W,H,temporal,useDlss,quality,
+                                dlssAvailable,qualityAvailable,nvidiaFallback,sharpenEnabled,sharpness});
         list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
         transition(multisample.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
         transition(depth.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -1024,7 +1103,11 @@ struct Studio {
             src.pResource = target;
             dst.pResource = readback[j].Get();
             dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            static_assert(W*4 % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);
+            static_assert([] {
+                for (auto size : sizes)
+                    if (size.width*4 % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT) return false;
+                return true;
+            }());
             dst.PlacedFootprint.Footprint = {outputs[j],W,H,1,W*pixelBytes[j]};
             list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
             transition(target, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
@@ -1047,7 +1130,8 @@ struct Studio {
 
     void capture(const std::string& name, bool colorOnly=false) {
         draw(name=="hero" || name=="ao" || name=="taaHero" || name=="taaCut" ||
-             name=="dlaaHero" || name=="dlssHero",name=="cabin");
+             name=="dlaaHero" || name=="dlssHero" || name=="taaUnsharpened" ||
+             name.rfind("resolution-",0)==0,name=="cabin");
         const char* suffix[] = {".rgba",".hdr16",".depth32",".motion16"};
         for (UINT j=0; j<(colorOnly ? 1u : 4u); ++j) {
             void* pixels;
@@ -1060,7 +1144,16 @@ struct Studio {
     }
 };
 
-enum class PanelHit { Outside, Background, Quality, Dlaa, Taa, Hide };
+enum class PanelHit { Outside, Background, Quality, Dlaa, Taa, Hide, Sharpness, Slider, Resolution };
+void adjustSharpness(HWND h,int value) {
+    sharpness=std::clamp(value,0,100);
+    sharpenEnabled=statusDirty=true;
+    InvalidateRect(h,nullptr,FALSE);
+}
+void dragSharpness(HWND h,int x) {
+    const int span=RenderStatus::slider.w-1;
+    adjustSharpness(h,((x-RenderStatus::margin-RenderStatus::slider.x)*100+span/2)/span);
+}
 PanelHit panelHit(int x,int y) {
     x-=RenderStatus::margin;
     y-=RenderStatus::margin;
@@ -1070,11 +1163,15 @@ PanelHit panelHit(int x,int y) {
     if (dlssAvailable && RenderStatus::dlaaButton.contains(x,y)) return PanelHit::Dlaa;
     if (RenderStatus::taaButton.contains(x,y)) return PanelHit::Taa;
     if (RenderStatus::hideButton.contains(x,y)) return PanelHit::Hide;
+    if (RenderStatus::resolutionButton.contains(x,y)) return PanelHit::Resolution;
+    if (displayMode==1 && RenderStatus::sharpButton.contains(x,y)) return PanelHit::Sharpness;
+    if (displayMode==1 && RenderStatus::slider.contains(x,y)) return PanelHit::Slider;
     return PanelHit::Background;
 }
 
 LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     static POINT last{};
+    static bool sliding=false;
     switch(msg) {
     case WM_SETCURSOR:
         if (LOWORD(l)==HTCLIENT) {
@@ -1092,6 +1189,20 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         auto hit=panelHit(GET_X_LPARAM(l),GET_Y_LPARAM(l));
         if (hit!=PanelHit::Outside) {
             if (hit==PanelHit::Background) return 0;
+            if (hit==PanelHit::Resolution) {
+                SendMessageW(h,WM_KEYDOWN,'R',0);
+                return 0;
+            }
+            if (hit==PanelHit::Slider) {
+                sliding=true;
+                SetCapture(h);
+                dragSharpness(h,GET_X_LPARAM(l));
+                return 0;
+            }
+            if (hit==PanelHit::Sharpness) {
+                SendMessageW(h,WM_KEYDOWN,'S',0);
+                return 0;
+            }
             if (hit==PanelHit::Hide) showStatus=false;
             else {
                 displayMode=1;
@@ -1110,8 +1221,15 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_LBUTTONUP:
         ReleaseCapture();
         return 0;
+    case WM_CAPTURECHANGED:
+        sliding=false;
+        return 0;
     case WM_MOUSEMOVE:
         if (GetCapture()==h) {
+            if (sliding) {
+                dragSharpness(h,GET_X_LPARAM(l));
+                return 0;
+            }
             POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
             yaw -= (p.x-last.x)*.006f;
             pitch = std::clamp(pitch+(p.y-last.y)*.005f,.015f,1.42f);
@@ -1124,6 +1242,19 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         InvalidateRect(h,nullptr,FALSE);
         return 0;
     case WM_KEYDOWN:
+        if (w=='R' && !(l & (1<<30))) {
+            requestedSize=(requestedSize+1)%sizeCount;
+            InvalidateRect(h,nullptr,FALSE);
+        }
+        if (displayMode==1) {
+            if (w=='S' && !(l & (1<<30))) {
+                sharpenEnabled=!sharpenEnabled;
+                statusDirty=true;
+                InvalidateRect(h,nullptr,FALSE);
+            }
+            if (w==VK_OEM_PLUS || w==VK_ADD) adjustSharpness(h,sharpness+5);
+            if (w==VK_OEM_MINUS || w==VK_SUBTRACT) adjustSharpness(h,sharpness-5);
+        }
         if (w=='H' && !(l & (1<<30))) {
             showStatus=!showStatus;
             InvalidateRect(h,nullptr,FALSE);
@@ -1156,13 +1287,50 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     return DefWindowProcW(h,msg,w,l);
 }
 
+// The back buffer keeps its selected resolution even if the desktop
+// cannot show it at 1:1. Preserve a 16:9 client and screen-sized controls.
+void fitWindow(HWND h,Resolution size) {
+    MONITORINFO monitor{};
+    monitor.cbSize=sizeof(monitor);
+    if (!GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&monitor))
+        throw std::runtime_error("Cannot determine monitor work area");
+    auto work=monitor.rcWork;
+    RECT frame{};
+    AdjustWindowRect(&frame,DWORD(GetWindowLongPtrW(h,GWL_STYLE)),FALSE);
+    int borderX=frame.right-frame.left, borderY=frame.bottom-frame.top;
+    int units=std::min({int(size.width)/16,int(work.right-work.left-borderX)/16,
+                        int(work.bottom-work.top-borderY)/9});
+    if (units<1) throw std::runtime_error("Display too small");
+    panelScale=float(size.width)/(units*16);
+    int width=units*16+borderX, height=units*9+borderY;
+    SetWindowPos(h,nullptr,work.left+(work.right-work.left-width)/2,
+                 work.top+(work.bottom-work.top-height)/2,width,height,SWP_NOZORDER|SWP_NOACTIVATE);
+}
+
 int main(int argc,char** argv) try {
     std::filesystem::current_path(std::filesystem::absolute(argv[0]).parent_path());
+    SetProcessDPIAware();
+    bool explicitSize=false;
+    int count=1;
+    for (int i=1;i<argc;++i) {
+        UINT j=0;
+        while (j<sizeCount && std::string(argv[i])!=sizes[j].flag) ++j;
+        if (j==sizeCount) argv[count++]=argv[i];
+        else { requestedSize=j; explicitSize=true; }
+    }
+    argc=count;
+    const bool interactive=argc==1 || (argc==2 &&
+        (std::string(argv[1])=="--dlss" || std::string(argv[1])=="--dlaa"));
+    if (interactive && !explicitSize) {
+        const int height=GetSystemMetrics(SM_CYSCREEN);
+        requestedSize=height>=1440 ? 2 : height>=1080 ? 1 : 0;
+    }
     if (argc==2 && std::string(argv[1])=="--streamline") {
         ComPtr<IDXGIFactory6> factory;
         auto device = createDevice(factory);
-        return probeStreamline(device.Get(),W,H) ? 0 : 2;
+        return probeStreamline(device.Get(),sizes[requestedSize].width,sizes[requestedSize].height) ? 0 : 2;
     }
+    if (!interactive && explicitSize) throw std::runtime_error("Use --capture-sizes for high-resolution captures");
     if (argc==2 && std::string(argv[1])=="--capture") {
         Studio studio(nullptr);
         temporalEnabled=false;
@@ -1200,6 +1368,11 @@ int main(int argc,char** argv) try {
         for (UINT j=1;j<sampleCount-1;++j) studio.draw(true);
         studio.capture("taaHero");
         studio.history=false;
+        sharpenEnabled=false;
+        for (UINT j=1;j<sampleCount;++j) studio.draw(true);
+        studio.capture("taaUnsharpened");
+        sharpenEnabled=true;
+        studio.history=false;
         yaw=.76f;
         studio.draw();
         yaw+=.025f;
@@ -1228,25 +1401,52 @@ int main(int argc,char** argv) try {
     wc.hCursor=LoadCursor(nullptr,IDC_ARROW);
     if (!RegisterClassW(&wc)) throw std::runtime_error("RegisterClass failed");
     constexpr DWORD style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-    RECT area{0,0,W,H};
+    RECT area{0,0,1280,720};
     AdjustWindowRect(&area,style,FALSE);
     HWND h=CreateWindowW(wc.lpszClassName,L"Showroom / D3D12  -  Aventador LP 700-4  |  Drag to orbit, scroll to zoom  |  1 Color  2 HDR  3 Depth  4 Motion  5 GTAO  T Temporal AA  H Status",
         style,CW_USEDEFAULT,CW_USEDEFAULT,area.right-area.left,area.bottom-area.top,nullptr,nullptr,wc.hInstance,nullptr);
     if (!h) throw std::runtime_error("CreateWindow failed");
+    if (interactive) fitWindow(h,sizes[requestedSize]);
+    const bool captureSizes=argc>=2 && std::string(argv[argc-1])=="--capture-sizes";
     const bool captureDlaa=argc==2 && std::string(argv[1])=="--capture-dlaa";
     const bool captureQuality=argc==2 && std::string(argv[1])=="--capture-dlss";
     const bool captureStatus=argc>=2 && std::string(argv[argc-1])=="--capture-status";
-    showStatus=!captureQuality && !captureDlaa;
+    showStatus=!captureQuality && !captureDlaa && !captureSizes;
     qualityEnabled=captureQuality || (argc>=2 && std::string(argv[1])=="--dlss");
     dlssEnabled=qualityEnabled || captureDlaa || (argc>=2 && std::string(argv[1])=="--dlaa");
     bool requestedNvidia=dlssEnabled;
-    Studio studio(h,captureDlaa || captureQuality || captureStatus);
+    Studio studio(h,captureDlaa || captureQuality || captureStatus || captureSizes);
     dlssAvailable=bool(studio.dlss);
     nvidiaFallback=requestedNvidia && !dlssAvailable;
     qualityAvailable=dlssAvailable && studio.dlss->qualityWidth && studio.dlss->qualityHeight;
     if (qualityEnabled && !qualityAvailable) {
         std::puts("DLSS Quality unavailable");
         qualityEnabled=false;
+    }
+    if (captureSizes) {
+        const bool requestedQuality=std::string(argv[1])=="--dlss";
+        const std::string mode=requestedQuality ? "dlss" : requestedNvidia ? "dlaa" : "taa";
+        for (UINT j=0;j<sizeCount;++j) {
+            if (j==0) {
+                showStatus=true;
+                SendMessageW(h,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(120,100));
+                showStatus=false;
+            } else SendMessageW(h,WM_KEYDOWN,'R',0);
+            if (requestedSize!=(j+1)%sizeCount) throw std::runtime_error("Resolution control failed");
+            studio.resize(sizes[requestedSize]);
+            fitWindow(h,sizes[requestedSize]);
+            for (UINT k=1;k<sampleCount;++k) studio.draw(true);
+            studio.capture("resolution-"+mode+"-"+std::to_string(studio.H),true);
+            if (studio.lastDlss!=requestedNvidia || studio.lastQuality!=requestedQuality) return 2;
+            std::printf("Captured %s %ux%u\n",mode.c_str(),studio.W,studio.H);
+            if (studio.H==2160) {
+                showStatus=true;
+                studio.capture("resolution-"+mode+"-panel",true);
+                showStatus=false;
+            }
+        }
+        DestroyWindow(h);
+        return 0;
     }
     if (captureStatus) {
         for (UINT j=1;j<sampleCount;++j) studio.draw();
@@ -1316,6 +1516,14 @@ int main(int argc,char** argv) try {
     if (argc==2 && std::string(argv[1])=="--smoke") {
         studio.draw();
         const float startYaw = yaw;
+        SendMessageW(h,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(150,129));
+        SendMessageW(h,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(350,129));
+        SendMessageW(h,WM_LBUTTONUP,0,MAKELPARAM(350,129));
+        if (sharpness!=100 || yaw!=startYaw) throw std::runtime_error("Sharpness drag failed");
+        SendMessageW(h,WM_KEYDOWN,'S',0);
+        if (sharpenEnabled) throw std::runtime_error("Sharpness toggle failed");
+        SendMessageW(h,WM_KEYDOWN,VK_SUBTRACT,0);
+        if (!sharpenEnabled || sharpness!=95) throw std::runtime_error("Sharpness adjustment failed");
         SendMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(400, 300));
         SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(450, 315));
         SendMessageW(h, WM_LBUTTONUP, 0, MAKELPARAM(450, 315));
@@ -1340,6 +1548,10 @@ int main(int argc,char** argv) try {
     while (GetMessageW(&msg,nullptr,0,0)>0) {
         bool paint = msg.message==WM_PAINT && !IsIconic(h);
         if (paint) {
+            if (studio.W!=sizes[requestedSize].width) {
+                studio.resize(sizes[requestedSize]);
+                fitWindow(h,sizes[requestedSize]);
+            }
             studio.draw();
             if (requestedNvidia) {
                 const wchar_t* aa=displayMode!=1 ? L"Guide" : studio.lastQuality ? L"DLSS Quality" :

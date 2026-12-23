@@ -246,6 +246,19 @@ for (const [name, reference, moving] of [
   const mae = error / (3 * count)
   assert(mae < 4, name + ' diverged from the same-pose reference')
   if (name === 'taaHero') {
+    const original = read('taaUnsharpened', 'rgba', Uint8Array, 4)
+    const gain = highlightDetail(data) / highlightDetail(original)
+    assert(gain > 1.05 && gain < 1.5, 'Unexpected sharpening gain ' + gain)
+    const raw = read('taaUnsharpened', 'hdr16', Float16Array, 4)
+    const hdr = read(name, 'hdr16', Float16Array, 4)
+    assert(
+      raw.every((v, i) => v === hdr[i]),
+      'Sharpening changed the HDR guide',
+    )
+    writeFileSync(
+      new URL('taaUnsharpened.png', out),
+      PNG.sync.write({ width, height, data: original }),
+    )
     const ratio = highlightDetail(data) / highlightDetail(baseline)
     assert(ratio > 0.4 && ratio < 0.9, 'Unexpected fender detail ratio ' + ratio)
     globalThis.console.log('Fender high-frequency ratio', ratio)

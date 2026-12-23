@@ -18,6 +18,7 @@ struct Dlss {
     UINT qualityWidth=0, qualityHeight=0;
     virtual ~Dlss() = default;
     virtual bool upgrade(void** swapChain) = 0;
+    virtual bool resize(UINT width, UINT height) = 0;
     virtual bool evaluate(const DlssFrame& frame) = 0;
 };
 std::unique_ptr<Dlss> createDlss(ID3D12Device* device, UINT width, UINT height);

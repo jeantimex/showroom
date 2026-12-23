@@ -31,6 +31,8 @@ struct Runtime : Dlss {
         if (module) FreeLibrary(module);
     }
     bool upgrade(void** swapChain) override;
+    bool resize(UINT width, UINT height) override;
+    bool releaseMode();
     bool evaluate(const DlssFrame& frame) override;
 
     template<class T> T* load(const char* name) const {
@@ -148,10 +150,7 @@ bool Runtime::upgrade(void** chain) {
 std::unique_ptr<Dlss> createDlss(ID3D12Device* device, UINT width, UINT height) {
     auto r = std::make_unique<Runtime>();
     if (!start(*r,device,width,height,false)) return {};
-    // Keep native-resolution DLAA available even if the optional reduced
-    // input size is unavailable on this device.
-    querySettings(*r,width,height);
-    r->extent = {0,0,width,height};
+    if (!r->resize(width,height)) return {};
     r->token = r->load<PFun_slGetNewFrameToken>("slGetNewFrameToken");
     r->constants = r->load<PFun_slSetConstants>("slSetConstants");
     r->evaluateFeature = r->load<PFun_slEvaluateFeature>("slEvaluateFeature");
@@ -164,18 +163,30 @@ std::unique_ptr<Dlss> createDlss(ID3D12Device* device, UINT width, UINT height) 
     return r;
 }
 
+// The previous frame's fence has completed. Avoid deferred NGX destruction
+// across a mode change, swap-chain resize or immediate window close.
+bool Runtime::releaseMode() {
+    if (mode==sl::DLSSMode::eOff) return true;
+    if (!ok("slFreeResources",release(sl::kFeatureDLSS,viewport))) return false;
+    mode=sl::DLSSMode::eOff;
+    return true;
+}
+
+bool Runtime::resize(UINT width,UINT height) {
+    if (!releaseMode()) return false;
+    qualityWidth=qualityHeight=0;
+    extent={0,0,width,height};
+    // Keep DLAA available when Quality sizing is unavailable.
+    querySettings(*this,width,height);
+    return true;
+}
+
 bool Runtime::evaluate(const DlssFrame& f) {
     using namespace DirectX;
     auto requested=f.quality ? sl::DLSSMode::eMaxQuality : sl::DLSSMode::eDLAA;
     bool change=mode!=requested;
     if (change) {
-        // submit() waits for the previous frame's fence. Release the old
-        // instance now, before changing mode, so there is no deferred NGX
-        // destruction pending if the window closes immediately afterwards.
-        if (mode!=sl::DLSSMode::eOff) {
-            if (!ok("slFreeResources",release(sl::kFeatureDLSS,viewport))) return false;
-            mode=sl::DLSSMode::eOff;
-        }
+        if (!releaseMode()) return false;
         sl::DLSSOptions options{};
         options.mode=requested;
         options.outputWidth=extent.width;

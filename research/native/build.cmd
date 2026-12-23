@@ -9,4 +9,4 @@ node environment.mjs || exit /b 1
 node hall.mjs || exit /b 1
 set "SL_FLAGS="
 if exist out\streamline\include\sl.h set "SL_FLAGS=/DSHOWROOM_STREAMLINE /external:Iout\streamline\include /external:W0"
-cl /nologo /std:c++17 /W4 /O2 /EHsc %SL_FLAGS% /Fo:out\ /Fe:out\showroom.exe main.cpp streamline.cpp d3d12.lib dxgi.lib d3dcompiler.lib user32.lib
+cl /nologo /std:c++17 /W4 /O2 /EHsc %SL_FLAGS% /Fo:out\ /Fe:out\showroom.exe main.cpp streamline.cpp status.cpp d3d12.lib dxgi.lib d3dcompiler.lib user32.lib gdiplus.lib

@@ -11,17 +11,41 @@ const width = 1280,
   count = width * height
 const out = new URL('./out/', import.meta.url)
 const modes = ['--smoke', '--capture']
-const dlaa = argv.includes('--dlaa')
+const quality = argv.includes('--dlss')
+const dlaa = quality || argv.includes('--dlaa')
 if (argv.includes('--streamline') || dlaa) modes.unshift('--streamline')
 if (dlaa) modes.push('--capture-dlaa')
+if (quality) modes.push('--capture-dlss')
 for (const mode of modes)
   execFileSync(fileURLToPath(new URL('showroom.exe', out)), [mode], { stdio: 'inherit' })
+
+const statusArgs = quality ? ['--dlss'] : dlaa ? ['--dlaa'] : []
+execFileSync(fileURLToPath(new URL('showroom.exe', out)), [...statusArgs, '--capture-status'], {
+  stdio: 'inherit',
+})
 
 function read(name, ext, Type, channels) {
   const raw = readFileSync(new URL(name + '.' + ext, out))
   assert.equal(raw.length, count * channels * Type.BYTES_PER_ELEMENT)
   return new Type(raw.buffer, raw.byteOffset, count * channels)
 }
+
+// Sample the solid part of each mode button, away from antialiased text.
+function checkStatus(name, active) {
+  const data = read(name, 'rgba', Uint8Array, 4)
+  for (const [i, x] of [42, 167, 253].entries()) {
+    const offset = 4 * (width * 61 + x)
+    const lit = data[offset + 1] > 220 && data[offset + 2] < 150
+    assert.equal(lit, i === active, name + ' incorrect indicator ' + i)
+  }
+  writeFileSync(new URL(name + '.png', out), PNG.sync.write({ width, height, data }))
+}
+checkStatus('status', quality ? 0 : dlaa ? 1 : 2)
+checkStatus('statusHidden', -1)
+checkStatus('statusDepth', -1)
+checkStatus('statusTaa', 2)
+if (dlaa) checkStatus('statusDlaa', 1)
+if (quality) checkStatus('statusQuality', 0)
 
 // Independent reference for floor motion. Intersect the pixel ray with y=0
 // and project that point into the previous pose, without reading GPU depth.
@@ -249,28 +273,42 @@ const taa = orbitVariation('TAA')
 globalThis.console.log('Slow orbit variation', { msaa, taa })
 assert(taa > 0 && taa < 0.85 * msaa, 'Unstable temporal resolve during slow orbit')
 
-if (dlaa) {
-  for (const [name, reference] of [
-    ['dlaaHero', 'hero'],
-    ['dlaaOrbit', 'orbitColor'],
-    ['dlaaZoom', 'zoomColor'],
+function checkStreamline(mode) {
+  const sr = mode === 'DLSS'
+  for (const [pose, reference] of [
+    ['Hero', 'hero'],
+    ['Orbit', 'orbitColor'],
+    ['Zoom', 'zoomColor'],
   ]) {
+    const name = mode.toLowerCase() + pose
     const data = read(name, 'rgba', Uint8Array, 4)
     const baseline = read(reference, 'rgba', Uint8Array, 4)
     let error = 0
     for (let i = 0; i < data.length; i++) error += Math.abs(data[i] - baseline[i])
     const mae = error / (3 * count)
     assert(mae > 0 && mae < 5, name + ' missing or diverged from reference')
-    if (name === 'dlaaHero') {
-      const taaHero = read('taaHero', 'rgba', Uint8Array, 4)
+    if (pose === 'Hero') {
+      const comparison = read(sr ? 'dlaaHero' : 'taaHero', 'rgba', Uint8Array, 4)
       const ratio = highlightDetail(data) / highlightDetail(baseline)
-      assert(ratio > 0.4 && ratio < 0.9, 'Unexpected DLAA fender detail ratio ' + ratio)
-      assert(!data.every((v, i) => v === taaHero[i]), 'DLAA duplicated TAA')
+      assert(ratio > (sr ? 0.3 : 0.4) && ratio < 0.9, mode + ' fender detail ratio ' + ratio)
+      assert(!data.every((v, i) => v === comparison[i]), mode + ' duplicated another mode')
+      // A subrect or display viewport error can leave the right or bottom
+      // of the swap chain stale even if most of the image looks correct.
+      for (const [x, y] of [
+        [1260, 360],
+        [640, 700],
+        [1260, 700],
+      ]) {
+        const i = (y * width + x) * 4
+        assert(Math.abs(data[i + 1] - baseline[i + 1]) < 35, mode + ' incomplete output')
+      }
     }
     writeFileSync(new URL(name + '.png', out), PNG.sync.write({ width, height, data }))
     globalThis.console.log(name, { mae })
   }
-  const variation = orbitVariation('DLAA')
-  globalThis.console.log('DLAA slow orbit variation', variation)
-  assert(variation > 0 && variation < 0.85 * msaa, 'Unstable DLAA slow orbit')
+  const variation = orbitVariation(mode)
+  globalThis.console.log(mode + ' slow orbit variation', variation)
+  assert(variation > 0 && variation < 0.85 * msaa, 'Unstable ' + mode + ' slow orbit')
 }
+if (dlaa) checkStreamline('DLAA')
+if (quality) checkStreamline('DLSS')

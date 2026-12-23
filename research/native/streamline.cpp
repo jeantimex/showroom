@@ -10,13 +10,15 @@
 #include <sl_security.h>
 
 namespace {
-struct Runtime : Dlaa {
+struct Runtime : Dlss {
     HMODULE module = nullptr;
     PFun_slShutdown* shutdown = nullptr;
     PFun_slFreeResources* release = nullptr;
     PFun_slGetNewFrameToken* token = nullptr;
     PFun_slSetConstants* constants = nullptr;
     PFun_slEvaluateFeature* evaluateFeature = nullptr;
+    PFun_slDLSSSetOptions* setOptions = nullptr;
+    sl::DLSSMode mode = sl::DLSSMode::eOff;
     sl::ViewportHandle viewport{0};
     sl::Extent extent{};
     UINT index = 0;
@@ -24,12 +26,12 @@ struct Runtime : Dlaa {
     Runtime(const Runtime&) = delete;
     Runtime& operator=(const Runtime&) = delete;
     ~Runtime() {
-        if (release) release(sl::kFeatureDLSS,viewport);
+        if (release && mode!=sl::DLSSMode::eOff) release(sl::kFeatureDLSS,viewport);
         if (shutdown) shutdown();
         if (module) FreeLibrary(module);
     }
     bool upgrade(void** swapChain) override;
-    bool evaluate(const DlaaFrame& frame) override;
+    bool evaluate(const DlssFrame& frame) override;
 
     template<class T> T* load(const char* name) const {
         FARPROC address = GetProcAddress(module,name);
@@ -46,7 +48,7 @@ bool ok(const char* operation, sl::Result result) {
     return result==sl::Result::eOk;
 }
 
-bool querySettings(const Runtime& runtime, UINT width, UINT height) {
+bool querySettings(Runtime& runtime, UINT width, UINT height) {
     auto getFunction = runtime.load<PFun_slGetFeatureFunction>("slGetFeatureFunction");
     void* address = nullptr;
     if (!ok("slDLSSGetOptimalSettings lookup",
@@ -66,7 +68,12 @@ bool querySettings(const Runtime& runtime, UINT width, UINT height) {
         }
         const auto w = settings.optimalRenderWidth, h = settings.optimalRenderHeight;
         std::printf("  recommended input %ux%u -> output %ux%u\n",w,h,width,height);
-        if (!w || !h || w>width || h>height || (dlaa && (w!=width || h!=height))) valid=false;
+        if (dlaa) {
+            if (w!=width || h!=height) valid=false;
+        } else if (w && h && w<width && h<height) {
+            runtime.qualityWidth=w;
+            runtime.qualityHeight=h;
+        } else valid=false;
     }
     return valid;
 }
@@ -138,9 +145,12 @@ bool Runtime::upgrade(void** chain) {
     return ok("slUpgradeInterface",load<PFun_slUpgradeInterface>("slUpgradeInterface")(chain));
 }
 
-std::unique_ptr<Dlaa> createDlaa(ID3D12Device* device, UINT width, UINT height) {
+std::unique_ptr<Dlss> createDlss(ID3D12Device* device, UINT width, UINT height) {
     auto r = std::make_unique<Runtime>();
     if (!start(*r,device,width,height,false)) return {};
+    // Keep native-resolution DLAA available even if the optional reduced
+    // input size is unavailable on this device.
+    querySettings(*r,width,height);
     r->extent = {0,0,width,height};
     r->token = r->load<PFun_slGetNewFrameToken>("slGetNewFrameToken");
     r->constants = r->load<PFun_slSetConstants>("slSetConstants");
@@ -149,19 +159,33 @@ std::unique_ptr<Dlaa> createDlaa(ID3D12Device* device, UINT width, UINT height) 
     void* address = nullptr;
     if (!ok("DLSS options lookup",get(sl::kFeatureDLSS,"slDLSSSetOptions",address)) || !address)
         return {};
-    sl::DLSSOptions options{};
-    options.mode = sl::DLSSMode::eDLAA;
-    options.outputWidth = width;
-    options.outputHeight = height;
-    options.useAutoExposure = sl::Boolean::eTrue;
-    if (!ok("DLAA options",reinterpret_cast<PFun_slDLSSSetOptions*>(address)(r->viewport,options)))
-        return {};
+    r->setOptions = reinterpret_cast<PFun_slDLSSSetOptions*>(address);
     r->release = r->load<PFun_slFreeResources>("slFreeResources");
     return r;
 }
 
-bool Runtime::evaluate(const DlaaFrame& f) {
+bool Runtime::evaluate(const DlssFrame& f) {
     using namespace DirectX;
+    auto requested=f.quality ? sl::DLSSMode::eMaxQuality : sl::DLSSMode::eDLAA;
+    bool change=mode!=requested;
+    if (change) {
+        // submit() waits for the previous frame's fence. Release the old
+        // instance now, before changing mode, so there is no deferred NGX
+        // destruction pending if the window closes immediately afterwards.
+        if (mode!=sl::DLSSMode::eOff) {
+            if (!ok("slFreeResources",release(sl::kFeatureDLSS,viewport))) return false;
+            mode=sl::DLSSMode::eOff;
+        }
+        sl::DLSSOptions options{};
+        options.mode=requested;
+        options.outputWidth=extent.width;
+        options.outputHeight=extent.height;
+        options.useAutoExposure=sl::Boolean::eTrue;
+        if (!ok(f.quality ? "DLSS Quality options" : "DLAA options",setOptions(viewport,options)))
+            return false;
+        mode=requested;
+    }
+    const sl::Extent render=f.quality ? sl::Extent{0,0,qualityWidth,qualityHeight} : extent;
     sl::FrameToken* frame = nullptr;
     ++index;
     auto result = token(frame,&index);
@@ -199,7 +223,7 @@ bool Runtime::evaluate(const DlaaFrame& f) {
     // Streamline takes the projected image displacement. The renderer
     // records the opposite quantity, the sample grid offset in pixels.
     c.jitterOffset={-f.jitter.x,-f.jitter.y};
-    c.mvecScale={1.f/extent.width,1.f/extent.height};
+    c.mvecScale={1.f/render.width,1.f/render.height};
     c.cameraMotionIncluded=sl::Boolean::eTrue;
     c.depthInverted=c.motionVectors3D=sl::Boolean::eFalse;
     c.reset=f.reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
@@ -213,17 +237,18 @@ bool Runtime::evaluate(const DlaaFrame& f) {
     // Supply the tags directly with evaluation. The renderer retains all
     // four resources until the queue fence completes after presentation.
     constexpr auto life=sl::ResourceLifecycle::eValidUntilPresent;
-    sl::ResourceTag input(&color,sl::kBufferTypeScalingInputColor,life,&extent);
-    sl::ResourceTag z(&depth,sl::kBufferTypeDepth,life,&extent);
-    sl::ResourceTag mv(&motion,sl::kBufferTypeMotionVectors,life,&extent);
+    sl::ResourceTag input(&color,sl::kBufferTypeScalingInputColor,life,&render);
+    sl::ResourceTag z(&depth,sl::kBufferTypeDepth,life,&render);
+    sl::ResourceTag mv(&motion,sl::kBufferTypeMotionVectors,life,&render);
     sl::ResourceTag out(&output,sl::kBufferTypeScalingOutputColor,life,&extent);
     const sl::BaseStructure* inputs[]={&viewport,&input,&z,&mv,&out};
     result=evaluateFeature(sl::kFeatureDLSS,*frame,inputs,UINT(std::size(inputs)),f.list);
-    if (index==1 || result!=sl::Result::eOk) return ok("slEvaluateFeature (DLAA)",result);
+    if (change || result!=sl::Result::eOk)
+        return ok(f.quality ? "slEvaluateFeature (DLSS Quality)" : "slEvaluateFeature (DLAA)",result);
     return true;
 }
 #else
-std::unique_ptr<Dlaa> createDlaa(ID3D12Device*, UINT, UINT) { return {}; }
+std::unique_ptr<Dlss> createDlss(ID3D12Device*, UINT, UINT) { return {}; }
 bool probeStreamline(ID3D12Device*, UINT, UINT) {
     std::fputs("Streamline omitted. Run setup-streamline.ps1 and rebuild. Native TAA remains available.\n",stderr);
     return false;

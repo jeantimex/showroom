@@ -10,6 +10,7 @@ cbuffer Camera : register(b0) {
     float2 jitter; // Offset of the sample grid in pixels, positive down.
     uint accumulated;
     uint padding;
+    float2 renderScale; // Active render rectangle divided by allocated size.
 };
 
 struct Surface {
@@ -369,10 +370,17 @@ float3 floorReflection(float2 uv, float roughness, float occlusion, float grazin
     float level=roughness*9+1.45*(1-occlusion)+.18*smoothstep(.55,1,occlusion);
     level=clamp(level+log2(viewport.y/450),.25,6);
     float2 delta=exp2(level)*float2(.43,.42+.22*grazing)/viewport;
+    // Keep both trilinear levels inside complete mirror texels.
+    float block=exp2(ceil(level));
+    float2 limit=(floor(viewport/block)-.5)*block/viewport;
     float3 light=0;
     [unroll] for(int x=-1;x<=1;x+=2)
         [unroll] for(int y=-1;y<=1;y+=2)
-            light+=.25*mirror.SampleLevel(clampUV,uv+float2(x,y)*delta,level).rgb;
+        {
+            float2 at=uv+float2(x,y)*delta;
+            if (renderScale.x<1) at=min(at,limit);
+            light+=.25*mirror.SampleLevel(clampUV,at*renderScale,level).rgb;
+        }
     float peak=max(light.r,max(light.g,light.b));
     return light/(1+.28*max(0,peak-1));
 }
@@ -466,14 +474,14 @@ float4 windowLight(Surface s, bool refractCabin) {
     float3 reflected=radiance*fresnel*(1.5+.85*smoothstep(2,7,peak));
     if(refractCabin) {
         float2 uv=s.clip.xy/viewport;
-        float4 base=sourceLevel.SampleLevel(clampUV,uv,0);
+        float4 base=sourceLevel.SampleLevel(clampUV,uv*renderScale,0);
         // Project only the lateral displacement. The exit ray is parallel
         // to the incident ray and the saved alpha is linear view depth.
         float4 travel=mul(float4(inside*(.005*opticalDepth),0),viewProjection);
         float2 shift=(travel.xy*float2(.5,-.5)-travel.w*(uv-.5))*viewport/max(.1,base.a);
         shift*=min(1,5/max(.001,length(shift)));
         float2 at=uv+shift/viewport;
-        float4 shifted=sourceLevel.SampleLevel(clampUV,at,0);
+        float4 shifted=sourceLevel.SampleLevel(clampUV,min(at,1-.5/viewport)*renderScale,0);
         float gap=min(base.a,shifted.a)-1/s.clip.w;
         float2 edge=min(at,1-at)*viewport;
         float valid=smoothstep(.002,.022,gap)*smoothstep(0,2,min(edge.x,edge.y));
@@ -516,7 +524,7 @@ float horizon(float3 p,float3 v,int2 at) {
 // positive view depth alongside visibility for bilateral reconstruction.
 float2 gtaoPS(float4 pixel : SV_Position) : SV_Target {
     uint2 cell=uint2(pixel.xy);
-    int2 at=int2(cell)*2+1;
+    int2 at=min(int2(cell)*2+1,int2(viewport)-1);
     float3 p=viewPoint(at);
     float z=-p.z;
     if(z>=17) return float2(1,z);
@@ -546,7 +554,7 @@ float2 gtaoPS(float4 pixel : SV_Position) : SV_Target {
 }
 
 float2 aoAt(int2 at) {
-    return sourceLevel.Load(int3(clamp(at,0,int2(viewport*.5)-1),0)).rg;
+    return sourceLevel.Load(int3(clamp(at,0,int2(ceil(viewport*.5))-1),0)).rg;
 }
 
 float depthSlope(int2 at,int2 axis,float z) {
@@ -573,7 +581,8 @@ float contactVisibility(float2 pixel,float z) {
     float2 sum=0;
     for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x){
         float2 uv=(pixel-.5+2.6*float2(x,y))/viewport;
-        float2 tap=sourceLevel.SampleLevel(clampUV,uv,0).rg;
+        float2 limit=(2*ceil(viewport*.5)-1)/viewport;
+        float2 tap=sourceLevel.SampleLevel(clampUV,min(uv,limit)*renderScale,0).rg;
         sum+=float2(tap.x,1)/(1+45*abs(tap.y-z));
     }
     return lerp(sum.x/sum.y,1,smoothstep(11,17,z));
@@ -626,7 +635,17 @@ Frame resolvePS(float4 pixel : SV_Position) {
     return o;
 }
 
-// DLAA produces scene-linear HDR at the display resolution.
+// The scissor limits this draw to the status bitmap. GDI+ stores BGRA
+// with premultiplied alpha in display space.
+ByteAddressBuffer statusPixels : register(t15);
+float4 statusPS(float4 pixel : SV_Position) : SV_Target {
+    uint3 info=statusPixels.Load3(0);
+    uint2 pos=uint2(pixel.xy)-info.z;
+    uint argb=statusPixels.Load(12+4*(pos.y*info.x+pos.x));
+    return float4((argb>>16)&255,(argb>>8)&255,argb&255,argb>>24)/255.;
+}
+
+// Both DLAA and Super Resolution produce scene-linear HDR at display size.
 float4 displayPS(float4 pixel : SV_Position) : SV_Target {
     float3 color=sourceLevel.Load(int3(int2(pixel.xy),0)).rgb;
     return float4(film(color,pixel.xy/viewport),1);

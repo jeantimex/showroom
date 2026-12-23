@@ -14,6 +14,10 @@ node research/native/check.mjs
 
 Drag to orbit, scroll to zoom and press Escape to close. Run the executable from the checkout. It expects the generated meshes and textures beside it and compiles `../studio.hlsl` at startup.
 
+The upper-left status panel shows the current view, 4x MSAA, active temporal filter, input and output dimensions and horizontal render scale. Click **DLSS Quality**, **DLAA** or **TAA** to select an available mode and return to color. The NVIDIA buttons are available when launched with `--dlss` or `--dlaa` on supported systems. Press **H** to hide or restore the panel. In guide views all three temporal indicators are inactive.
+
+The panel is composited after grading and excluded from image comparisons. The checks also capture the panel separately in `out/status.png` and validate the highlights after simulated selections, hiding and switching to depth.
+
 Press **T** in color mode to toggle temporal antialiasing over 4x MSAA. It starts enabled. A stationary view settles over nine samples and then stops drawing. The color history stores linear HDR and view depth in alternating RGBA16F textures. Camera matrices and motion vectors exclude the subpixel sample offsets. During motion the shader recenters the current sample, reprojects history, rejects depth mismatches and limits old color to the current 3 by 3 neighborhood. Camera cuts and leaving temporal mode discard accumulation. The raw guides remain single-frame inputs.
 
 ## Optional Streamline capability check
@@ -31,20 +35,24 @@ The standalone probe uses the viewer's adapter selection and D3D12 device creati
 
 The added flag on the comparison command runs the probe before the regular tests. The ordinary viewer and captures use the existing MSAA and temporal paths without loading Streamline. Builds without the SDK headers retain the renderer and report the missing integration on request.
 
-## NVIDIA DLAA
+## NVIDIA DLAA and DLSS Super Resolution
 
-After the optional setup and build, launch the DLAA viewer or run the comparison from the repository root.
+After the optional setup and build, launch either viewer mode from the repository root.
 
 ```powershell
 .\research\native\out\showroom.exe --dlaa
-node research/native/compare.mjs --dlaa
+.\research\native\out\showroom.exe --dlss
 ```
 
-In the DLAA viewer, press **D** to switch between DLAA and native TAA. Press **T** to disable or restore the selected temporal filter. The title shows the current mode. All three paths start from the same 4x MSAA render. DLAA runs at 1280 by 720 with no upscaling. If initialization or feature evaluation fails, the viewer falls back to native TAA. The dedicated capture fails on fallback so it cannot label TAA frames as DLAA.
+Press **Q** to switch between DLSS Quality and DLAA, **D** to switch between the selected NVIDIA mode and native TAA, or **T** to disable or restore temporal filtering. The title shows the current mode. All paths use 4x MSAA. DLAA runs at 1280 by 720. Quality uses the input size recommended by Streamline, measured at 853 by 480 on the test RTX 5090, and reconstructs 1280 by 720. The normal launch still starts with native TAA.
+
+Quality renders the main scene, mirrored scene and guides into the upper-left portion of full-size targets. The input tags and motion vector scale follow the active dimensions. Output, projection aspect ratio and grading stay at display size. The smaller viewport reduces scene shading work, while allocations, clears, mirror resolve and some filtering still cover the full size. Switching NVIDIA modes releases the previous feature after its fence completes and resets history. The guide views use full resolution.
+
+If Quality sizing is unavailable the viewer selects DLAA. If Streamline initialization or evaluation fails the viewer falls back to native TAA. The dedicated captures fail on fallback to avoid mislabeled results.
 
 The DLAA pass uses the resolved scene-linear HDR, device depth and current-to-previous pixel motion before the film curve. It supplies unjittered camera transforms, the projected pixel displacement and a reset on camera cuts or temporal mode changes. Streamline receives a separate RGBA16F output texture and presents through its swap chain proxy. The graphics pass rebinds renderer state and applies the same color grade as native TAA.
 
-The comparison runs the capability check and regular tests, then checks DLAA against matching still, orbit and zoom poses. Inspect `out/hero.png`, `out/taaHero.png` and `out/dlaaHero.png` side by side. The DLAA capture uses a hidden window for the same presentation path as the interactive viewer.
+Run `node research/native/compare.mjs --dlss` to check both NVIDIA modes or use `--dlaa` for DLAA alone. The comparison runs the capability check and regular tests, then checks matching still, orbit and zoom poses. Inspect `out/hero.png`, `out/taaHero.png`, `out/dlaaHero.png` and `out/dlssHero.png` side by side. The NVIDIA captures use a hidden window for the same presentation path as the interactive viewer.
 
 ## Inspect the frame
 
@@ -88,7 +96,7 @@ The report measures mean absolute error per sRGB channel on a 0 to 255 scale. Th
 - The main pass saves linear colour and view depth before drawing the cabin glass. It reuses the HDR guide as scratch space until the final resolve. The 5 mm window profile uses an index of refraction of 1.52, normal transmission of 0.65 and view-dependent Fresnel reflection. The screen-space shift is capped at five pixels and fades near foreground edges. The floor mirror uses the same panes without the refraction lookup. Depth and motion still describe the opaque surfaces behind the windows.
 - The half-resolution GTAO pass searches three slices with six steps per side over a 42 cm radius. A 5 by 5 filter follows local depth slopes and a depth-weighted 3 by 3 upsample restores full resolution. The HDR resolve applies 55% strength before grading, attenuated on highlights, transparent layers and existing floor contact shadows. Key 5 shows the unweighted visibility, with white for unoccluded surfaces. Off-screen and hidden geometry cannot contribute.
 - The viewer uses a fixed 1280 by 720 target, a single pose and one frame in flight. It omits vehicle atlas textures and the interactive doors.
-- Sun and night modes, animated object motion and DLSS Super Resolution are future work.
+- Sun and night modes and animated object motion are future work.
 
 ## Asset credit
 

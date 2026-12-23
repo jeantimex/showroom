@@ -157,7 +157,9 @@ export function vehicle({
             const specular = new T.Color(optics?.specular ?? 0xffffff)
             const fromCoatRough = body.clearcoatRoughness
             baseCoatRough ??= fromCoatRough
-            const { neutralSky, crispLamps } = body.userData.paint
+            const { neutralSky, crispLamps, flakeResponse } = body.userData.paint
+            const fromFlakes = flakeResponse?.value.clone()
+            const toFlakes = fromFlakes && new T.Vector2(optics?.grain ?? 0.4, optics?.pearl ?? 0)
             const fromSky = neutralSky.value
             const fromLamps = crispLamps.value
             function apply(t) {
@@ -172,6 +174,7 @@ export function vehicle({
               for (const m of paints.values()) {
                 m.userData.paint.neutralSky.value = sky
                 m.userData.paint.crispLamps.value = lamps
+                m.userData.paint.flakeResponse?.value.lerpVectors(fromFlakes, toFlakes, t)
                 m.clearcoatRoughness = polish
                 m.clearcoat = coatEnabled ? coatLevel : 0
                 m.color.lerpColors(base, pigment, t)

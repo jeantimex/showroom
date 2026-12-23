@@ -7,9 +7,8 @@ import * as T from 'three'
 
 export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
   mat.defines.SHOWROOM_PAINT = 1
-  // Finishes set both shares: the blue removed from skylight in the varnish,
-  // and how far lamp reflections return to the brightness seen in the room.
   const paint = (mat.userData.paint = { neutralSky: { value: 0 }, crispLamps: { value: 0 } })
+  if (mat.defines.FINE_FLAKES) paint.flakeResponse = { value: new T.Vector2() }
   mat.clearcoatRoughness = 0.064 + 0.027 * flakeDensity
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, paint)
@@ -47,6 +46,9 @@ export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
       `
       varying vec3 paintPoint;
       uniform float carHeight,flakeDensity,sideFill,neutralSky,crispLamps;
+      #ifdef FINE_FLAKES
+        uniform vec2 flakeResponse; // grain strength, pearl layer
+      #endif
       vec3 paintNoise(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
         p+=dot(p,p.yxz+33.33);
@@ -88,7 +90,7 @@ export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
         vec3 pearlGrain=mix(peelNoise(paintPoint*1650.),
           peelNoise(paintPoint*610.),groupBlend);
         vec3 grain=mat3(viewMatrix)*pearlGrain;
-        float grainFade=inversesqrt(1.+pow(sampleSize*285.,2.));
+        float grainFade=flakeResponse.x*inversesqrt(1.+pow(sampleSize*285.,2.));
         #else
         // Coarser metallic finishes keep visible grain at showroom distances.
         float octave=max(0.,log2(max(sampleSize,1.e-6)*2400.));
@@ -239,7 +241,7 @@ export function studioReflections(car) {
               weight=mix(weight,.68*mix(.26,1.,facing),loading);
               #ifdef FINE_FLAKES
                 // Pearl white has a weak dielectric sheen even at low metalness.
-                weight=max(weight,.09*smoothstep(.1,.75,facing));
+                weight=max(weight,.09*flakeResponse.y*smoothstep(.1,.75,facing));
               #endif
               radiance=mix(radiance,flakes,weight);
               // Return a small neutral component from exposed aluminium flakes.
@@ -280,7 +282,7 @@ export function studioReflections(car) {
             // Diffuse light reveals fine grain. Only a few orientations
             // catch a bright source as the viewing direction changes.
             float alignment=dot(grain,reflect(-geometryViewDir,normal));
-            float sheen=smoothstep(.24,.47,alignment)*grainFade;
+            float sheen=smoothstep(.24,.47,alignment)*grainFade*flakeResponse.y;
             float incident=smoothstep(.16,1.4,glint);
             float pearlKey=0.;
             if(dot(daylightSlope,daylightSlope)>0.){

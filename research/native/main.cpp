@@ -22,6 +22,11 @@ constexpr UINT probeLevels = 7;
 constexpr UINT floorLevels = 7, floorRT = 7+6*(probeLevels-1), floorSRV = 7+probeLevels-1;
 constexpr UINT shadowSRV = floorSRV+2+2*floorLevels, shadowSize = 2048;
 constexpr UINT aoRT = floorRT+2*floorLevels, aoSRV = shadowSRV+3;
+constexpr UINT historyRT = aoRT+2, guideSRV = aoSRV+2, historySRV = guideSRV+3;
+bool temporalEnabled = true;
+constexpr XMFLOAT2 offsets[] = {{0,0},{-.375f,.125f},{.375f,-.125f},{-.125f,-.375f},
+    {.125f,.375f},{-.375f,-.125f},{.375f,.125f},{-.125f,.375f},{.125f,-.375f}};
+constexpr UINT sampleCount = UINT(std::size(offsets));
 constexpr DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
 UINT displayMode = 1;
 constexpr DXGI_FORMAT outputs[] = {format, DXGI_FORMAT_R16G16B16A16_FLOAT,
@@ -35,8 +40,10 @@ struct Camera {
     XMFLOAT2 viewport;
     UINT mode, moved;
     XMFLOAT4 lens;
+    XMFLOAT2 jitter;
+    UINT accumulated, padding;
 };
-static_assert(sizeof(Camera) == 44*4);
+static_assert(sizeof(Camera) == 48*4);
 float yaw = .76f, pitch = .14f, radius = 7.05f;
 
 void check(HRESULT hr) {
@@ -65,6 +72,9 @@ struct Studio {
     Resource colors[2], multisample, depth, textures[4], probe, guides[3], readback[4], shadow, piers;
     XMFLOAT4X4 lastVP{};
     bool history = false;
+    UINT accumulated = 0, phase = 0, writeIndex = 0;
+    Resource temporalHistory[2];
+    ComPtr<ID3D12PipelineState> temporalPass;
     D3D12_CPU_DESCRIPTOR_HANDLE colorHandle(UINT index) {
         auto h = rtv->GetCPUDescriptorHandleForHeapStart();
         h.ptr += index * device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -209,7 +219,8 @@ struct Studio {
         D3D12_DESCRIPTOR_RANGE floorInputs{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,7,0,0};
         D3D12_DESCRIPTOR_RANGE source{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,9,0,0};
         D3D12_DESCRIPTOR_RANGE shadowMap{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,10,0,0};
-        D3D12_ROOT_PARAMETER params[7]{};
+        D3D12_DESCRIPTOR_RANGE guidesRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,3,12,0,0};
+        D3D12_ROOT_PARAMETER params[8]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         params[0].Constants.Num32BitValues = sizeof(Camera)/4;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -225,6 +236,8 @@ struct Studio {
         params[5].DescriptorTable = {1,&source};
         params[6] = params[1];
         params[6].DescriptorTable = {1,&shadowMap};
+        params[7] = params[1];
+        params[7].DescriptorTable = {1,&guidesRange};
         D3D12_STATIC_SAMPLER_DESC sampler{};
         sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
         sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
@@ -247,7 +260,7 @@ struct Studio {
         desc.NumStaticSamplers = 4;
         desc.pStaticSamplers = samplers;
         desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-        desc.NumParameters = 7;
+        desc.NumParameters = UINT(std::size(params));
         desc.pParameters = params;
         ComPtr<ID3DBlob> bytes;
         check(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &bytes, nullptr));
@@ -330,6 +343,9 @@ struct Studio {
         p.NumRenderTargets = 4;
         std::copy_n(outputs, 4, p.RTVFormats);
         make("studioVS", "resolvePS", &resolve);
+        p.NumRenderTargets = 2;
+        p.RTVFormats[2] = p.RTVFormats[3] = DXGI_FORMAT_UNKNOWN;
+        make("studioVS","temporalPS",&temporalPass);
     }
 
     explicit Studio(HWND window) {
@@ -350,14 +366,14 @@ struct Studio {
         check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heap.NumDescriptors = aoRT+2;
+        heap.NumDescriptors = historyRT+2;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&rtv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
         heap.NumDescriptors = 3;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&dsv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        heap.NumDescriptors = aoSRV+2;
+        heap.NumDescriptors = historySRV+2;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&srv)));
         D3D12_RESOURCE_DESC image{};
         image.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -386,10 +402,22 @@ struct Studio {
         sample.Format = DXGI_FORMAT_R32_FLOAT;
         device->CreateShaderResourceView(depth.Get(), &sample, input);
         image.SampleDesc.Count = 1;
+        auto guide = srv->GetCPUDescriptorHandleForHeapStart();
+        const auto descriptorSize = device->GetDescriptorHandleIncrementSize(heap.Type);
+        guide.ptr += guideSRV*descriptorSize;
         for (UINT j=0; j<3; ++j) {
             image.Format = outputs[j+1];
             guides[j] = resource(D3D12_HEAP_TYPE_DEFAULT, image, D3D12_RESOURCE_STATE_COMMON);
             device->CreateRenderTargetView(guides[j].Get(), nullptr, colorHandle(j+1));
+            device->CreateShaderResourceView(guides[j].Get(),nullptr,guide);
+            guide.ptr += descriptorSize;
+        }
+        image.Format = outputs[1];
+        for (UINT j=0; j<2; ++j) {
+            temporalHistory[j] = resource(D3D12_HEAP_TYPE_DEFAULT,image,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            device->CreateRenderTargetView(temporalHistory[j].Get(),nullptr,colorHandle(historyRT+j));
+            device->CreateShaderResourceView(temporalHistory[j].Get(),nullptr,guide);
+            guide.ptr += descriptorSize;
         }
         auto behind = srv->GetCPUDescriptorHandleForHeapStart();
         behind.ptr += (shadowSRV+2)*device->GetDescriptorHandleIncrementSize(heap.Type);
@@ -748,6 +776,25 @@ struct Studio {
         setViewport(W,H);
     }
 
+    void drawTemporal(D3D12_CPU_DESCRIPTOR_HANDLE display) {
+        list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+        for (auto& g : guides)
+            transition(g.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        auto* dst = temporalHistory[writeIndex].Get();
+        transition(dst,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        D3D12_CPU_DESCRIPTOR_HANDLE handles[] = {display,colorHandle(historyRT+writeIndex)};
+        list->OMSetRenderTargets(2,handles,FALSE,nullptr);
+        list->SetGraphicsRootDescriptorTable(5,srvHandle(historySRV+1-writeIndex));
+        list->SetGraphicsRootDescriptorTable(7,srvHandle(guideSRV));
+        list->SetPipelineState(temporalPass.Get());
+        list->DrawInstanced(3,1,0,0);
+        list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+        transition(dst,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        for (auto& g : guides)
+            transition(g.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        writeIndex ^= 1;
+    }
+
     void draw(bool hero=false, bool cabin=false) {
         UINT i = swap ? swap->GetCurrentBackBufferIndex() : 0;
         check(allocator->Reset());
@@ -773,6 +820,10 @@ struct Studio {
         camera.viewport = {float(W),float(H)};
         camera.mode = displayMode;
         camera.moved = std::memcmp(&camera.vp,&camera.previous,sizeof(lastVP)) != 0;
+        bool temporal = temporalEnabled && displayMode==1;
+        if (!history || !temporal) accumulated = phase = 0;
+        camera.accumulated = accumulated;
+        camera.jitter = offsets[phase];
         bindScene(camera);
         list->SetGraphicsRootDescriptorTable(3,srvHandle(6));
 
@@ -817,6 +868,11 @@ struct Studio {
         list->SetGraphicsRootDescriptorTable(1,srv->GetGPUDescriptorHandleForHeapStart());
         list->SetPipelineState(resolve.Get());
         list->DrawInstanced(3,1,0,0);
+        if (temporal) {
+            drawTemporal(handles[0]);
+            phase = (phase+1)%sampleCount;
+            accumulated = camera.moved ? 1 : std::min(accumulated+1,sampleCount);
+        }
         list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
         transition(multisample.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
         transition(depth.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -841,10 +897,10 @@ struct Studio {
         history = true;
     }
 
-    void capture(const std::string& name) {
-        draw(name=="hero" || name=="ao",name=="cabin");
+    void capture(const std::string& name, bool colorOnly=false) {
+        draw(name=="hero" || name=="ao" || name=="taaHero" || name=="taaCut",name=="cabin");
         const char* suffix[] = {".rgba",".hdr16",".depth32",".motion16"};
-        for (UINT j=0; j<4; ++j) {
+        for (UINT j=0; j<(colorOnly ? 1u : 4u); ++j) {
             void* pixels;
             check(readback[j]->Map(0,nullptr,&pixels));
             std::ofstream out(name+suffix[j],std::ios::binary);
@@ -879,6 +935,10 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         InvalidateRect(h,nullptr,FALSE);
         return 0;
     case WM_KEYDOWN:
+        if (w=='T' && !(l & (1<<30))) {
+            temporalEnabled = !temporalEnabled;
+            InvalidateRect(h,nullptr,FALSE);
+        }
         if (w>='1' && w<='5') {
             displayMode=UINT(w-'0');
             InvalidateRect(h,nullptr,FALSE);
@@ -896,6 +956,7 @@ int main(int argc,char** argv) try {
     std::filesystem::current_path(std::filesystem::absolute(argv[0]).parent_path());
     if (argc==2 && std::string(argv[1])=="--capture") {
         Studio studio(nullptr);
+        temporalEnabled=false;
         studio.capture("front");
         displayMode=2;
         studio.capture("hdr");
@@ -918,6 +979,37 @@ int main(int argc,char** argv) try {
         displayMode=1;
         studio.history=false;
         studio.capture("cabin");
+        yaw=.76f+.025f;
+        studio.capture("orbitColor",true);
+        radius-=.2f;
+        studio.capture("zoomColor",true);
+        radius=7.05f;
+        temporalEnabled=true;
+        studio.draw();
+        studio.history=false;
+        studio.capture("taaCut");
+        for (UINT j=1;j<sampleCount-1;++j) studio.draw(true);
+        studio.capture("taaHero");
+        studio.history=false;
+        yaw=.76f;
+        studio.draw();
+        yaw+=.025f;
+        studio.capture("taaOrbit");
+        radius-=.2f;
+        studio.capture("taaZoom");
+        for (UINT j=1;j<sampleCount-1;++j) studio.draw();
+        studio.capture("taaStill");
+        for (bool enabled : {false,true}) {
+            temporalEnabled=enabled;
+            studio.history=false;
+            yaw=.76f;
+            radius=7.05f;
+            if (enabled) for (UINT j=0;j<sampleCount;++j) studio.draw();
+            for (UINT j=0;j<sampleCount;++j) {
+                yaw+=.001f;
+                studio.capture((enabled ? "slowTAA" : "slowMSAA")+std::to_string(j),true);
+            }
+        }
         return 0;
     }
     WNDCLASSW wc{};
@@ -929,7 +1021,7 @@ int main(int argc,char** argv) try {
     constexpr DWORD style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
     RECT area{0,0,W,H};
     AdjustWindowRect(&area,style,FALSE);
-    HWND h=CreateWindowW(wc.lpszClassName,L"Showroom / D3D12  -  Aventador LP 700-4  |  Drag to orbit, scroll to zoom  |  1 Color  2 HDR  3 Depth  4 Motion  5 GTAO",
+    HWND h=CreateWindowW(wc.lpszClassName,L"Showroom / D3D12  -  Aventador LP 700-4  |  Drag to orbit, scroll to zoom  |  1 Color  2 HDR  3 Depth  4 Motion  5 GTAO  T Temporal AA",
         style,CW_USEDEFAULT,CW_USEDEFAULT,area.right-area.left,area.bottom-area.top,nullptr,nullptr,wc.hInstance,nullptr);
     if (!h) throw std::runtime_error("CreateWindow failed");
     Studio studio(h);
@@ -944,6 +1036,12 @@ int main(int argc,char** argv) try {
         SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
         if (radius >= before) throw std::runtime_error("Zoom input failed");
         studio.draw();
+        SendMessageW(h, WM_KEYDOWN, 'T', 0);
+        studio.draw();
+        if (temporalEnabled || studio.accumulated) throw std::runtime_error("Temporal reset failed");
+        SendMessageW(h, WM_KEYDOWN, 'T', 0);
+        studio.draw();
+        if (!temporalEnabled || studio.accumulated!=1) throw std::runtime_error("Temporal restart failed");
         std::puts("Swap chain, orbit and zoom passed");
         DestroyWindow(h);
         return 0;
@@ -951,8 +1049,11 @@ int main(int argc,char** argv) try {
     ShowWindow(h,SW_SHOW);
     MSG msg{};
     while (GetMessageW(&msg,nullptr,0,0)>0) {
-        if (msg.message==WM_PAINT && !IsIconic(h)) studio.draw();
+        bool paint = msg.message==WM_PAINT && !IsIconic(h);
+        if (paint) studio.draw();
         DispatchMessageW(&msg);
+        if (paint && temporalEnabled && displayMode==1 && studio.accumulated<sampleCount)
+            InvalidateRect(h,nullptr,FALSE);
     }
     return 0;
 } catch(const std::exception& e) {

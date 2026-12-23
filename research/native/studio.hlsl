@@ -7,6 +7,9 @@ cbuffer Camera : register(b0) {
     uint mode;
     uint moved;
     float4 lens; // Near, far, tangent of half vertical FOV, probe flag.
+    float2 jitter; // Offset of the sample grid in pixels, positive down.
+    uint accumulated;
+    uint padding;
 };
 
 struct Surface {
@@ -23,6 +26,8 @@ struct Surface {
 Surface carVS(float3 p : POSITION, float3 n : NORMAL, float3 color : COLOR, float4 finish : TEXCOORD) {
     Surface o;
     o.clip = mul(float4(p, 1), viewProjection);
+    // Keep both camera matrices unjittered for motion and ray reconstruction.
+    o.clip.xy+=float2(-2,2)*jitter/max(viewport,1)*o.clip.w;
     o.position = p;
     o.normal = n;
     o.color = color;
@@ -224,25 +229,41 @@ float3 arancio(Surface s, float3 n, float3 v, float3 diffuse, float footprint, f
     float3 p=s.position*2400*exp2(-floor(octave));
     float3 fleck=lerp(grain(p),grain(p*.5),frac(octave));
     float fade=1-.76*smoothstep(1,4.5,octave);
-    float3 flakeNormal=normalize(n+.075*fade*fleck);
+    float3 flakeNormal=normalize(n+.07*fade*fleck);
     float loading=s.finish.w*s.finish.z;
     float metal=s.finish.z+.48*loading*(1-s.finish.z);
     float facing=saturate(dot(n,v));
     // Longer path through the pigmented binder at grazing angles.
     float path=1-sqrt(1-.44*(1-facing*facing));
     float3 pigment=pow(max(s.color,.002),1+path*(.38+.48*metal))*(1-.21*metal*(1-facing));
-    float3 base=pigment*diffuse*(1-metal)*(1+.37*s.tag*fade*fleck.z);
+    // Exposed aluminium returns neutral light. Mix in square-root space
+    // and restore the original pigment luminance as in metallicPaint.
+    const float3 weights=float3(.2126,.7152,.0722);
+    float energy=dot(pigment,weights);
+    float3 tint=lerp(sqrt(pigment),sqrt(energy).xxx,.13*metal);
+    pigment=tint*tint*(energy/dot(tint*tint,weights));
+    float3 base=pigment*diffuse*(1-metal)*(1+.49*s.tag*fade*fleck.z);
     // IOR 1.6 and warm #ffa070 specular tint, underneath the varnish.
     float3 f0=lerp(.05325*float3(1,.352,.162),pigment,metal);
-    float3 reflected=reflection(s.position,reflect(-v,flakeNormal),s.finish.y);
+    float3 reflected=reflection(s.position,reflect(-v,n),s.finish.y);
+    float resolved=1-smoothstep(.0003,.00165,footprint);
+    float width=lerp(.23,.135,resolved)-.055*loading*(1-resolved);
+    float3 flakes=reflection(s.position,reflect(-v,flakeNormal),width);
+    float weight=metal*lerp(.055,.46,smoothstep(.18,.93,facing));
+    reflected=lerp(reflected,flakes,lerp(weight,.68*lerp(.26,1,facing),loading));
     float3 baseFresnel=f0+(1-f0)*pow(path,5);
     base+=reflected*baseFresnel*(1-.84*s.finish.y);
 
     // Independent dielectric coat, IOR 1.5. Attenuate the underlying paint
     // as the surface reflects more incident light toward grazing angles.
-    float coat=.6*(.04+.96*pow(1-facing,5));
-    float3 gloss=reflection(s.position,reflect(-v,n),min(.18,.035+.18*variation));
-    float luminance=dot(gloss,float3(.2126,.7152,.0722));
+    float coat=.64*(.04+.96*pow(1-facing,5));
+    float3 peel=grain(s.position*385)*(1-smoothstep(.001,.006,footprint));
+    float3 ray=reflect(-v,normalize(n+.003*peel));
+    float rough=min(.18,.035+.18*variation);
+    float3 gloss=reflection(s.position,ray,rough);
+    float3 haze=reflection(s.position,ray,rough+.13);
+    gloss=lerp(gloss,haze,(.17+.22*loading)*(1-.58*facing));
+    float luminance=dot(gloss,weights);
     gloss=lerp(gloss,luminance*float3(1.06,1,.9),.85);
     gloss=gloss*1.17+.25*saturate(n.y);
     return lerp(base,gloss,coat)*lerp(.88,1,smoothstep(-.65,-.22,n.y));
@@ -289,11 +310,13 @@ float4 carPS(Surface s) : SV_Target {
         // Balance the side windows and overhead sky separately. The orange
         // pigment stays the same as the GLB adapter's Arancio Argos swatch.
         float side=1-smoothstep(.1,.8,n.y);
-        float3 fill=lerp(float3(.9,1.11,1.55),float3(1.24,1.52,1.98),side);
+        float3 fill=lerp(float3(.94,1.09,1.57),float3(1.26,1.48,1.95),side);
         fill*=1-.16*saturate(dot(n,light));
         fill*=lerp(.32,1,smoothstep(-.5,.05,n.y));
-        fill*=lerp(.43,1,smoothstep(.13,.36,s.position.y));
-        fill+=float3(.12,.16,.21)*saturate(n.z);
+        // Keep skylight on upward-facing splitter edges near the floor.
+        float low=1-smoothstep(.13,.36,s.position.y);
+        fill*=1-.16*low*(1-saturate(n.y));
+        fill+=float3(.17,.16,.21)*saturate(n.z);
         float3 paint=arancio(s,n,v,diffuse*fill,footprint,variation);
         return float4(paint*ao*(1-shadow),1);
     }
@@ -356,7 +379,7 @@ float3 floorReflection(float2 uv, float roughness, float occlusion, float grazin
 
 float4 studioPS(float4 pixel : SV_Position, out float depth : SV_Depth) : SV_Target {
     float2 uv=pixel.xy/viewport;
-    float3 ray=viewRay(uv);
+    float3 ray=viewRay(uv+jitter/viewport);
     float3 p=eye+ray*eye.y/max(.0001,-ray.y);
     float2 slabUV=p.xz/3.6;
     float4 stone=paving.Sample(repeatUV,slabUV);
@@ -474,7 +497,7 @@ float4 mirrorWindowPS(Surface s) : SV_Target { return windowLight(s,false); }
 float3 viewPoint(int2 at) {
     float d=depthSamples.Load(clamp(at,0,int2(viewport)-1),0);
     float z=lens.x*lens.y/(lens.y-d*(lens.y-lens.x));
-    return float3(((at+.5)/viewport*2-1)*float2(aspect,-1)*lens.z,-1)*z;
+    return float3(((at+.5+jitter)/viewport*2-1)*float2(aspect,-1)*lens.z,-1)*z;
 }
 
 float3 surfaceStep(float3 p,int2 at,int2 stepUV) {
@@ -580,7 +603,7 @@ Frame resolvePS(float4 pixel : SV_Position) {
             nearest=k;
         }
     }
-    float2 uv=(pixel.xy+depthSamples.GetSamplePosition(nearest))/viewport;
+    float2 uv=(pixel.xy+jitter+depthSamples.GetSamplePosition(nearest))/viewport;
     float3 ray=viewRay(uv);
     float viewZ=lens.x*lens.y/(lens.y-o.depth*(lens.y-lens.x));
     float4 world=o.depth<1 ? float4(eye+ray*viewZ,1) : float4(ray,0);
@@ -600,5 +623,57 @@ Frame resolvePS(float4 pixel : SV_Position) {
         float3 wheel=.54+.46*float3(dir.x,-.5*dir.x+.866*dir.y,-.5*dir.x-.866*dir.y);
         o.display=float4(lerp(float3(.045,.063,.085),wheel,1-exp(-.5*speed)),1);
     }
+    return o;
+}
+
+Texture2D<float4> currentHDR : register(t12);
+Texture2D<float> currentDepth : register(t13);
+Texture2D<float2> currentMotion : register(t14);
+
+struct TemporalFrame {
+    float4 display : SV_Target0;
+    float4 history : SV_Target1;
+};
+
+TemporalFrame temporalPS(float4 pixel : SV_Position) {
+    int2 at=int2(pixel.xy);
+    float2 uv=pixel.xy/viewport;
+    // Align moving samples to pixel centers before blending. At rest
+    // preserve each raw subpixel sample for the nine-frame integration.
+    float3 color=currentHDR.SampleLevel(clampUV,uv-(moved ? jitter/viewport : 0),0).rgb;
+    float d=currentDepth.Load(int3(at,0));
+    float z=lens.x*lens.y/(lens.y-d*(lens.y-lens.x));
+    float2 velocity=currentMotion.Load(int3(at,0));
+    float2 oldUV=uv+velocity/viewport;
+    // History is already reconstructed on the output grid. Reproject
+    // with physical motion alone, including during stationary sampling.
+    if(accumulated && all(oldUV>0) && all(oldUV<1)){
+        float4 old=sourceLevel.SampleLevel(clampUV,oldUV,0);
+        float3 world=eye+viewRay(uv+jitter/viewport)*z;
+        float expected=d<1 ? mul(float4(world,1),previousVP).w : lens.y;
+        float gap=abs(old.a-expected)/max(.01,expected);
+        // At rest different subpixel samples legitimately straddle a depth
+        // edge. Average both sides instead of selecting the last silhouette.
+        float trust=moved ? 1-smoothstep(.004,.025,gap) : 1;
+        // Limit stale highlights, particularly on moving glass and chrome
+        // where the opaque motion vector cannot track the reflection.
+        float3 lo=color, hi=color;
+        [unroll] for(int y=-1;y<=1;++y) [unroll] for(int x=-1;x<=1;++x){
+            int2 q=clamp(at+int2(x,y),0,int2(viewport)-1);
+            float3 c=currentHDR.Load(int3(q,0)).rgb;
+            lo=min(lo,c);
+            hi=max(hi,c);
+        }
+        float3 prior=clamp(old.rgb,lo,hi);
+        float weight=accumulated/(1.+accumulated);
+        if(moved){
+            float delta=length(prior-color)/(.05+length(color));
+            weight=.85*exp(-.05*length(velocity)-1.5*delta);
+        }
+        color=lerp(color,prior,weight*trust);
+    }
+    TemporalFrame o;
+    o.history=float4(color,z);
+    o.display=float4(film(color,uv),1);
     return o;
 }

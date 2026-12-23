@@ -106,7 +106,12 @@ try {
         (i) => web[i] > 100 && web[i] > 1.65 * web[i + 1] && web[i + 1] > 1.2 * web[i + 2],
       ),
     }
-    if (name === 'hero') report[name].windshield = patch(native, web, 460, 264, 190, 38)
+    if (name === 'hero') {
+      report[name].windshield = patch(native, web, 460, 264, 190, 38)
+      // Separate the reflected sky on the hood from the shaded door pigment.
+      report[name].hood = patch(native, web, 335, 336, 75, 28)
+      report[name].door = patch(native, web, 790, 360, 107, 54)
+    }
   }
   writeFileSync(out('comparison.json'), JSON.stringify(report, null, 2) + '\n')
   globalThis.console.log(report)
@@ -115,7 +120,13 @@ try {
       assert(regions.window.mae < 14, 'Side window differs from web')
       continue
     }
-    if (name === 'hero') assert(regions.windshield.mae < 13, 'Windshield differs from web')
+    if (name === 'hero') {
+      assert(regions.windshield.mae < 13, 'Windshield differs from web')
+      // The complete patch includes the bright reflected roof grid, which
+      // falls outside the orange selection. Before tuning it measured 10.20.
+      assert(regions.hood.mae < 10, 'Hood reflections differ from web')
+      assert(regions.door.mae < 5, 'Door pigment differs from web')
+    }
     assert(regions.floor.mae < 10, name + ' floor differs from web')
     assert(regions.orange.mae < 11, name + ' paint differs from web')
   }

@@ -182,3 +182,64 @@ for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear', 'hero', 'a
   writeFileSync(new URL(name + '.png', out), PNG.sync.write({ width, height, data }))
   globalThis.console.log(name, { peak, speed, error })
 }
+
+// Check temporal presentation separately so the fixed guide comparisons
+// above still use the original, unjittered 4x MSAA frames.
+function highlightDetail(data) {
+  let detail = 0
+  // Bright lines along the front fender in the fixed hero camera.
+  for (let y = 310; y < 340; y++)
+    for (let x = 490; x < 648; x++) {
+      const i = (y * width + x) * 4 + 1
+      const neighbours = data[i - 4] + data[i + 4] + data[i - width * 4] + data[i + width * 4]
+      detail += Math.abs(data[i] - neighbours / 4)
+    }
+  return detail / (158 * 30)
+}
+
+for (const [name, reference, moving] of [
+  ['taaCut', 'hero', false],
+  ['taaHero', 'hero', false],
+  ['taaOrbit', 'orbitColor', true],
+  ['taaZoom', 'zoomColor', true],
+  ['taaStill', 'zoomColor', false],
+]) {
+  const data = read(name, 'rgba', Uint8Array, 4)
+  const baseline = read(reference, 'rgba', Uint8Array, 4)
+  const motion = read(name, 'motion16', Float16Array, 2)
+  assert(motion.every(Number.isFinite) && motion.some((v) => v !== 0) === moving, name)
+  let error = 0
+  for (let i = 0; i < data.length; i++) {
+    const delta = Math.abs(data[i] - baseline[i])
+    if (name === 'taaCut') assert(delta <= 1, 'Stale history after camera cut')
+    error += delta
+  }
+  const mae = error / (3 * count)
+  assert(mae < 4, name + ' diverged from the same-pose reference')
+  if (name === 'taaHero') {
+    const ratio = highlightDetail(data) / highlightDetail(baseline)
+    assert(ratio > 0.4 && ratio < 0.9, 'Unexpected fender detail ratio ' + ratio)
+    globalThis.console.log('Fender high-frequency ratio', ratio)
+  }
+  writeFileSync(new URL(name + '.png', out), PNG.sync.write({ width, height, data }))
+  globalThis.console.log(name, { mae })
+}
+
+// Green-channel deviation from the two adjacent frames during an identical
+// constant-speed orbit. This includes real motion so compare like for like.
+function orbitVariation(mode) {
+  const frames = Array.from({ length: 9 }, (_, i) => read('slow' + mode + i, 'rgba', Uint8Array, 4))
+  let total = 0
+  for (let f = 1; f < frames.length - 1; f++) {
+    for (let y = 225; y < 515; y++)
+      for (let x = 200; x < 1050; x++) {
+        const i = 4 * (y * width + x) + 1
+        total += Math.abs(frames[f][i] - (frames[f - 1][i] + frames[f + 1][i]) / 2)
+      }
+  }
+  return total / (850 * 290 * (frames.length - 2))
+}
+const msaa = orbitVariation('MSAA')
+const taa = orbitVariation('TAA')
+globalThis.console.log('Slow orbit variation', { msaa, taa })
+assert(taa > 0 && taa < 0.85 * msaa, 'Unstable temporal resolve during slow orbit')

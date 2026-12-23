@@ -1,6 +1,6 @@
-# Native Aventador study
+# Native showroom
 
-This Windows x64 prototype renders the closed Aventador in Alpine Hall using Direct3D 12. It has its own build and executable. Neither the Vite entries nor the web package import this directory.
+This Windows x64 prototype renders the selected car in Alpine Hall using Direct3D 12. It has its own build and executable. Neither the Vite entries nor the web package import this directory.
 
 ## Run
 
@@ -21,6 +21,22 @@ The panel is composited after grading and excluded from image comparisons. The c
 Press **T** in color mode to toggle temporal antialiasing over 4x MSAA. It starts enabled. A stationary view settles over nine samples and then stops drawing. The color history stores linear HDR and view depth in alternating RGBA16F textures. Camera matrices and motion vectors exclude the subpixel sample offsets. During motion the shader recenters the current sample, reprojects history, rejects depth mismatches and limits old color to the current 3 by 3 neighborhood. Camera cuts and leaving temporal mode discard accumulation. The raw guides remain single-frame inputs.
 
 In color mode, drag **Sharpness** from 0 to 100%, or press **+** and **-** for five-point steps. Toggle it with **S** or click the label. The default 54% approximates the settled Web filter. Moving frames and frames without temporal history use one third of the selected strength. The filter limits sharpening near high-contrast foreground edges. It runs on display-linear color after temporal reconstruction and grading, before sRGB encoding and the panel. Diagnostic views bypass sharpening. Compare `out/taaUnsharpened.png` and `out/taaHero.png` after the native checks.
+
+## Car selection
+
+Click a car in the status panel, or use the function keys with the panel shown or hidden. The viewer keeps the camera, resolution, AA and reflection settings. The first load of each selection reads the mesh and atlas, regenerates its shadows, discards temporal history and rebuilds DXR geometry when enabled.
+
+| Key | Model                                               | ID           |
+| --- | --------------------------------------------------- | ------------ |
+| F1  | Lamborghini Aventador LP 700-4 (default)            | `aventador`  |
+| F2  | Tesla Model Y Performance                           | `model-y`    |
+| F3  | Lamborghini Centenario Roadster                     | `centenario` |
+| F4  | Ferrari SF-26                                       | `sf26`       |
+| F5  | Bugatti Chiron Super Sport 300+ (local assets only) | `bugatti`    |
+
+Start directly in a car with `out\showroom.exe --dlss --car sf26` from this directory. The local build includes the Chiron only when both `local-assets/models/bugatti.glb` and `bugatti.ao` are available. Keep the generated files in the ignored out directory. See [asset credits and usage restrictions](../../ASSETS.md), including the noncommercial Model Y and optional licensed Chiron.
+
+Run `node research/native/check-cars.mjs` from the repository root to click each selector, save PNGs and verify the return to the Aventador. Add `--dxr` for reflection testing and `--dlss` or `--dlaa` for NVIDIA rendering.
 
 ## Output resolution
 
@@ -123,9 +139,9 @@ The report measures mean absolute error per sRGB channel on a 0 to 255 scale. Th
 - The floor renders the hall and car from a mirrored camera on every draw. The reflection reuses the 4x MSAA color and depth targets before the main view and has seven filtered levels. Roughness, normal variation, view angle and occlusion control the slab reflections. Rebuild after changing the packed slab texture in `hall.mjs`.
 - The static car casts two shadows into one 512 by 512 texture covering eight metres. Red stores the overhead silhouette and green stores the projection along the daylight direction in Alpine Hall. The floor shader combines them with tyre contact falloff, soft overhead grid shadows and the two blur radii from the web pier mask. The slab scan uses six mip levels and anisotropic filtering.
 - A 2048 by 2048 orthographic depth capture covers the stationary car in a 6.6 metre light volume. The main and mirrored views share the same 16-tap depth comparison filter with receiver-plane bias. Rebuild the shadow map if the car pose or light direction changes.
-- The main pass saves linear colour and view depth before drawing the cabin glass. It reuses the HDR guide as scratch space until the final resolve. The 5 mm window profile uses an index of refraction of 1.52, normal transmission of 0.65 and view-dependent Fresnel reflection. The screen-space shift is capped at five pixels and fades near foreground edges. The floor mirror uses the same panes without the refraction lookup. Depth and motion still describe the opaque surfaces behind the windows.
+- The main pass saves linear colour and view depth before drawing the cabin glass. It reuses the HDR guide as scratch space until the final resolve. The 5 mm window profile uses an index of refraction of 1.52, model-specific normal transmission and view-dependent Fresnel reflection. The screen-space shift is capped at five pixels and fades near foreground edges. The floor mirror uses the same panes without the refraction lookup. Depth and motion still describe the opaque surfaces behind the windows.
 - The half-resolution GTAO pass searches three slices with six steps per side over a 42 cm radius. A 5 by 5 filter follows local depth slopes and a depth-weighted 3 by 3 upsample restores full resolution. The HDR resolve applies 55% strength before grading, attenuated on highlights, transparent layers and existing floor contact shadows. Key 5 shows the unweighted visibility, with white for unoccluded surfaces. Off-screen and hidden geometry cannot contribute.
-- The viewer uses a single pose and one frame in flight. It omits vehicle atlas textures and the interactive doors.
+- The viewer uses a single pose and one frame in flight. The Aventador keeps its original simplified materials. The additional cars use default finishes and packed base-color textures from the Web presets. Decals use alpha testing. Interactive doors and finish selection are unavailable.
 - Sun and night modes and animated object motion are future work.
 
 ## Asset credit

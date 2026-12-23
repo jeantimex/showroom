@@ -1,3 +1,4 @@
+import { exportCar } from './cars.mjs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { existsSync, writeFileSync } from 'node:fs'
@@ -6,10 +7,16 @@ import { URL, fileURLToPath } from 'node:url'
 // Run the production builder in a DOM for its canvas shadow mask, image
 // decoding and fixture loader. Only immutable mesh and texture data leave it.
 const root = fileURLToPath(new URL('../../', import.meta.url))
+const bugatti = ['glb', 'ao'].every((ext) =>
+  existsSync(root + 'local-assets/models/bugatti.' + ext),
+)
+const cars = ['model-y', 'centenario', 'sf26']
+if (bugatti) cars.push('bugatti')
 const server = await createServer({
   root,
   cacheDir: 'node_modules/.vite-native',
   configFile: false,
+  define: { 'import.meta.env.HAS_CHIRON': JSON.stringify(bugatti) },
   server: { host: '127.0.0.1', port: 0, open: false, hmr: false },
 })
 let browser
@@ -25,16 +32,26 @@ try {
   await page.route('**/native-asset/*', async (route) => {
     const request = route.request()
     const name = new URL(request.url()).pathname.split('/').pop()
-    if (!['hall', 'landscape', 'concrete', 'floor', 'piers'].includes(name))
+    if (
+      !cars.some((id) => name === id || name === id + '-atlas') &&
+      !['hall', 'landscape', 'concrete', 'floor', 'piers'].includes(name)
+    )
       throw Error('Unexpected asset')
     const bytes = request.postDataBuffer()
     const part = Number(new URL(request.url()).searchParams.get('row'))
     writeFileSync(new URL('./out/' + name + '.bin', import.meta.url), bytes, {
       flag: part ? 'a' : 'w',
     })
-    globalThis.console.log(name, bytes.length)
+    if (!part) globalThis.console.log(name, bytes.length)
     await route.fulfill({ status: 204 })
   })
+  if (bugatti)
+    for (const ext of ['glb', 'ao']) {
+      const path = 'models/bugatti.' + ext
+      await page.route('**/' + path, (route) =>
+        route.fulfill({ path: root + 'local-assets/' + path }),
+      )
+    }
   await page.goto(new URL('native-export', server.resolvedUrls.local[0]).href)
   await page.evaluate(async () => {
     const T = await import('/node_modules/three/build/three.module.js')
@@ -140,6 +157,8 @@ try {
       new globalThis.Blob([new Uint32Array([0x324d5653, base, count]), ...vertices, ...indices]),
     )
   })
+  for (const id of cars) globalThis.console.log(await page.evaluate(exportCar, id))
+  writeFileSync(new URL('./out/vehicles.txt', import.meta.url), ['aventador', ...cars].join('\n'))
 } finally {
   await browser?.close()
   await server.close()

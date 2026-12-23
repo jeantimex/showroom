@@ -12,7 +12,7 @@ if errorlevel 1 (
     echo DXC unavailable, building without inline ray tracing.
     set "RT_FLAGS="
 ) else (
-    for %%V in (studioVS carVS) do dxc -T vs_6_5 -E %%V -Fo out\%%V.dxil studio.hlsl || exit /b 1
+    for %%V in (studioVS vehicleVS) do dxc -T vs_6_5 -E %%V -Fo out\%%V.dxil studio.hlsl || exit /b 1
     for %%P in (carPS windowPS studioPS) do dxc -T ps_6_5 -E %%P -D SHOWROOM_DXR=1 -Fo out\%%P.dxil studio.hlsl || exit /b 1
     set "RT_FLAGS=/DSHOWROOM_DXR"
 )

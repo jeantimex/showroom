@@ -40,6 +40,13 @@ float3 traceReflection(float3 origin,float3 direction,float3 fallback,float weig
     float3 light;
     if(car) {
         // A single bounce with diffuse shading, no recursive specular rays.
+        float4 tile=vehicleData[1+carIndices[i]]*w.x+
+                    vehicleData[1+carIndices[i+1]]*w.y+
+                    vehicleData[1+carIndices[i+2]]*w.z;
+        if(tile.w>0) {
+            float3 map=carAtlas.SampleLevel(clampUV,atlasCoords(tile,4./4096),3).rgb;
+            hit.color=a.finish.w>0 ? livery(map,hit.color) : hit.color*map;
+        }
         float3 n=faceforward(hit.normal,direction,hit.normal);
         float ao=lerp(.08,1,saturate(hit.finish.x));
         light=hit.color*ao*(.25+environment(n,1)*1.6);

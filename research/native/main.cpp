@@ -32,6 +32,10 @@ constexpr UINT aoRT = floorRT+2*floorLevels, aoSRV = shadowSRV+3;
 constexpr UINT historyRT = aoRT+2, guideSRV = aoSRV+2, historySRV = guideSRV+3;
 constexpr UINT gradeRT=historyRT+2, gradeSRV=historySRV+3;
 constexpr UINT raySRV=gradeSRV+1;
+constexpr UINT vehicleSRV=raySRV+4;
+constexpr const char* carIds[]={"aventador","model-y","centenario","sf26","bugatti"};
+static_assert(std::size(carIds)==std::size(RenderStatus::cars));
+UINT selectedCar=0, carCount=0;
 bool rayAvailable=false, rayEnabled=false;
 int sharpness=54;
 bool sharpenEnabled=true;
@@ -109,7 +113,8 @@ struct Studio {
     ComPtr<ID3D12PipelineState> finishPass;
     Resource graded;
     ComPtr<ID3D12PipelineState> statusPass;
-    Resource statusBuffer;
+    Resource statusBuffer, atlas, vehicleData;
+    UINT currentCar=0;
     ComPtr<ID3D12PipelineState> rayCar, rayWindow, rayFloor;
     Resource blas, tlas, rayMeshes[2];
     bool lastRays=false;
@@ -143,8 +148,8 @@ struct Studio {
     UINT64 serial = 0;
     struct Mesh {
         Resource data;
-        UINT vertices, indices, covers=0, panes=0;
-        UINT opaque() const { return indices-covers-panes; }
+        UINT vertices, indices, covers=0, panes=0, decals=0;
+        UINT opaque() const { return indices-covers-panes-decals; }
     } vehicle, room;
     static constexpr UINT stride = 13 * sizeof(float);
 
@@ -180,8 +185,12 @@ struct Studio {
             input.read(reinterpret_cast<char*>(&mesh.covers),sizeof(UINT));
             input.read(reinterpret_cast<char*>(&mesh.panes),sizeof(UINT));
         }
-        if (header[0] != (carMesh ? 0x344d5653u : 0x324d5653u) ||
+        const bool mapped=carMesh && currentCar!=0;
+        mesh.decals=0;
+        if (mapped) input.read(reinterpret_cast<char*>(&mesh.decals),sizeof(UINT));
+        if (header[0] != (carMesh ? (mapped ? 0x354d5653u : 0x344d5653u) : 0x324d5653u) ||
             mesh.covers>mesh.indices || mesh.panes>mesh.indices-mesh.covers ||
+            mesh.decals%3 || mesh.decals>mesh.indices-mesh.covers-mesh.panes ||
             mesh.covers%3 || mesh.panes%3 || (carMesh && !mesh.panes) ||
             !mesh.vertices || !mesh.indices || mesh.vertices > 5000000 ||
             mesh.indices > 15000000 || mesh.indices % 3) throw std::runtime_error("Invalid mesh header");
@@ -192,6 +201,33 @@ struct Studio {
         check(mesh.data->Map(0, &empty, &data));
         input.read(static_cast<char*>(data), bytes);
         mesh.data->Unmap(0, nullptr);
+        if (!carMesh) return;
+        const UINT count=mesh.vertices+1;
+        vehicleData=buffer(count*sizeof(XMFLOAT4),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        check(vehicleData->Map(0,&empty,&data));
+        if (mapped) input.read(static_cast<char*>(data),count*sizeof(XMFLOAT4));
+        else {
+            std::memset(data,0,count*sizeof(XMFLOAT4));
+            *static_cast<XMFLOAT4*>(data)={.865f,1.262f,1.457f,.65f};
+        }
+        vehicleData->Unmap(0,nullptr);
+        D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+        view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        view.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;
+        view.Buffer.NumElements=count;
+        view.Buffer.StructureByteStride=sizeof(XMFLOAT4);
+        auto handle=srv->GetCPUDescriptorHandleForHeapStart();
+        auto step=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        handle.ptr+=vehicleSRV*step;
+        if (mapped) {
+            std::string file=std::string(carIds[currentCar])+"-atlas.bin";
+            loadTexture(vehicleSRV,file.c_str(),4096,4096,5);
+        } else {
+            atlas.Reset();
+            device->CreateShaderResourceView(textures[1].Get(),nullptr,handle);
+        }
+        handle.ptr+=step;
+        device->CreateShaderResourceView(vehicleData.Get(),&view,handle);
     }
 
     void submit(bool present) {
@@ -206,7 +242,7 @@ struct Studio {
     }
 
     void loadTexture(UINT slot, const char* path, UINT width, UINT height, UINT16 levels=1) {
-        auto& texture = slot==shadowSRV+1 ? piers : textures[slot-2];
+        auto& texture = slot==vehicleSRV ? atlas : slot==shadowSRV+1 ? piers : textures[slot-2];
         const bool hdr = slot==2;
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -214,7 +250,7 @@ struct Studio {
         desc.Height = height;
         desc.MipLevels = levels;
         desc.DepthOrArraySize = 1;
-        const bool srgb = slot==3 || slot==4;
+        const bool srgb = slot==3 || slot==4 || slot==vehicleSRV;
         desc.Format = hdr ? outputs[1] : srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
         desc.SampleDesc.Count = 1;
         texture = resource(D3D12_HEAP_TYPE_DEFAULT, desc, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -267,7 +303,8 @@ struct Studio {
         D3D12_DESCRIPTOR_RANGE shadowMap{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,10,0,0};
         D3D12_DESCRIPTOR_RANGE guidesRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,3,12,0,0};
         D3D12_DESCRIPTOR_RANGE geometry{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,4,17,0,0};
-        D3D12_ROOT_PARAMETER params[11]{};
+        D3D12_DESCRIPTOR_RANGE carInputs{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,21,0,0};
+        D3D12_ROOT_PARAMETER params[12]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         params[0].Constants.Num32BitValues = sizeof(Camera)/4;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -292,6 +329,8 @@ struct Studio {
         params[9].Descriptor.ShaderRegister=16;
         params[10]=params[1];
         params[10].DescriptorTable={1,&geometry};
+        params[11].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        params[11].DescriptorTable={1,&carInputs};
         D3D12_STATIC_SAMPLER_DESC sampler{};
         sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
         sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
@@ -367,7 +406,7 @@ struct Studio {
         };
         p.InputLayout = {layout, 4};
         p.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
-        make("carVS", "carPS", &car,&rayCar);
+        make("vehicleVS", "carPS", &car,&rayCar);
         make("carVS", "hallPS", &hall);
         auto& blend = p.BlendState.RenderTarget[0];
         blend.BlendEnable = TRUE;
@@ -380,7 +419,7 @@ struct Studio {
         p.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         make("carVS","lensPS",&lenses);
         blend.SrcBlend = D3D12_BLEND_ONE;
-        make("carVS","windowPS",&glazing,&rayWindow);
+        make("vehicleVS","windowPS",&glazing,&rayWindow);
         make("carVS","mirrorWindowPS",&reflectedGlazing);
         blend.BlendEnable = FALSE;
         auto depthOnly = p;
@@ -459,17 +498,18 @@ struct Studio {
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&dsv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        heap.NumDescriptors = raySRV+4;
+        heap.NumDescriptors = vehicleSRV+2;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&srv)));
         auto image=allocateTargets();
         initOutput(window,factory.Get(),captureDisplay,image);
-        load(vehicle,"aventador.bin");
         load(room,"hall.bin");
         loadTexture(2,"alps.bin",1024,512,6);
         loadTexture(3,"landscape.bin",8192,3072);
         loadTexture(4,"concrete.bin",1024,1024);
         loadTexture(5,"floor.bin",1024,1024,6);
         loadTexture(shadowSRV+1,"piers.bin",1536,1536);
+        currentCar=selectedCar;
+        load(vehicle,(std::string(carIds[currentCar])+".bin").c_str());
 #ifdef SHOWROOM_DXR
         D3D12_FEATURE_DATA_D3D12_OPTIONS5 options{};
         D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_5};
@@ -822,6 +862,10 @@ struct Studio {
             }
         }
 
+        captureContact();
+    }
+
+    void captureContact() {
         // The closed car is stationary. Its overhead silhouette is camera independent.
         check(allocator->Reset());
         check(list->Reset(allocator.Get(),silhouette.Get()));
@@ -978,8 +1022,9 @@ struct Studio {
         list->SetPipelineState(rays ? rayCar.Get() : car.Get());
         list->SetGraphicsRootDescriptorTable(6,srvHandle(shadowSRV));
         drawMesh(vehicle);
+        if (vehicle.decals) list->DrawIndexedInstanced(vehicle.decals,1,vehicle.opaque(),0,0);
         list->SetPipelineState(lenses.Get());
-        list->DrawIndexedInstanced(vehicle.covers,1,vehicle.opaque(),0,0);
+        list->DrawIndexedInstanced(vehicle.covers,1,vehicle.opaque()+vehicle.decals,0,0);
     }
 
     void drawWindows(bool mirrored) {
@@ -1124,7 +1169,22 @@ struct Studio {
         list->DrawInstanced(3,1,0,0);
     }
 
+    void selectVehicle() {
+        // submit() fences each frame before replacing the descriptors.
+        currentCar=selectedCar;
+        tlas.Reset();
+        blas.Reset();
+        rayMeshes[0].Reset();
+        rayMeshes[1].Reset();
+        load(vehicle,(std::string(carIds[currentCar])+".bin").c_str());
+        captureContact();
+        captureShadow();
+        history=false;
+        statusDirty=true;
+    }
+
     void draw(bool hero=false, bool cabin=false) {
+        if (selectedCar!=currentCar) selectVehicle();
         const bool temporal = temporalEnabled && displayMode==1;
         const bool useDlss=temporal && dlssEnabled && dlss;
         const bool quality=useDlss && qualityEnabled;
@@ -1168,6 +1228,7 @@ struct Studio {
         camera.accumulated = accumulated;
         camera.jitter = offsets[phase];
         bindScene(camera);
+        list->SetGraphicsRootDescriptorTable(11,srvHandle(vehicleSRV));
         list->SetGraphicsRootDescriptorTable(3,srvHandle(6));
 
         // Reflect across y=0. Floor pixels then use the same screen coordinates
@@ -1226,7 +1287,7 @@ struct Studio {
         finishDisplay(display);
         if (swap && showStatus && !failed)
             drawStatus(display,{displayMode,width,height,W,H,temporal,useDlss,quality,
-                                dlssAvailable,qualityAvailable,nvidiaFallback,sharpenEnabled,sharpness});
+                                dlssAvailable,qualityAvailable,nvidiaFallback,sharpenEnabled,sharpness,currentCar,carCount});
         list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
         transition(multisample.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
         transition(depth.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -1282,7 +1343,7 @@ struct Studio {
     }
 };
 
-enum class PanelHit { Outside, Background, Quality, Dlaa, Taa, Hide, Sharpness, Slider, Resolution };
+enum class PanelHit { Vehicle, Outside, Background, Quality, Dlaa, Taa, Hide, Sharpness, Slider, Resolution };
 void adjustSharpness(HWND h,int value) {
     sharpness=std::clamp(value,0,100);
     sharpenEnabled=statusDirty=true;
@@ -1292,7 +1353,14 @@ void dragSharpness(HWND h,int x) {
     const int span=RenderStatus::slider.w-1;
     adjustSharpness(h,((x-RenderStatus::margin-RenderStatus::slider.x)*100+span/2)/span);
 }
+UINT vehicleAt(int x,int y) {
+    for (UINT i=0;i<carCount;++i)
+        if (RenderStatus::cars[i].contains(x-RenderStatus::margin,y-RenderStatus::margin)) return i;
+    return carCount;
+}
+
 PanelHit panelHit(int x,int y) {
+    if (showStatus && vehicleAt(x,y)<carCount) return PanelHit::Vehicle;
     x-=RenderStatus::margin;
     y-=RenderStatus::margin;
     if (!showStatus || x<0 || y<0 || x>=RenderStatus::width || y>=RenderStatus::height)
@@ -1327,6 +1395,10 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         auto hit=panelHit(GET_X_LPARAM(l),GET_Y_LPARAM(l));
         if (hit!=PanelHit::Outside) {
             if (hit==PanelHit::Background) return 0;
+            if (hit==PanelHit::Vehicle) {
+                SendMessageW(h,WM_KEYDOWN,VK_F1+vehicleAt(GET_X_LPARAM(l),GET_Y_LPARAM(l)),0);
+                return 0;
+            }
             if (hit==PanelHit::Resolution) {
                 SendMessageW(h,WM_KEYDOWN,'R',0);
                 return 0;
@@ -1380,6 +1452,11 @@ LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         InvalidateRect(h,nullptr,FALSE);
         return 0;
     case WM_KEYDOWN:
+        if (w>=VK_F1 && w<VK_F1+carCount) {
+            selectedCar=UINT(w-VK_F1);
+            InvalidateRect(h,nullptr,FALSE);
+            return 0;
+        }
         if (w=='X' && rayAvailable && !(l & (1<<30))) {
             rayEnabled=!rayEnabled;
             InvalidateRect(h,nullptr,FALSE);
@@ -1452,9 +1529,23 @@ void fitWindow(HWND h,Resolution size) {
 int main(int argc,char** argv) try {
     std::filesystem::current_path(std::filesystem::absolute(argv[0]).parent_path());
     SetProcessDPIAware();
+    std::ifstream manifest("vehicles.txt");
+    std::string id;
+    while (manifest>>id) {
+        if (carCount>=std::size(carIds) || id!=carIds[carCount]) throw std::runtime_error("Invalid vehicle manifest");
+        ++carCount;
+    }
+    if (!carCount) carCount=1;
     bool explicitSize=false;
     int count=1;
     for (int i=1;i<argc;++i) {
+        if (std::string(argv[i])=="--car") {
+            if (++i==argc) throw std::runtime_error("Expected a car ID");
+            selectedCar=0;
+            while (selectedCar<carCount && std::string(argv[i])!=carIds[selectedCar]) ++selectedCar;
+            if (selectedCar==carCount) throw std::runtime_error("Unknown or unavailable car");
+            continue;
+        }
         if (std::string(argv[i])=="--dxr") { rayEnabled=true; continue; }
         UINT j=0;
         while (j<sizeCount && std::string(argv[i])!=sizes[j].flag) ++j;
@@ -1550,6 +1641,7 @@ int main(int argc,char** argv) try {
         style,CW_USEDEFAULT,CW_USEDEFAULT,area.right-area.left,area.bottom-area.top,nullptr,nullptr,wc.hInstance,nullptr);
     if (!h) throw std::runtime_error("CreateWindow failed");
     if (interactive) fitWindow(h,sizes[requestedSize]);
+    const bool captureCars=argc>=2 && std::string(argv[argc-1])=="--capture-cars";
     const bool captureSizes=argc>=2 && std::string(argv[argc-1])=="--capture-sizes";
     const bool captureDlaa=argc==2 && std::string(argv[1])=="--capture-dlaa";
     const bool captureQuality=argc==2 && std::string(argv[1])=="--capture-dlss";
@@ -1558,13 +1650,37 @@ int main(int argc,char** argv) try {
     qualityEnabled=captureQuality || (argc>=2 && std::string(argv[1])=="--dlss");
     dlssEnabled=qualityEnabled || captureDlaa || (argc>=2 && std::string(argv[1])=="--dlaa");
     bool requestedNvidia=dlssEnabled;
-    Studio studio(h,captureDlaa || captureQuality || captureStatus || captureSizes);
+    Studio studio(h,captureCars || captureDlaa || captureQuality || captureStatus || captureSizes);
     dlssAvailable=bool(studio.dlss);
     nvidiaFallback=requestedNvidia && !dlssAvailable;
     qualityAvailable=dlssAvailable && studio.dlss->qualityWidth && studio.dlss->qualityHeight;
     if (qualityEnabled && !qualityAvailable) {
         std::puts("DLSS Quality unavailable");
         qualityEnabled=false;
+    }
+    if (captureCars) {
+        if (rayEnabled && !rayAvailable) return 2;
+        showStatus=false;
+        for (UINT i=0;i<=carCount;++i) {
+            const UINT index=i%carCount;
+            auto button=RenderStatus::cars[index];
+            showStatus=true;
+            SendMessageW(h,WM_LBUTTONDOWN,MK_LBUTTON,
+                MAKELPARAM(button.x+RenderStatus::margin+button.w/2,button.y+RenderStatus::margin+button.h/2));
+            showStatus=false;
+            if (selectedCar!=index) throw std::runtime_error("Vehicle selection failed");
+            for (UINT k=1;k<sampleCount;++k) studio.draw();
+            std::string name=std::string(rayEnabled ? "dxr-" : "")+carIds[index];
+            studio.capture(i==carCount ? name+"-return" : name,true);
+            if (studio.lastRays!=rayEnabled || studio.lastDlss!=requestedNvidia ||
+                studio.lastQuality!=qualityEnabled) return 2;
+            if (i==carCount) {
+                showStatus=true;
+                studio.capture("selector",true);
+            }
+        }
+        DestroyWindow(h);
+        return 0;
     }
     if (captureSizes) {
         const bool requestedQuality=std::string(argv[1])=="--dlss";
@@ -1709,7 +1825,7 @@ int main(int argc,char** argv) try {
                 const wchar_t* aa=displayMode!=1 ? L"Guide" : studio.lastQuality ? L"DLSS Quality" :
                     studio.lastDlss ? L"DLAA" :
                     temporalEnabled ? L"TAA" : L"MSAA";
-                std::wstring title=std::wstring(L"Showroom / D3D12  |  ")+aa+
+                std::wstring title=std::wstring(L"Showroom / ")+RenderStatus::names[selectedCar]+L"  |  "+aa+
                     (rayAvailable ? (studio.lastRays ? L"  |  X DXR reflections ON" : L"  |  X DXR reflections OFF") : L"  |  DXR unavailable")+
                     (dlssAvailable ? L"  |  Q DLSS Quality/DLAA   D NVIDIA/TAA" : requestedNvidia ? L"  |  NVIDIA unavailable" : L"")+
                     L"   T Temporal on/off   H Status   1 Color   2 HDR   3 Depth   4 Motion   5 GTAO";

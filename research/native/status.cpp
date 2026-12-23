@@ -93,7 +93,9 @@ std::vector<uint32_t> RenderStatus::pixels(float scale) const {
     g.FillEllipse(&knob,slider.x+fill-5,center-5,10,10);
     label(view!=1 ? L"N/A" : enabled ? std::to_wstring(strength)+L"%" : L"Off",
           caption,enabled ? white : muted,266,98,43,26,StringAlignmentFar);
-    label(hint,normal,muted,14,132,245,27);
+    for (unsigned i=0;i<carCount;++i)
+        chip(cars[i],(L"F"+std::to_wstring(i+1)+L"  "+names[i]).c_str(),selected==i,true);
+    label(hint,normal,muted,14,196,245,27);
     label(L"H  Hide",normal,white,hideButton.x,hideButton.y,hideButton.w,hideButton.h,StringAlignmentFar);
     g.Flush(FlushIntentionSync);
     return data;

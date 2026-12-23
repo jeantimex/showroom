@@ -13,6 +13,21 @@ cbuffer Camera : register(b0) {
     float2 renderScale; // Active render rectangle divided by allocated size.
 };
 
+Texture2D<float4> carAtlas : register(t21);
+// First record holds wheel offsets and window transmission.
+StructuredBuffer<float4> vehicleData : register(t22);
+
+float2 atlasCoords(float4 tile,float inset) {
+    float cell=round(tile.z);
+    float2 origin=float2(fmod(cell,8),floor(cell/8))/8;
+    return origin+clamp(frac(tile.xy)*tile.w,inset,tile.w-inset);
+}
+
+// Retain the SF-26's white engine cover and carbon regions.
+float3 livery(float3 albedo,float3 pigment) {
+    return lerp(albedo,pigment,smoothstep(.01,.39,albedo.r-max(albedo.g,albedo.b)));
+}
+
 struct Surface {
     float4 clip : SV_Position;
     // A thin triangle can cover a sample but miss the pixel center.
@@ -21,6 +36,7 @@ struct Surface {
     centroid float3 normal : NORMAL;
     centroid float3 color : COLOR;
     centroid float4 finish : TEXCOORD;
+    centroid float4 atlas : TEXCOORD2;
     nointerpolation float tag : TEXCOORD1;
 };
 
@@ -33,8 +49,16 @@ Surface carVS(float3 p : POSITION, float3 n : NORMAL, float3 color : COLOR, floa
     o.normal = n;
     o.color = color;
     o.finish = finish;
+    o.atlas=0;
     o.tag = finish.w;
     return o;
+}
+
+Surface vehicleVS(float3 p : POSITION, float3 n : NORMAL, float3 color : COLOR,
+                  float4 finish : TEXCOORD, uint id : SV_VertexID) {
+    Surface s=carVS(p,n,color,finish);
+    s.atlas=vehicleData[id+1];
+    return s;
 }
 
 // Daylight grade from showroom/render/pipeline.js. Keep display-linear RGB
@@ -319,6 +343,18 @@ float4 carPS(Surface s) : SV_Target {
     float footprint=length(fwidth(s.position));
     float variation=length(fwidth(r));
     float tag=s.tag;
+    float2 tex=s.atlas.xy;
+    float2 dx=ddx(tex), dy=ddy(tex);
+    if(s.atlas.w>0) {
+        float size=s.atlas.w;
+        float inset=clamp(max(length(dx),length(dy))*size,.5/4096,8./4096);
+        float2 at=atlasCoords(s.atlas,inset);
+        float4 map=carAtlas.SampleGrad(clampUV,at,dx*size,dy*size);
+        clip(map.a-.45);
+        if(tag>0) {
+            s.color=livery(map.rgb,s.color);
+        } else s.color*=map.rgb;
+    }
     float facing=saturate(dot(n,v));
     if (tag>0) {
         // Balance the side windows and overhead sky separately. The orange
@@ -374,7 +410,8 @@ float contactLight(float2 p) {
     float nearBody=bodyMask.SampleLevel(clampUV,uv,3.2).r;
     float broad=bodyMask.SampleLevel(clampUV,uv,5.35).r;
     float body=1-.59*nearBody-.37*broad+.11*nearBody*broad;
-    float2 wheel=abs(p)-float2(.865,p.y<0 ? 1.457 : 1.262);
+    float3 axle=vehicleData[0].xyz;
+    float2 wheel=abs(p)-float2(axle.x,p.y<0 ? axle.z : axle.y);
     float tire=length(wheel*float2(1,.89));
     return body*(1-exp(-18*max(0,tire-.11)));
 }
@@ -486,7 +523,7 @@ float4 windowLight(Surface s, bool refractCabin) {
     float fresnel=lerp(f0*f0,1,pow(1-facing,5))*coating;
     float3 inside=refract(ray,n,1/ior);
     float opticalDepth=profile/max(.1,-dot(inside,n));
-    float transmission=pow(.65,.35+.65*opticalDepth)*(1-fresnel);
+    float transmission=pow(saturate(vehicleData[0].w),.35+.65*opticalDepth)*(1-fresnel);
     float rough=lerp(.044,.047,smoothstep(.64,.94,abs(n.x)));
     float3 radiance=reflection(s.position,reflect(ray,n),rough);
 #ifdef SHOWROOM_DXR

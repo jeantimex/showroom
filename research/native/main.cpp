@@ -71,7 +71,7 @@ struct Studio {
     }
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> car, hall, studio, resolve, filter, silhouette, downsample;
-    ComPtr<ID3D12PipelineState> shadowPass, lenses;
+    ComPtr<ID3D12PipelineState> shadowPass, lenses, saveCabin, glazing, reflectedGlazing;
     struct FloorMap {
         Resource texture;
         UINT width, height, rtvBase, srvBase;
@@ -82,7 +82,11 @@ struct Studio {
     ComPtr<ID3D12GraphicsCommandList> list;
     ComPtr<ID3D12Fence> fence;
     UINT64 serial = 0;
-    struct Mesh { Resource data; UINT vertices, indices, transparent=0; } vehicle, room;
+    struct Mesh {
+        Resource data;
+        UINT vertices, indices, covers=0, panes=0;
+        UINT opaque() const { return indices-covers-panes; }
+    } vehicle, room;
     static constexpr UINT stride = 13 * sizeof(float);
 
     Resource resource(D3D12_HEAP_TYPE type, D3D12_RESOURCE_DESC desc, D3D12_RESOURCE_STATES state) {
@@ -113,9 +117,13 @@ struct Studio {
         mesh.vertices = header[1];
         mesh.indices = header[2];
         const bool carMesh = &mesh==&vehicle;
-        if (carMesh) input.read(reinterpret_cast<char*>(&mesh.transparent),sizeof(UINT));
-        if (header[0] != (carMesh ? 0x334d5653u : 0x324d5653u) ||
-            mesh.transparent>mesh.indices || mesh.transparent%3 ||
+        if (carMesh) {
+            input.read(reinterpret_cast<char*>(&mesh.covers),sizeof(UINT));
+            input.read(reinterpret_cast<char*>(&mesh.panes),sizeof(UINT));
+        }
+        if (header[0] != (carMesh ? 0x344d5653u : 0x324d5653u) ||
+            mesh.covers>mesh.indices || mesh.panes>mesh.indices-mesh.covers ||
+            mesh.covers%3 || mesh.panes%3 || (carMesh && !mesh.panes) ||
             !mesh.vertices || !mesh.indices || mesh.vertices > 5000000 ||
             mesh.indices > 15000000 || mesh.indices % 3) throw std::runtime_error("Invalid mesh header");
         UINT bytes = mesh.vertices * stride + mesh.indices * 4;
@@ -283,6 +291,9 @@ struct Studio {
         blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         p.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         make("carVS","lensPS",&lenses);
+        blend.SrcBlend = D3D12_BLEND_ONE;
+        make("carVS","windowPS",&glazing);
+        make("carVS","mirrorWindowPS",&reflectedGlazing);
         blend.BlendEnable = FALSE;
         auto depthOnly = p;
         auto shadowVS = shader("shadowVS","vs_5_0");
@@ -307,6 +318,7 @@ struct Studio {
         blend.BlendEnable = FALSE;
         p.InputLayout = {};
         make("studioVS","downsamplePS",&downsample);
+        make("studioVS","behindPS",&saveCabin);
         make("studioVS","filterPS",&filter);
         p.NumRenderTargets = 4;
         std::copy_n(outputs, 4, p.RTVFormats);
@@ -338,7 +350,7 @@ struct Studio {
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&dsv)));
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        heap.NumDescriptors = shadowSRV+2;
+        heap.NumDescriptors = shadowSRV+3;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&srv)));
         D3D12_RESOURCE_DESC image{};
         image.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -372,6 +384,9 @@ struct Studio {
             guides[j] = resource(D3D12_HEAP_TYPE_DEFAULT, image, D3D12_RESOURCE_STATE_COMMON);
             device->CreateRenderTargetView(guides[j].Get(), nullptr, colorHandle(j+1));
         }
+        auto behind = srv->GetCPUDescriptorHandleForHeapStart();
+        behind.ptr += (shadowSRV+2)*device->GetDescriptorHandleIncrementSize(heap.Type);
+        device->CreateShaderResourceView(guides[0].Get(),nullptr,behind);
         if (window) {
             DXGI_SWAP_CHAIN_DESC1 sc{};
             sc.Width = W;
@@ -423,7 +438,7 @@ struct Studio {
         D3D12_INDEX_BUFFER_VIEW ib{address+mesh.vertices*stride,mesh.indices*4,DXGI_FORMAT_R32_UINT};
         list->IASetVertexBuffers(0,1,&vb);
         list->IASetIndexBuffer(&ib);
-        list->DrawIndexedInstanced(mesh.indices-mesh.transparent,instances,0,0,0);
+        list->DrawIndexedInstanced(mesh.opaque(),instances,0,0,0);
     }
 
     // The room is static. Render it once before drawing the car, then look up
@@ -668,10 +683,37 @@ struct Studio {
         list->SetGraphicsRootDescriptorTable(6,srvHandle(shadowSRV));
         drawMesh(vehicle);
         list->SetPipelineState(lenses.Get());
-        list->DrawIndexedInstanced(vehicle.transparent,1,vehicle.indices-vehicle.transparent,0,0);
+        list->DrawIndexedInstanced(vehicle.covers,1,vehicle.opaque(),0,0);
     }
 
-    void draw(bool hero=false) {
+    void drawWindows(bool mirrored) {
+        // The mirror only needs transmission and reflections. In the main
+        // view reuse the HDR guide as scratch until the final resolve.
+        if (!mirrored) {
+            list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+            transition(multisample.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            transition(depth.Get(),D3D12_RESOURCE_STATE_DEPTH_WRITE,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            transition(guides[0].Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_RENDER_TARGET);
+            auto copy = colorHandle(1);
+            list->OMSetRenderTargets(1,&copy,FALSE,nullptr);
+            list->SetGraphicsRootDescriptorTable(1,srvHandle(0));
+            list->SetPipelineState(saveCabin.Get());
+            list->DrawInstanced(3,1,0,0);
+            list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
+            transition(guides[0].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            transition(multisample.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);
+            transition(depth.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            auto color = colorHandle(0), z = dsv->GetCPUDescriptorHandleForHeapStart();
+            list->OMSetRenderTargets(1,&color,FALSE,&z);
+            list->SetGraphicsRootDescriptorTable(5,srvHandle(shadowSRV+2));
+        }
+        list->SetPipelineState(mirrored ? reflectedGlazing.Get() : glazing.Get());
+        list->DrawIndexedInstanced(vehicle.panes,1,vehicle.indices-vehicle.panes,0,0);
+        if (!mirrored)
+            transition(guides[0].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
+    }
+
+    void draw(bool hero=false, bool cabin=false) {
         UINT i = swap ? swap->GetCurrentBackBufferIndex() : 0;
         check(allocator->Reset());
         check(list->Reset(allocator.Get(), studio.Get()));
@@ -683,9 +725,11 @@ struct Studio {
         camera.aspect = float(W)/H;
         camera.eye = {radius*cosf(pitch)*sinf(yaw), .68f+radius*sinf(pitch), radius*cosf(pitch)*cosf(yaw)};
         if (hero) camera.eye = {4.65f,.89f,5.3f};
+        if (cabin) camera.eye = {2.45f,1.12f,.48f};
         auto focus = hero ? XMVectorSet(0,.58f,.46f,1) : XMVectorSet(0,.68f,0,1);
+        if (cabin) focus = XMVectorSet(0,.84f,.1f,1);
         auto view = XMMatrixLookAtRH(XMLoadFloat3(&camera.eye), focus, XMVectorSet(0,1,0,0));
-        const float fov = XMConvertToRadians(hero ? 25.f : 27.f);
+        const float fov = XMConvertToRadians(cabin ? 18.f : hero ? 25.f : 27.f);
         camera.lens = {.05f,100.f,tanf(.5f*fov),hero ? -1.f : 0.f};
         auto projection = XMMatrixPerspectiveFovRH(fov,camera.aspect,camera.lens.x,camera.lens.y);
         XMStoreFloat4x4(&camera.vp, view*projection);
@@ -706,6 +750,7 @@ struct Studio {
         const float clear[4]{};
         list->ClearRenderTargetView(color,clear,0,nullptr);
         drawObjects();
+        drawWindows(true);
         list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
         transition(multisample.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
         transition(mirror.texture.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_RESOLVE_DEST);
@@ -722,6 +767,7 @@ struct Studio {
         list->SetGraphicsRootDescriptorTable(4,srvHandle(floorSRV));
         list->DrawInstanced(3,1,0,0);
         drawObjects();
+        drawWindows(false);
 
         // Resolve HDR and display independently. Resolve depth and motion together.
         list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
@@ -760,7 +806,7 @@ struct Studio {
     }
 
     void capture(const std::string& name) {
-        draw(name=="hero");
+        draw(name=="hero",name=="cabin");
         const char* suffix[] = {".rgba",".hdr16",".depth32",".motion16"};
         for (UINT j=0; j<4; ++j) {
             void* pixels;
@@ -831,6 +877,8 @@ int main(int argc,char** argv) try {
         studio.capture("rear");
         studio.history=false;
         studio.capture("hero");
+        studio.history=false;
+        studio.capture("cabin");
         return 0;
     }
     WNDCLASSW wc{};

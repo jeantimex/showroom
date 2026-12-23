@@ -13,7 +13,7 @@ const width = 1280,
 
 // Use the same reference pixels for all renderers, including when one of
 // them fails to render the expected paint colour.
-function measure(native, web, select) {
+function measure(native, web, select, expectedPixels) {
   let count = 0,
     error = 0
   const a = [0, 0, 0],
@@ -27,7 +27,8 @@ function measure(native, web, select) {
     }
     count++
   }
-  assert(count > 25000, 'Reference region missing')
+  if (expectedPixels) assert.equal(count, expectedPixels, 'Incomplete reference region')
+  else assert(count > 25000, 'Reference region missing')
   const rgb = (sum) => sum.map((x) => Math.round(x / count))
   return {
     pixels: count,
@@ -36,7 +37,21 @@ function measure(native, web, select) {
     mae: Number((error / (3 * count)).toFixed(2)),
   }
 }
+
+function patch(native, web, left, top, w, h) {
+  return measure(
+    native,
+    web,
+    (i) => {
+      const x = (i / 4) % width,
+        y = Math.floor(i / (4 * width))
+      return x >= left && x < left + w && y >= top && y < top + h
+    },
+    w * h,
+  )
+}
 function camera(name) {
+  if (name === 'cabin') return { position: [2.45, 1.12, 0.48], target: [0, 0.84, 0.1], fov: 18 }
   if (name === 'hero') return { position: [4.65, 0.89, 5.3], target: [0, 0.58, 0.46], fov: 25 }
   const yaw = 0.76 + (name === 'rear' ? Math.PI : 0),
     radius = 7.05 * Math.cos(0.14)
@@ -70,7 +85,7 @@ try {
   })
   await ready()
   const report = {}
-  for (const name of ['hero', 'front', 'rear']) {
+  for (const name of ['hero', 'front', 'rear', 'cabin']) {
     await page.evaluate(
       (camera) => globalThis.__app.applyShot({ state: { id: 'inspect' }, camera }),
       camera(name),
@@ -79,18 +94,28 @@ try {
     const web = PNG.sync.read(await page.screenshot({ path: out('web-' + name + '.png') })).data
     const native = readFileSync(out(name + '.rgba'))
     assert.equal(web.length, native.length)
+    if (name === 'cabin') {
+      report[name] = { window: patch(native, web, 360, 310, 740, 125) }
+      continue
+    }
     report[name] = {
-      floor: measure(native, web, (i) => i >= 4 * width * (height - 100)),
+      floor: patch(native, web, 0, height - 100, width, 100),
       orange: measure(
         native,
         web,
         (i) => web[i] > 100 && web[i] > 1.65 * web[i + 1] && web[i + 1] > 1.2 * web[i + 2],
       ),
     }
+    if (name === 'hero') report[name].windshield = patch(native, web, 460, 264, 190, 38)
   }
   writeFileSync(out('comparison.json'), JSON.stringify(report, null, 2) + '\n')
   globalThis.console.log(report)
   for (const [name, regions] of Object.entries(report)) {
+    if (name === 'cabin') {
+      assert(regions.window.mae < 14, 'Side window differs from web')
+      continue
+    }
+    if (name === 'hero') assert(regions.windshield.mae < 13, 'Windshield differs from web')
     assert(regions.floor.mae < 10, name + ' floor differs from web')
     assert(regions.orange.mae < 11, name + ' paint differs from web')
   }

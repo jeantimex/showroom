@@ -120,7 +120,7 @@ function checkHall(data, depth) {
 }
 
 let first, previousHDR
-for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear', 'hero']) {
+for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear', 'hero', 'cabin']) {
   const data = read(name, 'rgba', Uint8Array, 4)
   const hdr = read(name, 'hdr16', Float16Array, 4)
   const depth = read(name, 'depth32', Float32Array, 1)
@@ -142,7 +142,16 @@ for (const name of ['front', 'hdr', 'orbit', 'zoom', 'still', 'rear', 'hero']) {
     Number.isFinite(peak) && peak > 1 && hdr.every((x) => x >= 0),
     'Expected linear HDR highlights',
   )
-  assert(near > 0 && near < 0.995 && far > 0.997 && far < 1, 'Invalid device depth')
+  if (name === 'cabin') {
+    // Transparent glass must preserve the depths of the seat, opposite
+    // door panel and hall beyond the two windows in this close-up.
+    const metres = (x, y) => 5 / (100 - 99.95 * depth[y * width + x])
+    assert(
+      near > 0 && near < 0.97 && far < 1 && metres(750, 240) > 10,
+      'Blocked view through side panes',
+    )
+    assert(metres(580, 380) > 3 && metres(1080, 380) < 2.5, 'Lost cabin depth')
+  } else assert(near > 0 && near < 0.995 && far > 0.997 && far < 1, 'Invalid device depth')
   if (name === 'hero') checkHall(data, depth)
   if (name === 'front' || name === 'rear' || name === 'hero')
     assert(paint > 25000 && paint < 520000, 'Paint coverage ' + paint)

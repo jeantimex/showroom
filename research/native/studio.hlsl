@@ -189,13 +189,13 @@ float4 hallPS(Surface s) : SV_Target {
 // Box projection shifts the lookup from the vehicle centre to the actual
 // reflection point. Use the same dimensions as the curtain wall and roof.
 float3 roomRay(float3 p, float3 r) {
-    float3 bound=float3(r.x<0 ? -10.8 : 10.8,r.y<0 ? 0 : 4.96,r.z<0 ? -10.8 : 10.8);
+    float3 bound=float3(r.x<0 ? -10.8 : 10.8,r.y<0 ? 0 : 4.57,r.z<0 ? -10.8 : 10.8);
     float3 t=abs(bound-p)/max(abs(r),.00001);
     return p+r*min(t.x,min(t.y,t.z))-float3(0,1,0);
 }
 
 float3 reflection(float3 p, float3 r, float rough) {
-    float3 ray=normalize(roomRay(p,r));
+    float3 ray=normalize(lerp(normalize(roomRay(p,r)),r,smoothstep(.15,.6,rough)));
     float lod=clamp(log2(max(.01,rough)*110),0,6);
     float3 sharp=enclosure.SampleLevel(panorama,ray,lod).rgb;
     float3 broad=lerp(float3(.11,.12,.14),environment(r,rough)*1.6,smoothstep(-.2,.2,r.y));
@@ -309,6 +309,12 @@ float4 carPS(Surface s) : SV_Target {
         c=lerp(c,reflection(s.position,r,min(.35,-tag+.24*variation)),coat);
     }
     if(tag==-4) c*=.72;
+    // Cabin leather and carpet see diffuse light through the glazing.
+    // Suppress the outdoor specular lobe on the shaded instrument panel.
+    if(tag==-5) {
+        float3 leather=s.color*diffuse*(1-metal);
+        c=leather*1.45+env*f*(1-.84*rough)*.4;
+    }
     c*=ao*(1-shadow);
     c+=max(0,-s.finish.z)*s.color;
     return float4(c,1);
@@ -320,10 +326,9 @@ float4 studioVS(uint id : SV_VertexID) : SV_Position {
 
 float3 viewRay(float2 uv) {
     float2 xy=(uv-.5)*float2(2*aspect,-2);
-    float3 focus=lens.w<0 ? float3(0,.58,.46) : float3(0,.68,0);
-    float3 forward=normalize(focus-eye);
-    float3 right=normalize(cross(forward,float3(0,1,0)));
-    float3 up=cross(right,forward);
+    float3 forward=viewProjection._14_24_34;
+    float3 right=normalize(viewProjection._11_21_31);
+    float3 up=normalize(viewProjection._12_22_32);
     return forward+lens.z*(right*xy.x+up*xy.y);
 }
 
@@ -400,6 +405,70 @@ float4 studioPS(float4 pixel : SV_Position, out float depth : SV_Depth) : SV_Tar
 
 Texture2DMS<float4,4> hdrSamples : register(t0);
 Texture2DMS<float,4> depthSamples : register(t1);
+
+float4 behindPS(float4 pixel : SV_Position) : SV_Target {
+    int2 at=int2(pixel.xy);
+    float3 color=0;
+    float z=1;
+    [unroll] for(int i=0;i<4;i++) {
+        color+=.25*hdrSamples.Load(at,i).rgb;
+        z=min(z,depthSamples.Load(at,i));
+    }
+    return float4(color,lens.x*lens.y/(lens.y-z*(lens.y-lens.x)));
+}
+
+// Same parallel-sided glass profile as showroom/vehicle/glazing.js.
+float4 windowLight(Surface s, bool refractCabin) {
+    float3 n=normalize(s.normal);
+    float3 ray=normalize(s.position-eye);
+    float facing=-dot(ray,n);
+    if(facing<=0) discard;
+    facing=saturate(facing);
+    float side=smoothstep(.55,.94,abs(n.x));
+    float roof=smoothstep(.86,.995,abs(n.y));
+    float profile=lerp(lerp(.94,.8,side),1.12,roof);
+    float finish=lerp(lerp(.4,.85,side),1,roof);
+    float coating=.9*lerp(finish,1,pow(1-facing,3));
+    const float ior=1.52;
+    float f0=(ior-1)/(ior+1);
+    float fresnel=lerp(f0*f0,1,pow(1-facing,5))*coating;
+    float3 inside=refract(ray,n,1/ior);
+    float opticalDepth=profile/max(.1,-dot(inside,n));
+    float transmission=pow(.65,.35+.65*opticalDepth)*(1-fresnel);
+    float rough=lerp(.044,.047,smoothstep(.64,.94,abs(n.x)));
+    float3 radiance=reflection(s.position,reflect(ray,n),rough);
+    // Reinforce the narrow fluorescent highlight lost in the mip filter.
+    float peak=dot(radiance,float3(.2126,.7152,.0722));
+    float3 reflected=radiance*fresnel*(1.5+.85*smoothstep(2,7,peak));
+    if(refractCabin) {
+        float2 uv=s.clip.xy/viewport;
+        float4 base=sourceLevel.SampleLevel(clampUV,uv,0);
+        // Project only the lateral displacement. The exit ray is parallel
+        // to the incident ray and the saved alpha is linear view depth.
+        float4 travel=mul(float4(inside*(.005*opticalDepth),0),viewProjection);
+        float2 shift=(travel.xy*float2(.5,-.5)-travel.w*(uv-.5))*viewport/max(.1,base.a);
+        shift*=min(1,5/max(.001,length(shift)));
+        float2 at=uv+shift/viewport;
+        float4 shifted=sourceLevel.SampleLevel(clampUV,at,0);
+        float gap=min(base.a,shifted.a)-1/s.clip.w;
+        float2 edge=min(at,1-at)*viewport;
+        float valid=smoothstep(.002,.022,gap)*smoothstep(0,2,min(edge.x,edge.y));
+        float3 absorption=exp(-float3(.066,.006,.023)*opticalDepth);
+        float3 background=lerp(base.rgb,shifted.rgb,valid);
+        // Retain hardware transmission for overlapping panes. At MSAA edges
+        // the resolved background can be brighter than an individual sample.
+        // Limit the common component so the correction stays nonnegative.
+        float3 through=absorption*background;
+        float3 ratio=through/max(base.rgb,.00001);
+        float common=min(absorption.r,min(ratio.r,min(ratio.g,ratio.b)));
+        reflected+=transmission*max(0,through-common*base.rgb);
+        transmission*=common;
+    }
+    return float4(reflected,1-transmission);
+}
+
+float4 windowPS(Surface s) : SV_Target { return windowLight(s,true); }
+float4 mirrorWindowPS(Surface s) : SV_Target { return windowLight(s,false); }
 
 struct Frame {
     float4 display : SV_Target0;

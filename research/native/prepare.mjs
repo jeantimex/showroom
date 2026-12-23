@@ -39,6 +39,7 @@ const stride = 13
 const vertices = new Float32Array(ao.length * stride)
 const indices = new Uint32Array(meshes.reduce((n, m) => n + m.geometry.index.count, 0))
 const lenses = []
+const panes = []
 const p = new Vector3(),
   n = new Vector3()
 let base = 0,
@@ -47,18 +48,21 @@ for (const m of meshes) {
   const { name, color, roughness, metalness } = m.material
   const grille = name === 'grille_mesh' || name === 'trim_black_mesh'
   const paint = name === 'paint_body' || name === 'roof_black'
-  if (paint || name === 'wheel_rim') dequantizeNormals(m)
+  const pane = name === 'glass' || name === 'glass_door'
+  if (paint || pane || name === 'wheel_rim') dequantizeNormals(m)
   const { position, normal, optic } = m.geometry.attributes
   const rotation = new Matrix3().getNormalMatrix(m.matrixWorld)
-  const glass = ['glass', 'glass_door', 'mirror_glass', 'mirror_glass_door'].includes(name)
+  const mirror = name === 'mirror_glass' || name === 'mirror_glass_door'
+  const cabin = name.startsWith('interior_') || name === 'steering_wheel_rim' || name === 'screen'
   const overrides = {
     brake_caliper: '#e55309',
     grille_mesh: '#111215',
     lamp_rear_emitter: '#ff1105',
+    glass_frit: '#101114',
   }
   const tint = paint
     ? new Color('#d94e1e')
-    : glass
+    : mirror
       ? new Color('#101d2a')
       : overrides[name]
         ? new Color(overrides[name])
@@ -89,13 +93,14 @@ for (const m of meshes) {
     else tint.toArray(vertices, j + 6)
     vertices[j + 9] = ao[base + i] / 255
     // Arancio Argos from vehicles/lamborghini/aventador.
-    vertices[j + 10] = paint ? 0.36 : glass ? 0.06 : grille ? 1 : Math.max(0.09, roughness)
-    vertices[j + 11] = emission ? -emission : paint ? 0.08 : glass ? 0.45 : grille ? 1 : metalness
-    vertices[j + 12] = finish
+    vertices[j + 10] = paint ? 0.36 : mirror ? 0.06 : grille ? 1 : Math.max(0.09, roughness)
+    vertices[j + 11] = emission ? -emission : paint ? 0.08 : mirror ? 0.45 : grille ? 1 : metalness
+    vertices[j + 12] = cabin ? -5 : finish
   }
   const lens = name === 'lamp_front_lens' || name === 'lamp_rear_lens'
   for (const index of m.geometry.index.array) {
-    if (lens) lenses.push(base + index)
+    if (pane) panes.push(base + index)
+    else if (lens) lenses.push(base + index)
     else indices[offset++] = base + index
   }
   base += position.count
@@ -105,13 +110,15 @@ if (
   !vertices.every(Number.isFinite) ||
   offset % 3 ||
   !lenses.length ||
-  offset + lenses.length !== indices.length
+  !panes.length ||
+  offset + lenses.length + panes.length !== indices.length
 )
   throw Error('Invalid vertex data or AO ordering')
 const out = new URL('./out/', import.meta.url)
 mkdirSync(out, { recursive: true })
 indices.set(lenses, offset)
-const header = new Uint32Array([0x334d5653, base, indices.length, lenses.length])
+indices.set(panes, offset + lenses.length)
+const header = new Uint32Array([0x344d5653, base, indices.length, lenses.length, panes.length])
 writeFileSync(
   new URL('aventador.bin', out),
   Buffer.concat([

@@ -5,13 +5,15 @@ import { runWorker } from '../../../showroom/core/worker-task.js'
 import { refineModelY } from './panel-normals.js'
 import { finishParts } from '../../../showroom/vehicle/finishes.js'
 
+// Keep narrow reflections legible while reducing the strength of the top coat.
+const varnish = { coat: 0.45, coatRoughness: 0.045 }
 const finishes = [
-  ['Quicksilver', '#969da6', 0.84, 0.34],
-  ['Ultra Red', '#a50c19', 0.73, 0.33],
-  ['Deep Blue', '#123c8a', 0.77, 0.33],
-  ['Pearl White Multi-Coat', '#fcfbf7', 0.03, 0.36, { pearl: 1, grain: 1 }],
-  ['Stealth Grey', '#434951', 0.83, 0.36],
-  ['Solid Black', '#121319', 0.48, 0.32, { grain: 0 }],
+  ['Quicksilver', '#969da6', 0.84, 0.34, varnish],
+  ['Ultra Red', '#a50c19', 0.73, 0.33, varnish],
+  ['Deep Blue', '#123c8a', 0.77, 0.33, varnish],
+  ['Pearl White Multi-Coat', '#fcfbf7', 0.03, 0.36, { ...varnish, pearl: 1, grain: 1 }],
+  ['Stealth Grey', '#434951', 0.83, 0.36, varnish],
+  ['Solid Black', '#121319', 0.48, 0.32, { ...varnish, grain: 0 }],
 ]
 
 async function tune(root, signal) {
@@ -34,7 +36,10 @@ async function tune(root, signal) {
   root.traverse(({ material: m }) => {
     if (!m?.isMeshStandardMaterial || seen.has(m)) return
     seen.add(m)
-    if (m.name === 'paint') m.defines.FINE_FLAKES = 1
+    if (m.name === 'paint') {
+      m.defines.FINE_FLAKES = 1
+      m.defines.SHARP_COAT = 1
+    }
     if (m.name === 'black_refl') {
       m.roughness = 0.2
       m.metalness = 0.45

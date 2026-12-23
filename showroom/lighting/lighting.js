@@ -96,11 +96,13 @@ export function createLighting(
     shadow.update(space, hall?.shadows?.sun, night, boxes)
     projection(boxes ? space : null, !night && hall?.shadows?.sun)
     setSun(sunPhase)
-    // The panorama is a slightly green daytime exposure. Balance it so white
-    // paint stays neutral, then dim and cool it for the night rig.
-    root.userData.roomProjection.ambienceGain.value.set(
-      ...(night ? [0.452, 0.445, 0.504] : [1.055, 0.982, 1.033]),
-    )
+    // Balance the panorama's integrated irradiance for neutral paint, then
+    // dim and cool it for the night rig.
+    if (space === 'garage') {
+      root.userData.roomProjection.ambienceGain.value.set(
+        ...(night ? [0.22, 0.23, 0.34] : [0.51, 0.51, 0.69]),
+      )
+    }
     scene.environment = flat.texture
     original.uniforms.dark.value = Number(night)
     original.uniforms.strength.value = Number(mirror)

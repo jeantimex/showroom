@@ -30,7 +30,7 @@ const environments = {
   alpine: 'alps_field',
   rotunda: 'wooden_lounge',
   vector: 'neon_photostudio',
-  garage: 'autoshop_01',
+  garage: 'parking_garage',
 }
 const names = {
   stone: 'concrete_wall_008',

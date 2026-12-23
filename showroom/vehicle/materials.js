@@ -120,12 +120,16 @@ export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
           `
         #include <clearcoat_normal_fragment_maps>
         #ifdef USE_CLEARCOAT
-          float peelFade=1.-smoothstep(.001,.006,sampleSize);
-          vec3 peel=mat3(viewMatrix)*peelNoise(paintPoint*385.);
+          // Resolve slightly broader orange peel under the garage tubes.
+          // Filter it out at distance without touching the metallic grain.
+          float peelScale=lampPeak>1. ? 240. : 385.;
+          float peelFade=1.-smoothstep(.001,.006,sampleSize*(peelScale/385.));
+          vec3 peel=mat3(viewMatrix)*peelNoise(paintPoint*peelScale);
           #ifdef SMOOTH_PANEL
             peel*=.38;
           #endif
-          clearcoatNormal=normalize(clearcoatNormal+bevel+.003*peel*peelFade);
+          float peelStrength=lampPeak>1. ? .006 : .003;
+          clearcoatNormal=normalize(clearcoatNormal+bevel+peelStrength*peel*peelFade);
         #endif
       `,
         )
@@ -137,9 +141,27 @@ export function metallicPaint(mat, height, flakeDensity = 0, sideFill = 0) {
         // Blend in square-root space so warm colours keep their hue.
         const vec3 weights=vec3(.2126,.7152,.0722);
         float energy=dot(diffuseColor.rgb,weights);
-        vec3 tint=mix(sqrt(diffuseColor.rgb),vec3(sqrt(energy)),.28*metalnessFactor);
+        // In the garage, soften strong pigment under the fluorescent tubes
+        // without changing the balance of silver, grey and pearl finishes.
+        float silverTint=.28;
+        if(lampPeak>1.){
+          float peak=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
+          float low=min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b));
+          float chroma=(peak-low)/max(peak,.001);
+          silverTint=mix(.12,.44,smoothstep(.25,.85,chroma));
+        }
+        vec3 tint=mix(sqrt(diffuseColor.rgb),vec3(sqrt(energy)),silverTint*metalnessFactor);
         diffuseColor.rgb=tint*tint*(energy/max(dot(tint*tint,weights),1.e-7));
         #include <lights_physical_fragment>
+        #ifdef USE_CLEARCOAT
+          if(lampPeak>1.){
+            // Cap standard finishes without dimming a softer varnish twice.
+            material.clearcoat=mix(min(material.clearcoat,.55),material.clearcoat*.85,crispLamps);
+            #ifndef SHARP_COAT
+              material.clearcoatRoughness=max(mix(.066,.05,crispLamps),material.clearcoatRoughness);
+            #endif
+          }
+        #endif
         vec3 f0=material.specularColorBlended;
         material.specularF90=.12+.78*max(f0.r,max(f0.g,f0.b));
         material.roughness+=.025*(1.-fade)+.08*loading;
@@ -252,11 +274,6 @@ export function studioReflections(car) {
               iblIrradiance*=1.-.10*loading;
             #endif
             #ifdef USE_CLEARCOAT
-              // Share the existing coat energy between a sharp reflection
-              // and a faint broader halo from microscopic surface texture.
-              float hazeWidth=min(1.,material.clearcoatRoughness+.13);
-              vec3 haze=getIBLRadiance(geometryViewDir,geometryClearcoatNormal,hazeWidth);
-              float hazeWeight=(.17+.22*loading)*(1.-.58*facing);
               if(lampPeak>1.){
                 // Tubes are captured far brighter than they look so they can
                 // light the body. A mirror image at that level burns into
@@ -264,12 +281,27 @@ export function studioReflections(car) {
                 float lamp=dot(clearcoatRadiance,vec3(.2126,.7152,.0722));
                 float over=max(0.,lamp-1.);
                 float seen=min(lamp,1.)+over/(1.+over/(lampPeak-1.));
-                clearcoatRadiance*=mix(1.,seen/max(lamp,.0001),crispLamps);
-                hazeWeight*=1.-crispLamps;
+                if(lamp>1.)clearcoatRadiance*=seen/lamp;
                 vec3 lit=max(shGetIrradianceAt(inverseTransformDirection(normal,viewMatrix),ambience),0.)*ambienceGain;
                 iblIrradiance=mix(iblIrradiance,lit,crispLamps);
+                // Vertical panels see little of the overhead banks. Bring
+                // the garage panorama's broad bounce into the metallic base.
+                vec3 ray=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
+                vec3 bounce=max(shGetIrradianceAt(ray,ambience),0.)*ambienceGain*RECIPROCAL_PI;
+                // Panels reflecting the floor pick up less light than the
+                // shoulders facing the garage openings.
+                float visibility=mix(.54,1.25,smoothstep(-.55,.32,ray.y));
+                radiance+=metalnessFactor*(.48*visibility*bounce+.18*lit*RECIPROCAL_PI);
               }
-              clearcoatRadiance=mix(clearcoatRadiance,haze,hazeWeight);
+              #ifndef SHARP_COAT
+              else{
+                // Share coat energy with a faint halo in the softer studios.
+                float hazeWidth=min(1.,material.clearcoatRoughness+.13);
+                vec3 haze=getIBLRadiance(geometryViewDir,geometryClearcoatNormal,hazeWidth);
+                float hazeWeight=(.17+.22*loading)*(1.-.58*facing);
+                clearcoatRadiance=mix(clearcoatRadiance,haze,hazeWeight);
+              }
+              #endif
             #endif
           #endif
           #ifdef SHOWROOM_PAINT
@@ -301,7 +333,12 @@ export function studioReflections(car) {
             // A photographer exposes and balances for a white car, so its shaded
             // sides stay white rather than turning the blue grey of the sky.
             float fill=dot(iblIrradiance,vec3(.2126,.7152,.0722));
-            iblIrradiance=mix(iblIrradiance,vec3(fill),.42*white)*(1.+.45*white);
+            // Pearl adds its own sheen. Leave room for it on bright panels.
+            float whiteLift=.45;
+            #ifdef FINE_FLAKES
+              whiteLift-=.13*flakeResponse.y;
+            #endif
+            iblIrradiance=mix(iblIrradiance,vec3(fill),.42*white)*(1.+whiteLift*white);
           #endif
           // Diffuse fill is fixed in world space. Reduce the lower
           // hemisphere where the chassis blocks light from the floor.

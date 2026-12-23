@@ -116,7 +116,7 @@ export function finishYPart(mesh) {
     // Retain flat cut faces instead of averaging across the edges of the spokes.
     mesh.geometry = toCreasedNormals(mesh.geometry, 0.49)
     m.color.set(m.name === 'Y_Rim' ? 0x84878c : 0x27292d)
-    m.roughness = m.name === 'Y_Rim' ? 0.32 : 0.4
+    m.roughness = m.name === 'Y_Rim' ? 0.24 : 0.4
   }
   if (m.name === 'front_white_light') {
     m.color.set(0x83878c)

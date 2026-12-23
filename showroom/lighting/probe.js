@@ -2,6 +2,38 @@
 // the filtered environment.
 import * as T from 'three'
 import { floorAlbedo, garageFloorGain } from './hall-floor.js'
+
+// Capture light from the parking garage panorama between the pillars. Keep the
+// nearby structure and the bright overhead tubes in front of this layer.
+function garageBounce(light, night) {
+  return new T.Mesh(
+    new T.SphereGeometry(5.5, 32, 16),
+    new T.ShaderMaterial({
+      uniforms: { panorama: { value: light }, gain: { value: night ? 0.34 : 1.4 } },
+      side: T.BackSide,
+      transparent: true,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+      vertexShader: `
+        varying vec3 direction;
+        void main(){
+          direction=position;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader: `
+        uniform sampler2D panorama;
+        uniform float gain;
+        varying vec3 direction;
+        void main(){
+          vec3 d=normalize(direction);
+          vec2 uv=vec2(atan(d.z,d.x)*.15915494+.5,asin(d.y)*.31830989+.5);
+          vec3 light=texture2D(panorama,uv).rgb;
+          float band=smoothstep(-.16,.07,d.y)*(1.-smoothstep(.24,.48,d.y));
+          gl_FragColor=vec4(min(light,vec3(3.))*band*gain,1.);
+        }`,
+    }),
+  )
+}
 export function captureRoom({
   renderer,
   scene,
@@ -21,7 +53,7 @@ export function captureRoom({
   if (space === 'alpine' && !night) env.environmentRotation.y = -0.354 * 2 * Math.PI
   env.environmentIntensity = night
     ? 0.82
-    : { alpine: 1.25, rotunda: 1.75, vector: 0.54, garage: 0.65 }[space]
+    : { alpine: 1.25, rotunda: 1.75, vector: 0.54, garage: 0.34 }[space]
   env.add(group)
   group.position.y = -1
   hall.probe.value = 1
@@ -68,6 +100,8 @@ export function captureRoom({
   ground.rotation.x = -Math.PI / 2
   ground.position.y = -1
   env.add(ground)
+  const bounce = space === 'garage' && garageBounce(hall.light, night)
+  if (bounce) env.add(bounce)
   const pm = new T.PMREMGenerator(renderer)
   try {
     // Curved glass magnifies the ceiling. Small faces turn its light strips
@@ -75,6 +109,10 @@ export function captureRoom({
     return pm.fromScene(env, 0, 0.05, 45, { size })
   } finally {
     pm.dispose()
+    if (bounce) {
+      bounce.geometry.dispose()
+      bounce.material.dispose()
+    }
     ground.geometry.dispose()
     ground.material.dispose()
     hall.probe.value = 0
